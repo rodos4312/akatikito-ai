@@ -231,6 +231,23 @@ def _post_disk_cleanup_reveal(state: AppState, d: dict) -> dict:
     return reveal_large_file(str(d.get("path") or ""), project_root=proj, drive=drive)
 
 
+def _post_queue_list(state: AppState, _d: dict) -> dict:
+    return {"ok": True, "queued_messages": state.msg_queue.list_items()}
+
+
+def _post_queue_remove(state: AppState, d: dict) -> dict:
+    removed = state.msg_queue.remove(str(d.get("id") or ""))
+    items = state.msg_queue.list_items()
+    state.push("queue_changed", items=items)
+    return {"ok": True, "removed": removed, "queued_messages": items}
+
+
+def _post_queue_clear(state: AppState, _d: dict) -> dict:
+    cleared = state.msg_queue.clear()
+    state.push("queue_changed", items=[])
+    return {"ok": True, "cleared": cleared, "queued_messages": []}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -295,6 +312,9 @@ POST_ROUTES = {
     "/api/disk-cleanup/scan": _post_disk_cleanup_scan,
     "/api/disk-cleanup/clean": _post_disk_cleanup_clean,
     "/api/disk-cleanup/reveal": _post_disk_cleanup_reveal,
+    "/api/queue/list": _post_queue_list,
+    "/api/queue/remove": _post_queue_remove,
+    "/api/queue/clear": _post_queue_clear,
     "/api/files/open-os": lambda s, d: s.open_in_os(d.get("path", ""), d.get("reveal") is True),
     "/api/mobile-bridge/status": lambda s, _d: s.mobile_bridge_status(),
     "/api/mobile-bridge/start": lambda s, d: s.mobile_bridge_start(d.get("port", 0)),
@@ -354,6 +374,7 @@ UI_ASSETS = {
     '/ui/mcp_health.js': ('mcp_health.js', 'text/javascript; charset=utf-8'),
     '/ui/projects_hub.js': ('projects_hub.js', 'text/javascript; charset=utf-8'),
     '/ui/disk_cleanup.js': ('disk_cleanup.js', 'text/javascript; charset=utf-8'),
+    '/ui/msg_queue.js': ('msg_queue.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }

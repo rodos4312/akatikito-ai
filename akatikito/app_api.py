@@ -52,7 +52,8 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         self.stop_flag = False
         self.error = ""
         self.notice = ""
-        self.events: queue.Queue[dict] = queue.Queue()
+        from .message_queue import ChatMessageQueue
+        self.msg_queue, self.events = ChatMessageQueue(), queue.Queue()
         self.event_seq = 0
         self.started_at = 0.0
         self.self_update = None
@@ -61,11 +62,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         self._lock = threading.RLock()
         from .usage_ledger import UsageLedger
         from .settings import DEFAULT_PATH
-        self.usage_ledger=UsageLedger(DEFAULT_PATH.parent/'usage.json')
         from .mcp_client import MCPHub
-        self.mcp=MCPHub(DEFAULT_PATH.parent/'mcp.json')
         from .voice import VoiceService
-        self.voice=VoiceService(DEFAULT_PATH.parent/'voice')
+        self.usage_ledger, self.mcp, self.voice = UsageLedger(DEFAULT_PATH.parent/'usage.json'), MCPHub(DEFAULT_PATH.parent/'mcp.json'), VoiceService(DEFAULT_PATH.parent/'voice')
         from .approvals import ApprovalBroker
         self.approvals = ApprovalBroker(lambda:self.push('approval_changed'), self._remember_commands,
                                         self.settings.allowed_commands)
@@ -466,7 +465,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         gateway=self.gateway.status()
         remote_approvals=[{**row,"id":"gateway:"+row["id"],"channel":True} for row in gateway.get("approvals",[])]
         return {
-            "gateway":gateway,
+            "gateway": gateway, "queued_messages": self.msg_queue.list_items(),
             "app_root": str(APP_ROOT),
             "connected": agent is not None,
             "fast_provider": self.settings.fast_provider,
@@ -554,7 +553,8 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         if self.agent is None:
             return {"error": "Δεν έχεις συνδεθεί ακόμα."}
         if self.busy:
-            return {"error": "Δουλεύω ήδη — περίμενε να τελειώσω."}
+            from .message_queue import enqueue_if_busy
+            return enqueue_if_busy(self, text, attachments)
         voice_job=self.voice.status().get('job') or {}
         if self.voice.busy() and voice_job.get('kind')=='transcribe':return {'error':'Ολοκλήρωσε ή ακύρωσε πρώτα την υπαγόρευση.'}
         text = (text or "").strip()
@@ -607,9 +607,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                 self.push("done")
                 if not self.stop_flag:
                     try:
-                        self._drain_auto_tasks()
-                    except Exception:
-                        pass
+                        from .message_queue import drain_message_queue
+                        if not drain_message_queue(self): self._drain_auto_tasks()
+                    except Exception: pass
 
         threading.Thread(target=run, daemon=True).start()
         if routed:

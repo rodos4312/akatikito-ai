@@ -548,4 +548,7 @@ _MOBILE_POST_ROUTES = {
     "/api/mobile/files/tree": lambda s, d: (s.list_project_tree(d.get("path", "."), d.get("project"), d.get("offset", 0), d.get("limit", 100), ""), 200),
     "/api/mobile/files/open": lambda s, d: (s.open_file(d.get("path", ""), d.get("offset", 0), "", d.get("project"), d.get("session_id")), 200),
     "/api/mobile/projects/switch": _mobile_project_switch,
+    "/api/mobile/queue/list": lambda s, _d: ({"ok": True, "queued_messages": s.msg_queue.list_items()}, 200),
+    "/api/mobile/queue/remove": lambda s, d: ({"ok": True, "removed": s.msg_queue.remove(str(d.get("id") or "")), "queued_messages": s.msg_queue.list_items()}, 200),
+    "/api/mobile/queue/clear": lambda s, _d: ({"ok": True, "cleared": s.msg_queue.clear(), "queued_messages": []}, 200),
 }

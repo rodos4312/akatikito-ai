@@ -1,0 +1,54 @@
+"""Unit tests for ChatMessageQueue and busy-state message queueing/draining."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from akatikito.message_queue import ChatMessageQueue, drain_message_queue, enqueue_if_busy
+
+
+def test_fifo_enqueue_pop_remove_clear():
+    q = ChatMessageQueue(max_size=3)
+    a = q.enqueue("first")
+    b = q.enqueue("second", [{"id": "att1"}])
+    q.enqueue("third")
+    assert len(q) == 3
+    with pytest.raises(ValueError):
+        q.enqueue("fourth")
+    assert q.remove(b["id"]) is True
+    assert q.remove("missing") is False
+    items = q.list_items()
+    assert [i["text"] for i in items] == ["first", "third"]
+    assert q.pop_next()["id"] == a["id"]
+    assert q.clear() == 1
+    assert len(q) == 0
+
+
+def test_enqueue_if_busy_and_drain():
+    pushed = []
+    sent = []
+
+    state = SimpleNamespace(
+        msg_queue=ChatMessageQueue(),
+        agent=object(),
+        busy=True,
+        stop_flag=False,
+        restart_required=False,
+        push=lambda kind, **kw: pushed.append((kind, kw)),
+        send=lambda text, att=None: (sent.append((text, att)), {"ok": True})[1],
+    )
+    res = enqueue_if_busy(state, "follow up 1")
+    assert res["ok"] is True and res["queued"] is True
+    assert len(res["queued_messages"]) == 1
+    assert pushed[-1][0] == "queue_changed"
+
+    # While busy, drain does nothing
+    assert drain_message_queue(state) is False
+    assert sent == []
+
+    # Once idle, drain dispatches next message
+    state.busy = False
+    assert drain_message_queue(state) is True
+    assert sent == [("follow up 1", [])]
+    assert len(state.msg_queue) == 0
