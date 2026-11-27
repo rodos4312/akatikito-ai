@@ -202,8 +202,12 @@ def _post_disk_cleanup_scan(state: AppState, d: dict) -> dict:
     scope = str(d.get("scope") or "all").strip().lower()
     if scope not in ("all", "pc", "akatikito"):
         scope = "all"
+    drive = str(d.get("drive") or "").strip()
     proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
-    return scan_disk_cleanup(scope=scope, project_root=proj)
+    try:
+        return scan_disk_cleanup(scope=scope, drive=drive, project_root=proj)
+    except ValueError as exc:
+        return {"error": str(exc)}
 
 
 def _post_disk_cleanup_clean(state: AppState, d: dict) -> dict:
@@ -211,9 +215,10 @@ def _post_disk_cleanup_clean(state: AppState, d: dict) -> dict:
 
     cats = d.get("categories")
     confirm = d.get("confirm") is True
+    drive = str(d.get("drive") or "").strip()
     proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
     try:
-        return run_disk_cleanup(cats if isinstance(cats, list) else [], confirm=confirm, project_root=proj)
+        return run_disk_cleanup(cats if isinstance(cats, list) else [], confirm=confirm, drive=drive, project_root=proj)
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
 
@@ -221,8 +226,9 @@ def _post_disk_cleanup_clean(state: AppState, d: dict) -> dict:
 def _post_disk_cleanup_reveal(state: AppState, d: dict) -> dict:
     from .disk_cleanup_pc import reveal_large_file
 
+    drive = str(d.get("drive") or "").strip()
     proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
-    return reveal_large_file(str(d.get("path") or ""), project_root=proj)
+    return reveal_large_file(str(d.get("path") or ""), project_root=proj, drive=drive)
 
 
 POST_ROUTES = {

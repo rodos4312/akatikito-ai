@@ -91,7 +91,10 @@ sandbox.api = async (url, body) => {
     return {
       ok: true,
       total_cleanable_human: '12.5 MB',
-      drives: [{ drive: 'C:\\', pct: 80.5, free_human: '100 GB', total_human: '500 GB' }],
+      drives: [
+        { drive: 'C:\\', pct: 80.5, free_human: '100 GB', total_human: '500 GB' },
+        { drive: 'D:\\', pct: 45.0, free_human: '550 GB', total_human: '1 TB' },
+      ],
       history: { runs: 2, total_freed_human: '2.1 GB' },
       categories: [
         { id: 'win_temp', group: 'pc', title_el: 'Temp', title_en: 'Temp', desc_el: 'd', desc_en: 'd', files: 4, bytes: 10000, size_human: '9.8 KB', cleanable: true, preview: ['C:\\Temp\\a.tmp'] },
@@ -159,6 +162,13 @@ vm.runInNewContext(src, sandbox, { filename: 'disk_cleanup.js' });
   assert.strictEqual(calls[3].url, '/api/disk-cleanup/scan');
   assert.strictEqual(calls[3].body.scope, 'akatikito');
   assert.strictEqual(sandbox.DiskCleanupUI._states['akatikito-clean'].selected.has('akatikito_temp'), true);
+
+  // Clicking D:\ drive card re-scans with drive: 'D:\'
+  assert.ok(byId.get('dc-drive-d'), 'D:\\ drive button must mount');
+  await byId.get('dc-drive-d').onclick();
+  const lastDriveCall = calls[calls.length - 1];
+  assert.strictEqual(lastDriveCall.url, '/api/disk-cleanup/scan');
+  assert.strictEqual(lastDriveCall.body.drive, 'D:\\');
 
   console.log('OK: separate PC Disk Clean & Akatikito Clean UI tests passed');
 })().catch((err) => {

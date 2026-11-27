@@ -132,7 +132,46 @@ def _local_app_dir(override_local: Path | None) -> Path | None:
     return p if str(p) and p.exists() else None
 
 
-_DEV_PRUNE_DIRS = frozenset({".git", ".venv", "venv", "node_modules", "site-packages"})
+_DEV_PRUNE_DIRS = frozenset({
+    ".git", ".venv", "venv", "node_modules", "site-packages",
+    "$recycle.bin", "system volume information", "windows", "program files", "program files (x86)",
+})
+
+
+def normalize_drive(drive: str | None) -> str:
+    """Validate and normalize a fixed local drive root (e.g. 'D:\\') or return '' for all drives."""
+    raw = str(drive or "").strip()
+    if not raw:
+        return ""
+    if os.name == "nt":
+        letter = raw[0].upper()
+        if letter in string.ascii_uppercase and (len(raw) == 1 or raw[1] == ":"):
+            cand = f"{letter}:\\"
+            if any(d["drive"].upper() == cand for d in list_drive_usage()):
+                return cand
+        raise ValueError(f"Μη έγκυρος τοπικός δίσκος: '{raw}'.")
+    if raw == "/":
+        return "/"
+    raise ValueError(f"Μη έγκυρος τοπικός δίσκος: '{raw}'.")
+
+
+def is_system_drive(drive: str) -> bool:
+    if not drive:
+        return True
+    if os.name == "nt":
+        sys_drv = (os.environ.get("SystemDrive") or "C:").upper().rstrip("\\") + "\\"
+        return drive.upper() == sys_drv
+    return drive == "/"
+
+
+def drive_dev_cache_roots(drive: str) -> list[Path]:
+    """Find regenerable Python/test cache dirs on a specific drive (shallow, safe)."""
+    root = Path(drive)
+    if not root.is_dir() or _is_reparse(root):
+        return []
+    out: list[Path] = []
+    _collect_project_pycache_dirs(root, out, max_depth=3)
+    return out
 
 
 def _is_reparse(path: Path) -> bool:
@@ -200,7 +239,7 @@ def _collect_project_pycache_dirs(root: Path, out: list[Path], max_depth: int) -
             continue
         with contextlib.suppress(OSError):
             for entry in cur.iterdir():
-                if _is_reparse(entry) or not entry.is_dir() or entry.name in _DEV_PRUNE_DIRS:
+                if _is_reparse(entry) or not entry.is_dir() or entry.name.lower() in _DEV_PRUNE_DIRS:
                     continue
                 if entry.name in target_names:
                     out.append(entry)
@@ -255,8 +294,8 @@ def old_installer_roots(override_downloads: Path | None = None) -> list[Path]:
     return [dl] if dl.is_dir() and not dl.is_symlink() else []
 
 
-def query_recycle_bin() -> tuple[int, int]:
-    """Return ``(file_count, total_bytes)`` in the Windows Recycle Bin (read-only)."""
+def query_recycle_bin(drive: str = "") -> tuple[int, int]:
+    """Return ``(file_count, total_bytes)`` in the Windows Recycle Bin (optionally scoped to *drive*)."""
     if os.name != "nt":
         return (0, 0)
 
@@ -265,18 +304,20 @@ def query_recycle_bin() -> tuple[int, int]:
 
     info = _SHQUERYRBINFO()
     info.cbSize = ctypes.sizeof(info)
+    target = drive or None
     with contextlib.suppress(OSError, AttributeError):
-        if ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info)) == 0:
+        if ctypes.windll.shell32.SHQueryRecycleBinW(target, ctypes.byref(info)) == 0:
             return (max(0, int(info.i64NumItems)), max(0, int(info.i64Size)))
     return (0, 0)
 
 
-def empty_recycle_bin() -> tuple[bool, str]:
+def empty_recycle_bin(drive: str = "") -> tuple[bool, str]:
     if os.name != "nt":
         return (False, "Recycle Bin cleanup is Windows-only.")
     flags = 0x0001 | 0x0002 | 0x0004  # NOCONFIRMATION | NOPROGRESSUI | NOSOUND
+    target = drive or None
     try:
-        res = ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, flags)
+        res = ctypes.windll.shell32.SHEmptyRecycleBinW(None, target, flags)
         if res in (0, -2147418113):
             return (True, "")
         return (False, f"Windows Recycle Bin error code {res}")
@@ -289,8 +330,9 @@ def reveal_large_file(
     *,
     project_root: Path | None = None,
     override_downloads: Path | None = None,
+    drive: str = "",
 ) -> dict[str, Any]:
-    """Safely open Windows Explorer highlighting a file strictly inside Downloads or active project."""
+    """Safely open Windows Explorer highlighting a file strictly inside Downloads, active project, or selected drive."""
     raw = str(target_path or "").strip()
     if not raw:
         return {"error": "Κενή διαδρομή αρχείου."}
@@ -307,6 +349,11 @@ def reveal_large_file(
         allowed_roots.append(dl.resolve())
     if project_root and project_root.is_dir():
         allowed_roots.append(project_root.resolve())
+    if drive:
+        with contextlib.suppress(ValueError):
+            norm = normalize_drive(drive)
+            if norm and not is_system_drive(norm):
+                allowed_roots.append(Path(norm).resolve())
 
     allowed = False
     for root in allowed_roots:
@@ -315,7 +362,7 @@ def reveal_large_file(
             allowed = True
             break
     if not allowed:
-        return {"error": "Επιτρέπεται άνοιγμα μόνο αρχείων από Downloads ή το ενεργό project."}
+        return {"error": "Επιτρέπεται άνοιγμα μόνο αρχείων από Downloads, ενεργό project ή επιλεγμένο δίσκο."}
 
     if os.name == "nt":
         subprocess.Popen(["explorer.exe", f"/select,{resolved}"])  # quality: allow FG-DETACHED — launches Windows Explorer UI

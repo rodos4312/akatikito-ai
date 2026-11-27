@@ -14,7 +14,7 @@ from akatikito.disk_cleanup import (
     scan_disk_cleanup,
     tool_disk_cleanup,
 )
-from akatikito.disk_cleanup_pc import reveal_large_file
+from akatikito.disk_cleanup_pc import normalize_drive, reveal_large_file
 from akatikito.tool_plugins import ToolPlugins
 
 
@@ -257,3 +257,8 @@ def test_extended_pc_categories_drives_history_and_reveal(tmp_path: Path):
     outside.write_text("nope", encoding="utf-8")
     blocked = reveal_large_file(str(outside), project_root=tmp_path / "proj", override_downloads=dl_dir)
     assert "error" in blocked
+
+    # Drive validation rejects bogus drive names
+    with pytest.raises(ValueError):
+        normalize_drive("ZZ:\\")
+    assert normalize_drive("") == ""

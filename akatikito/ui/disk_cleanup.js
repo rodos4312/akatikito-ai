@@ -38,6 +38,7 @@
     toolStates[key] = {
       report: null,
       selected: new Set(),
+      drive: '',
       busy: false,
       busyMode: '',
       startedAt: 0,
@@ -219,7 +220,9 @@
     if (!cfg || !st || st.busy) return;
     startBusy(key, 'scan');
     try {
-      const res = await postJson('/api/disk-cleanup/scan', { scope: cfg.scope });
+      const payload = { scope: cfg.scope };
+      if (cfg.scope === 'pc' && st.drive) payload.drive = st.drive;
+      const res = await postJson('/api/disk-cleanup/scan', payload);
       if (res && res.ok) {
         st.report = res;
         st.selected.clear();
@@ -239,12 +242,15 @@
   }
 
   async function executeClean(key) {
+    const cfg = TOOLS[key];
     const st = toolStates[key];
-    if (!st || st.busy || st.selected.size === 0) return;
+    if (!cfg || !st || st.busy || st.selected.size === 0) return;
     startBusy(key, 'clean');
     try {
       const cats = Array.from(st.selected);
-      const res = await postJson('/api/disk-cleanup/clean', { categories: cats, confirm: true });
+      const payload = { categories: cats, confirm: true };
+      if (cfg.scope === 'pc' && st.drive) payload.drive = st.drive;
+      const res = await postJson('/api/disk-cleanup/clean', payload);
       st.lastResult = res || { error: t('Άγνωστο σφάλμα.', 'Unknown error.') };
       if (res && res.ok) {
         stopBusy(key);
@@ -258,20 +264,59 @@
     }
   }
 
-  function renderDriveCards(pane, drives) {
+  function selectDrive(key, drive) {
+    const st = toolStates[key];
+    if (!st || st.busy) return;
+    st.drive = String(drive || '');
+    st.pendingConfirm = false;
+    runScan(key);
+  }
+
+  function renderDriveCards(pane, key, drives) {
     if (!drives || !drives.length) return;
+    const st = toolStates[key];
+    pane.appendChild(elNode(
+      'div',
+      { class: 'hint', style: 'margin-top:8px;font-size:11.5px' },
+      t('🎯 Επίλεξε δίσκο για σάρωση (κλικ στην κάρτα):', '🎯 Select drive to scan (click a card):')
+    ));
     const grid = elNode('div', {
       id: 'dc-drives-grid',
-      style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-top:8px',
+      style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-top:4px',
     });
+
+    const allActive = !st.drive;
+    const allCard = elNode('button', {
+      id: 'dc-drive-all',
+      type: 'button',
+      style: 'text-align:left;cursor:pointer;padding:8px 10px;border-radius:8px;display:flex;flex-direction:column;gap:4px;'
+        + 'color:var(--text);background:' + (allActive ? 'rgba(79,140,255,0.12)' : 'var(--panel2)')
+        + ';border:1px solid ' + (allActive ? 'var(--accent,#4f8cff)' : 'var(--border)'),
+    });
+    allCard.disabled = st.busy;
+    allCard.onclick = () => selectDrive(key, '');
+    allCard.append(
+      elNode('div', { style: 'font-size:12px;font-weight:600' }, (allActive ? '✓ ' : '') + t('🌐 Όλοι οι δίσκοι', '🌐 All drives')),
+      elNode('span', { class: 'hint', style: 'font-size:11px' }, t('Windows + ενεργό project', 'Windows + active project'))
+    );
+    grid.appendChild(allCard);
+
     for (const d of drives) {
+      const active = st.drive && st.drive.toUpperCase() === String(d.drive).toUpperCase();
       const color = d.pct >= 90 ? 'var(--red,#e5534b)' : (d.pct >= 75 ? 'var(--warn,#e2a03f)' : 'var(--accent,#4f8cff)');
-      const card = elNode('div', {
-        style: 'padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);display:flex;flex-direction:column;gap:4px',
+      const drvId = 'dc-drive-' + String(d.drive).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      const card = elNode('button', {
+        id: drvId,
+        type: 'button',
+        style: 'text-align:left;cursor:pointer;padding:8px 10px;border-radius:8px;display:flex;flex-direction:column;gap:4px;'
+          + 'color:var(--text);background:' + (active ? 'rgba(79,140,255,0.12)' : 'var(--panel2)')
+          + ';border:1px solid ' + (active ? 'var(--accent,#4f8cff)' : 'var(--border)'),
       });
-      const top = elNode('div', { style: 'display:flex;justify-content:space-between;font-size:12px;font-weight:600' });
-      top.append(elNode('span', null, '💾 ' + d.drive), elNode('span', { style: 'color:' + color }, d.pct + '%'));
-      const barBg = elNode('div', { style: 'height:6px;border-radius:999px;background:var(--border);overflow:hidden' });
+      card.disabled = st.busy;
+      card.onclick = () => selectDrive(key, d.drive);
+      const top = elNode('div', { style: 'display:flex;justify-content:space-between;width:100%;font-size:12px;font-weight:600' });
+      top.append(elNode('span', null, (active ? '✓ ' : '') + '💾 ' + d.drive), elNode('span', { style: 'color:' + color }, d.pct + '%'));
+      const barBg = elNode('div', { style: 'height:6px;width:100%;border-radius:999px;background:var(--border);overflow:hidden' });
       barBg.appendChild(elNode('div', { style: 'height:100%;width:' + Math.min(100, d.pct) + '%;background:' + color }));
       const sub = elNode(
         'span',
@@ -369,7 +414,8 @@
   }
 
   async function revealFile(filePath, key) {
-    const res = await postJson('/api/disk-cleanup/reveal', { path: filePath });
+    const st = toolStates[key];
+    const res = await postJson('/api/disk-cleanup/reveal', { path: filePath, drive: (st && st.drive) || '' });
     if (res && res.error) {
       toolStates[key].lastResult = { error: res.error };
       renderPane(key);
@@ -537,7 +583,7 @@
       return;
     }
 
-    if (cfg.scope === 'pc') renderDriveCards(pane, st.report.drives || []);
+    if (cfg.scope === 'pc') renderDriveCards(pane, key, st.report.drives || []);
     renderHistoryBadge(pane, key, st.report.history);
 
     const list = elNode('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:10px' });

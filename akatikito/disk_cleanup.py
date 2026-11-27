@@ -30,10 +30,13 @@ from .disk_cleanup_pc import (
     browser_cache_roots as _pc_browser_cache_roots,
     crash_dump_roots,
     dev_cache_roots as _pc_dev_cache_roots,
+    drive_dev_cache_roots,
     empty_recycle_bin as _empty_recycle_bin,
     fmt_bytes as fmt_size,
     gpu_shader_cache_roots,
+    is_system_drive,
     list_drive_usage,
+    normalize_drive,
     old_installer_roots,
     query_recycle_bin as _query_recycle_bin,
     read_cleanup_history,
@@ -322,13 +325,24 @@ def _scan_large_in_roots(roots: list[Path]) -> list[tuple[int, Path]]:
     return found
 
 
-def _scan_large_files(project_root: Path | None, override_downloads: Path | None = None) -> list[dict[str, Any]]:
+def _scan_large_files(
+    project_root: Path | None,
+    override_downloads: Path | None = None,
+    *,
+    drive: str = "",
+) -> list[dict[str, Any]]:
     roots: list[Path] = []
-    dl = override_downloads if override_downloads is not None else (Path.home() / "Downloads")
-    if dl.is_dir() and not is_link_or_junction(dl):
-        roots.append(dl)
-    if project_root and project_root.is_dir() and not is_link_or_junction(project_root):
-        roots.append(project_root)
+    if drive and not is_system_drive(drive):
+        drv_path = Path(drive)
+        if drv_path.is_dir() and not is_link_or_junction(drv_path):
+            roots.append(drv_path)
+    else:
+        dl = override_downloads if override_downloads is not None else (Path.home() / "Downloads")
+        if dl.is_dir() and not is_link_or_junction(dl):
+            roots.append(dl)
+        if project_root and project_root.is_dir() and not is_link_or_junction(project_root):
+            if not drive or str(project_root.resolve()).upper().startswith(drive.upper()):
+                roots.append(project_root)
     found = _scan_large_in_roots(roots)
     found.sort(key=lambda x: x[0], reverse=True)
     return [
@@ -418,6 +432,7 @@ def _build_cat_row(cid: str, files: int, total_bytes: int, preview: list[str], e
 
 def _scan_pc_rows(
     *,
+    drive: str,
     project_root: Path | None,
     override_temp: Path | None,
     override_local: Path | None,
@@ -425,11 +440,20 @@ def _scan_pc_rows(
     ts: float,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     rows: list[dict[str, Any]] = []
+    if drive and not is_system_drive(drive):
+        rb_cnt, rb_sz = _query_recycle_bin(drive)
+        rows.append(_build_cat_row("recycle_bin", rb_cnt, rb_sz, []))
+        dc_f, dc_sz, _ = _scan_dir_files(drive_dev_cache_roots(drive), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
+        rows.append(_build_cat_row("dev_caches", len(dc_f), dc_sz, [str(p) for p in dc_f]))
+        large_files = _scan_large_files(project_root, override_downloads, drive=drive)
+        rows.append(_build_cat_row("large_files", len(large_files), sum(i["bytes"] for i in large_files), [i["path"] for i in large_files]))
+        return rows, large_files
+
     wt_f, wt_sz, wt_rec = _scan_dir_files(_pc_win_temp_roots(override_temp), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
     rows.append(_build_cat_row("win_temp", len(wt_f), wt_sz, [str(p) for p in wt_f], {"skipped_recent": wt_rec}))
     bc_f, bc_sz, _ = _scan_dir_files(_pc_browser_cache_roots(override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
     rows.append(_build_cat_row("browser_cache", len(bc_f), bc_sz, [str(p) for p in bc_f]))
-    rb_cnt, rb_sz = _query_recycle_bin()
+    rb_cnt, rb_sz = _query_recycle_bin(drive)
     rows.append(_build_cat_row("recycle_bin", rb_cnt, rb_sz, []))
     dc_f, dc_sz, _ = _scan_dir_files(_pc_dev_cache_roots(project_root, override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
     rows.append(_build_cat_row("dev_caches", len(dc_f), dc_sz, [str(p) for p in dc_f]))
@@ -447,7 +471,7 @@ def _scan_pc_rows(
         allowed_suffixes=INSTALLER_SUFFIXES,
     )
     rows.append(_build_cat_row("old_installers", len(in_f), in_sz, [str(p) for p in in_f]))
-    large_files = _scan_large_files(project_root, override_downloads)
+    large_files = _scan_large_files(project_root, override_downloads, drive=drive)
     rows.append(_build_cat_row("large_files", len(large_files), sum(i["bytes"] for i in large_files), [i["path"] for i in large_files]))
     return rows, large_files
 
@@ -455,6 +479,7 @@ def _scan_pc_rows(
 def scan_disk_cleanup(
     *,
     scope: str = "all",
+    drive: str = "",
     project_root: Path | None = None,
     data_dir: Path | None = None,
     override_temp: Path | None = None,
@@ -464,13 +489,14 @@ def scan_disk_cleanup(
 ) -> dict[str, Any]:
     """Read-only scan of PC and/or Akatikito cleanup categories. Never modifies any file."""
     ts = time.time() if now is None else now
+    norm_drive = normalize_drive(drive) if drive else ""
     ddir = data_dir if data_dir is not None else _default_akatikito_data_dir()
     rows: list[dict[str, Any]] = []
     large_files: list[dict[str, Any]] = []
 
     if scope in ("all", "pc"):
         pc_rows, large_files = _scan_pc_rows(
-            project_root=project_root, override_temp=override_temp,
+            drive=norm_drive, project_root=project_root, override_temp=override_temp,
             override_local=override_local, override_downloads=override_downloads, ts=ts,
         )
         rows.extend(pc_rows)
@@ -487,6 +513,7 @@ def scan_disk_cleanup(
     return {
         "ok": True,
         "scope": scope,
+        "drive": norm_drive,
         "categories": rows,
         "large_files": large_files,
         "drives": list_drive_usage() if scope in ("all", "pc") else [],
@@ -565,6 +592,7 @@ def _clean_roots(
 def _clean_pc_category(
     cid: str,
     *,
+    drive: str,
     project_root: Path | None,
     override_temp: Path | None,
     override_local: Path | None,
@@ -576,11 +604,12 @@ def _clean_pc_category(
     if cid == "browser_cache":
         return _clean_roots(cid, _pc_browser_cache_roots(override_local), now=now)
     if cid == "recycle_bin":
-        cnt, sz = _query_recycle_bin()
-        ok, err = _empty_recycle_bin()
+        cnt, sz = _query_recycle_bin(drive)
+        ok, err = _empty_recycle_bin(drive)
         return {"id": cid, "deleted": cnt if ok else 0, "freed_bytes": sz if ok else 0, "skipped": 0, "error": err}
     if cid == "dev_caches":
-        return _clean_roots(cid, _pc_dev_cache_roots(project_root, override_local), now=now, prune=True)
+        roots = drive_dev_cache_roots(drive) if (drive and not is_system_drive(drive)) else _pc_dev_cache_roots(project_root, override_local)
+        return _clean_roots(cid, roots, now=now, prune=True)
     if cid == "win_crash_dumps":
         return _clean_roots(cid, crash_dump_roots(override_local), now=now, prune=True)
     if cid == "win_thumbnails":
@@ -601,6 +630,7 @@ def _clean_pc_category(
 def _clean_one_category(
     cid: str,
     *,
+    drive: str,
     project_root: Path | None,
     data_dir: Path,
     override_temp: Path | None,
@@ -609,7 +639,7 @@ def _clean_one_category(
     now: float,
 ) -> dict[str, Any]:
     pc_res = _clean_pc_category(
-        cid, project_root=project_root, override_temp=override_temp,
+        cid, drive=drive, project_root=project_root, override_temp=override_temp,
         override_local=override_local, override_downloads=override_downloads, now=now,
     )
     if pc_res is not None:
@@ -652,6 +682,7 @@ def run_disk_cleanup(
     categories: list[str],
     *,
     confirm: bool = False,
+    drive: str = "",
     project_root: Path | None = None,
     data_dir: Path | None = None,
     override_temp: Path | None = None,
@@ -664,6 +695,7 @@ def run_disk_cleanup(
         raise ValueError("Απαιτείται ρητή επιβεβαίωση (confirm=True) πριν από κάθε καθαρισμό.")
     if not isinstance(categories, list) or not categories:
         raise ValueError("Επίλεξε τουλάχιστον μία κατηγορία για καθαρισμό.")
+    norm_drive = normalize_drive(drive) if drive else ""
     clean_ids: list[str] = []
     for raw in categories:
         cid = str(raw).strip()
@@ -677,6 +709,7 @@ def run_disk_cleanup(
     results = [
         _clean_one_category(
             cid,
+            drive=norm_drive,
             project_root=project_root,
             data_dir=ddir,
             override_temp=override_temp,
