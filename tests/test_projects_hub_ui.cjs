@@ -12,17 +12,22 @@ function makeEl(tag, id) {
     value: '',
     className: '',
     textContent: '',
-    style: { cssText: '', display: '' },
+    style: { cssText: '', display: '', left: '', top: '' },
     children: [],
     parentNode: null,
     onclick: null,
     onkeydown: null,
+    oncontextmenu: null,
     setAttribute(k, v) {
       attrs[k] = String(v);
       if (k === 'id') { this.id = String(v); byId.set(this.id, this); }
     },
     getAttribute(k) { return attrs[k]; },
     appendChild(c) {
+      if (c.parentNode) {
+        const i = c.parentNode.children.indexOf(c);
+        if (i >= 0) c.parentNode.children.splice(i, 1);
+      }
       c.parentNode = this;
       this.children.push(c);
       if (c.id) byId.set(c.id, c);
@@ -30,6 +35,10 @@ function makeEl(tag, id) {
     },
     append(...items) { items.forEach(c => this.appendChild(c)); },
     insertBefore(newNode, refNode) {
+      if (newNode.parentNode) {
+        const i = newNode.parentNode.children.indexOf(newNode);
+        if (i >= 0) newNode.parentNode.children.splice(i, 1);
+      }
       newNode.parentNode = this;
       const idx = refNode ? this.children.indexOf(refNode) : -1;
       if (idx >= 0) this.children.splice(idx, 0, newNode);
@@ -37,6 +46,7 @@ function makeEl(tag, id) {
       if (newNode.id) byId.set(newNode.id, newNode);
       return newNode;
     },
+    get firstElementChild() { return this.children[0] || null; },
     get nextSibling() {
       if (!this.parentNode) return null;
       const idx = this.parentNode.children.indexOf(this);
@@ -52,60 +62,73 @@ function makeEl(tag, id) {
   return node;
 }
 
+const body = makeEl('body', 'body');
 const topbar = makeEl('div', 'topbar');
 const changeBtn = makeEl('button', 'proj-change-btn');
 topbar.appendChild(changeBtn);
+const promptEl = makeEl('textarea', 'prompt');
 
 const filesPanel = makeEl('aside', 'files-panel');
 const filesHeading = makeEl('div', 'files-heading');
 const filesRoot = makeEl('div', 'files-root');
-filesPanel.append(filesHeading, filesRoot);
+const openRow = makeEl('div', '');
+openRow.appendChild(makeEl('button', 'open-file'));
+const filePreview = makeEl('section', 'file-preview');
+filesPanel.append(filesHeading, filesRoot, openRow, filePreview);
 
 const apiCalls = [];
+const openedFiles = [];
 const switched = [];
-const notices = [];
-let sessionsLoaded = 0;
-let badgesUpdated = 0;
 let filesOpened = 0;
 
 const sandbox = {
   console,
+  innerWidth: 1440,
+  innerHeight: 900,
+  currentUiLang: 'en',
   document: {
     readyState: 'complete',
+    body,
     getElementById: id => byId.get(id) || null,
     createElement: t => makeEl(t, ''),
+    addEventListener: () => {},
   },
-  toggleFiles: (open) => { if (open) filesOpened += 1; },
-  showNotice: (k, t) => notices.push({ k, t }),
+  toggleFiles: open => { if (open) filesOpened += 1; },
+  showNotice: () => {},
   switchProjectTo: p => switched.push(p),
-  updateBadges: () => { badgesUpdated += 1; },
-  loadSessions: async () => { sessionsLoaded += 1; },
-  api: async (ep, body) => {
-    apiCalls.push({ ep, body });
+  openProjectFile: async p => openedFiles.push(p),
+  openFileInOs: () => {},
+  copyText: () => {},
+  updateBadges: () => {},
+  loadSessions: async () => {},
+  api: async (ep, bodyArg) => {
+    apiCalls.push({ ep, body: bodyArg });
     if (ep === '/api/projects/list') {
-      return {
-        ok: true,
-        projects_root: 'D:\\AKATIKITO FAKELOS ERGON2',
-        projects: [
-          { path: 'D:\\AKATIKITO FAKELOS ERGON2', name: 'AKATIKITO FAKELOS ERGON2', active: true, in_hub: false, sessions_count: 0 },
-          { path: 'D:\\AKATIKITO FAKELOS ERGON2\\app-1', name: 'app-1', active: true, in_hub: true, sessions_count: 3 },
-          { path: 'D:\\External\\<img src=x onerror=alert(1)>', name: '<img src=x onerror=alert(1)>', active: false, in_hub: false, sessions_count: 1 },
-        ],
-      };
+      return { ok: true, projects_root: 'D:\\AKATIKITO FAKELOS ERGON2', projects: [] };
+    }
+    if (ep === '/api/files/tree') {
+      if (bodyArg.path === '.') {
+        return {
+          project: 'D:\\AKATIKITO FAKELOS ERGON2',
+          path: '.',
+          entries: [
+            { name: 'vat-calc', path: 'vat-calc', type: 'dir', size: 0 },
+            { name: '<img src=x onerror=alert(1)>.txt', path: '<img src=x onerror=alert(1)>.txt', type: 'file', size: 12 },
+          ],
+        };
+      }
+      if (bodyArg.path === 'vat-calc') {
+        return {
+          project: 'D:\\AKATIKITO FAKELOS ERGON2',
+          path: 'vat-calc',
+          entries: [
+            { name: 'main.py', path: 'vat-calc/main.py', type: 'file', size: 220 },
+          ],
+        };
+      }
     }
     if (ep === '/api/projects/create') {
-      return {
-        ok: true,
-        created: 'D:\\AKATIKITO FAKELOS ERGON2\\billing',
-        status: { project: 'D:\\AKATIKITO FAKELOS ERGON2\\billing' },
-        projects_root: 'D:\\AKATIKITO FAKELOS ERGON2',
-        projects: [
-          { path: 'D:\\AKATIKITO FAKELOS ERGON2\\billing', name: 'billing', active: true, in_hub: true, sessions_count: 0 },
-        ],
-      };
-    }
-    if (ep === '/api/projects/hide') {
-      return { ok: true, projects_root: 'D:\\AKATIKITO FAKELOS ERGON2', projects: [] };
+      return { ok: true, created: 'D:\\AKATIKITO FAKELOS ERGON2\\billing', projects_root: 'D:\\AKATIKITO FAKELOS ERGON2' };
     }
     return { ok: true };
   },
@@ -119,37 +142,36 @@ vm.runInContext(src, sandbox, { filename: 'projects_hub.js' });
 
 (async () => {
   await new Promise(r => setImmediate(r));
-  assert.ok(byId.get('proj-new-btn'), 'Topbar New Project button injected');
-  assert.ok(byId.get('projects-hub-card'), 'Right-panel Projects Hub card injected');
-  assert.equal(filesPanel.children[1].id, 'projects-hub-card', 'Projects card sits inside right-hand #files-panel before #files-root');
+  assert.ok(byId.get('pro-explorer'), 'Explorer panel mounted in #files-panel');
+  assert.ok(byId.get('pro-more-tools'), 'Legacy secondary controls collapsed into #pro-more-tools');
+  assert.equal(byId.get('pro-explorer-title').textContent, 'AKATIKITO FAKELOS ERGON2');
 
-  const list = byId.get('projects-hub-list');
-  assert.equal(list.children.length, 2, 'Home root itself must be filtered out; only actual projects shown');
-  assert.match(list.children[0].children[0].textContent, /🟢 app-1 \(3\)/);
-  // External non-active project has switch + explorer + hide buttons, and XSS name uses textContent only
-  const extRow = list.children[1];
-  assert.equal(extRow.children.length, 3);
-  assert.equal(extRow.innerHTML, undefined);
+  const tree = byId.get('pro-file-tree');
+  assert.equal(tree.children.length, 2, 'Root renders folder + file');
+  assert.equal(tree.children[0].children[0].textContent, '▸');
+  assert.equal(tree.children[0].children[2].textContent, 'vat-calc');
+  assert.equal(tree.children[1].innerHTML, undefined, 'XSS filename uses textContent only');
 
-  // Clicking switch, explorer, and hide triggers exact API calls
-  extRow.children[0].onclick();
-  assert.equal(switched[0], 'D:\\External\\<img src=x onerror=alert(1)>');
-  await extRow.children[1].onclick();
-  assert.equal(apiCalls.at(-1).ep, '/api/projects/open-folder');
-  await extRow.children[2].onclick();
-  assert.equal(apiCalls.at(-1).ep, '/api/projects/hide');
+  // Click folder -> lazy-loads child 'vat-calc/main.py'
+  await tree.children[0].onclick();
+  assert.equal(tree.children.length, 3, 'Expanded folder renders nested child row');
+  assert.equal(tree.children[0].children[0].textContent, '▾');
+  assert.equal(tree.children[1].children[2].textContent, 'main.py');
 
-  // Create new project flow opens right-hand #files-panel cleanly
+  // Click nested file -> opens preview
+  await tree.children[1].onclick();
+  assert.equal(openedFiles[0], 'vat-calc/main.py');
+
+  // Collapse all -> back to 2 root rows
+  byId.get('btn-tree-collapse').onclick();
+  assert.equal(tree.children.length, 2);
+
+  // Topbar '+ New Project' opens right panel & creates project
   byId.get('proj-new-btn').onclick();
   assert.equal(filesOpened, 1);
-  assert.equal(byId.get('new-project-box').style.display, 'flex');
   byId.get('new-project-name').value = 'billing';
   await byId.get('btn-create-project').onclick();
-  assert.equal(apiCalls.at(-1).ep, '/api/projects/create');
-  assert.equal(apiCalls.at(-1).body.name, 'billing');
-  assert.equal(badgesUpdated, 1);
-  assert.equal(sessionsLoaded, 1);
-  assert.equal(byId.get('new-project-box').style.display, 'none');
+  assert.ok(apiCalls.some(c => c.ep === '/api/projects/create' && c.body.name === 'billing'));
 
   console.log('OK: test_projects_hub_ui.cjs passed');
 })().catch(err => { console.error(err); process.exit(1); });

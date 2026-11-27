@@ -1,9 +1,30 @@
-/* Projects Hub UI: 1-project-per-folder sidebar list, 1-click New Project & Explorer actions (textContent only). */
+/* VS Code / MEU-style Right-Panel File Explorer Tree & Projects Hub (strict textContent only). */
 (function () {
   'use strict';
 
-  let lastKnownProject = '';
-  let cachedListing = null;
+  let activeProjectPath = '';
+  let hubRootPath = '';
+  let selectedRelPath = '';
+  let wasBusy = false;
+  const openDirs = new Set();
+  const childrenCache = new Map();
+  const changedMap = new Map();
+
+  const EXT_ICONS = {
+    py: '🐍', js: '📜', cjs: '📜', mjs: '📜', ts: '📘', tsx: '📘', jsx: '📜',
+    html: '🌐', css: '🎨', json: '📋', md: '📝', txt: '📄', yml: '⚙️', yaml: '⚙️',
+    toml: '⚙️', sh: '💻', cmd: '💻', ps1: '💻', sql: '🗄️', pdf: '📕',
+    docx: '📘', xlsx: '📊', csv: '📊', png: '🖼️', jpg: '🖼️', jpeg: '🖼️', svg: '🖼️',
+  };
+
+  function isEl() {
+    const lang = String(window.currentUiLang || document.getElementById('ui-lang')?.value || 'el').toLowerCase();
+    return lang.startsWith('el');
+  }
+
+  function tr(elText, enText) {
+    return isEl() ? elText : enText;
+  }
 
   function el(tag, props, text) {
     const node = document.createElement(tag);
@@ -16,6 +37,209 @@
     }
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  function fileIcon(name, isDir, isOpen) {
+    if (isDir) return isOpen ? '📂' : '📁';
+    const dot = String(name || '').lastIndexOf('.');
+    const ext = dot > 0 ? String(name).slice(dot + 1).toLowerCase() : '';
+    return EXT_ICONS[ext] || '📄';
+  }
+
+  function joinProjectPath(base, rel) {
+    const cleanBase = String(base || '').replace(/[\\/]+$/, '');
+    const sep = cleanBase.includes('\\') ? '\\' : '/';
+    return cleanBase + sep + String(rel || '').replace(/[\\/]+/g, sep);
+  }
+
+  function folderBasename(p) {
+    const clean = String(p || '').replace(/[\\/]+$/, '');
+    const parts = clean.split(/[\\/]/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : clean || tr('Έργο', 'Project');
+  }
+
+  function hideCtxMenu() {
+    const menu = document.getElementById('pro-tree-ctx');
+    if (menu) menu.style.display = 'none';
+  }
+
+  function insertPathToChat(relPath) {
+    const promptEl = document.getElementById('prompt');
+    if (!promptEl) return;
+    const token = '@' + String(relPath || '');
+    const cur = String(promptEl.value || '');
+    promptEl.value = cur && !/\s$/.test(cur) ? cur + ' ' + token + ' ' : cur + token + ' ';
+    if (typeof window.grow === 'function') window.grow(promptEl);
+    if (typeof promptEl.focus === 'function') promptEl.focus();
+  }
+
+  function buildCtxItems(entry) {
+    if (entry.type === 'dir') {
+      return [
+        { label: tr('↗ Άνοιγμα ως ενεργό έργο', '↗ Open as Active Project'), fn: () => window.switchProjectTo?.(joinProjectPath(activeProjectPath, entry.path)) },
+        { label: tr('📂 Εμφάνιση στον Explorer', '📂 Reveal in Explorer'), fn: () => window.openFileInOs?.(entry.path, true) },
+        { label: tr('📋 Αντιγραφή διαδρομής', '📋 Copy Path'), fn: () => window.copyText?.(entry.path) },
+      ];
+    }
+    return [
+      { label: tr('👁️ Προεπισκόπηση', '👁️ Preview File'), fn: () => window.openProjectFile?.(entry.path) },
+      { label: tr('📎 Προσθήκη @αρχείου στο chat', '📎 Attach @file to Chat'), fn: () => insertPathToChat(entry.path) },
+      { label: tr('📂 Άνοιγμα στα Windows', '📂 Open in Windows'), fn: () => window.openFileInOs?.(entry.path, false) },
+      { label: tr('📁 Εμφάνιση στον Explorer', '📁 Reveal in Explorer'), fn: () => window.openFileInOs?.(entry.path, true) },
+      { label: tr('📋 Αντιγραφή διαδρομής', '📋 Copy Path'), fn: () => window.copyText?.(entry.path) },
+    ];
+  }
+
+  function openCtxMenu(event, entry) {
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    let menu = document.getElementById('pro-tree-ctx');
+    if (!menu && document.body) {
+      menu = el('div', { id: 'pro-tree-ctx', role: 'menu' });
+      document.body.appendChild(menu);
+    }
+    if (!menu) return;
+    menu.replaceChildren();
+    for (const item of buildCtxItems(entry)) {
+      const btn = el('button', { type: 'button' }, item.label);
+      btn.onclick = () => { hideCtxMenu(); item.fn(); };
+      menu.appendChild(btn);
+    }
+    const x = Math.min(event?.clientX || 120, Math.max(20, (window.innerWidth || 1280) - 200));
+    const y = Math.min(event?.clientY || 120, Math.max(20, (window.innerHeight || 800) - 180));
+    menu.style.left = x + 'px';
+    menu.style.top = y + 'px';
+    menu.style.display = 'flex';
+  }
+
+  function makeRowActions(entry) {
+    const box = el('span', { className: 'pro-tree-actions' });
+    if (entry.type === 'dir') {
+      const openProj = el('button', {
+        type: 'button', className: 'pro-tree-act',
+        title: tr('Άνοιγμα ως ενεργό έργο', 'Open as active project'),
+      }, '↗');
+      openProj.onclick = (e) => {
+        e?.stopPropagation?.();
+        window.switchProjectTo?.(joinProjectPath(activeProjectPath, entry.path));
+      };
+      box.appendChild(openProj);
+    } else {
+      const att = el('button', {
+        type: 'button', className: 'pro-tree-act',
+        title: tr('Προσθήκη @αρχείου στο chat', 'Attach @file to chat'),
+      }, '@');
+      att.onclick = (e) => { e?.stopPropagation?.(); insertPathToChat(entry.path); };
+      box.appendChild(att);
+    }
+    const rev = el('button', {
+      type: 'button', className: 'pro-tree-act',
+      title: tr('Εμφάνιση στον Explorer', 'Reveal in Explorer'),
+    }, '📂');
+    rev.onclick = (e) => { e?.stopPropagation?.(); window.openFileInOs?.(entry.path, true); };
+    box.appendChild(rev);
+    return box;
+  }
+
+  function changeKindFor(relPath) {
+    const act = changedMap.get(String(relPath || '').replace(/\\/g, '/'));
+    if (act === 'νέο') return 'added';
+    if (act === 'αλλαγή') return 'modified';
+    return '';
+  }
+
+  function renderTreeNode(container, entry, depth) {
+    const isDir = entry.type === 'dir';
+    const isOpen = isDir && openDirs.has(entry.path);
+    const kind = isDir ? '' : changeKindFor(entry.path);
+    const cls = ['pro-tree-row', selectedRelPath === entry.path ? 'selected' : '', kind].filter(Boolean).join(' ');
+    const row = el('div', {
+      className: cls,
+      style: 'padding-left:' + (6 + depth * 13) + 'px',
+      title: entry.path,
+    });
+    row.append(
+      el('span', { className: 'pro-tree-chev' }, isDir ? (isOpen ? '▾' : '▸') : ''),
+      el('span', { className: 'pro-tree-ico' }, fileIcon(entry.name, isDir, isOpen)),
+      el('span', { className: 'pro-tree-name' }, entry.name),
+    );
+    if (kind) {
+      row.appendChild(el('span', { className: 'pro-tree-badge' }, kind === 'added' ? 'U' : 'M'));
+    }
+    row.appendChild(makeRowActions(entry));
+    row.onclick = () => onRowClick(entry);
+    row.oncontextmenu = (e) => openCtxMenu(e, entry);
+    container.appendChild(row);
+    if (isDir && isOpen) {
+      const kids = childrenCache.get(entry.path);
+      if (kids === undefined) {
+        container.appendChild(el('div', { className: 'pro-tree-empty', style: 'padding-left:' + (22 + depth * 13) + 'px' }, tr('Φόρτωση…', 'Loading…')));
+      } else if (!kids.length) {
+        container.appendChild(el('div', { className: 'pro-tree-empty', style: 'padding-left:' + (22 + depth * 13) + 'px' }, tr('(κενός φάκελος)', '(empty)')));
+      } else {
+        for (const child of kids) renderTreeNode(container, child, depth + 1);
+      }
+    }
+  }
+
+  function renderTree() {
+    const tree = document.getElementById('pro-file-tree');
+    const title = document.getElementById('pro-explorer-title');
+    if (title) {
+      const label = activeProjectPath ? folderBasename(activeProjectPath) : tr('Έργο', 'Explorer');
+      title.textContent = label;
+      title.setAttribute('title', activeProjectPath + (hubRootPath ? ' · Home: ' + hubRootPath : ''));
+    }
+    if (!tree) return;
+    tree.replaceChildren();
+    const rootEntries = childrenCache.get('.');
+    if (rootEntries === undefined) {
+      tree.appendChild(el('div', { className: 'pro-tree-empty' }, tr('Φόρτωση δέντρου…', 'Loading tree…')));
+      return;
+    }
+    if (!rootEntries.length) {
+      tree.appendChild(el('div', { className: 'pro-tree-empty' }, tr('Κενός φάκελος. Πάτησε «＋» για νέο έργο/φάκελο.', 'Empty folder. Click “＋” to create a new project.')));
+      return;
+    }
+    for (const entry of rootEntries) renderTreeNode(tree, entry, 0);
+  }
+
+  async function loadDir(relPath) {
+    if (typeof window.api !== 'function') return;
+    const r = await window.api('/api/files/tree', { path: relPath || '.', offset: 0, limit: 200 });
+    if (!r || r.error) return;
+    if (r.project) activeProjectPath = r.project;
+    childrenCache.set(relPath || '.', Array.isArray(r.entries) ? r.entries : []);
+    renderTree();
+  }
+
+  async function onRowClick(entry) {
+    selectedRelPath = entry.path;
+    if (entry.type === 'dir') {
+      if (openDirs.has(entry.path)) {
+        openDirs.delete(entry.path);
+        renderTree();
+      } else {
+        openDirs.add(entry.path);
+        renderTree();
+        if (!childrenCache.has(entry.path)) await loadDir(entry.path);
+      }
+      return;
+    }
+    renderTree();
+    if (typeof window.openProjectFile === 'function') await window.openProjectFile(entry.path);
+  }
+
+  async function refreshTree() {
+    childrenCache.clear();
+    await loadDir('.');
+    for (const dir of Array.from(openDirs)) {
+      await loadDir(dir);
+    }
+  }
+
+  function collapseAllDirs() {
+    openDirs.clear();
+    renderTree();
   }
 
   function toggleNewProjectForm(forceOpen) {
@@ -32,16 +256,17 @@
   async function submitNewProject() {
     const inp = document.getElementById('new-project-name');
     const name = (inp ? inp.value : '').trim();
-    if (!name) { window.showNotice?.('err', 'Γράψε όνομα για το νέο έργο (π.χ. invoice-app).'); return; }
+    if (!name) { window.showNotice?.('err', tr('Γράψε όνομα για το νέο έργο (π.χ. invoice-app).', 'Enter a name for the new project.')); return; }
     const r = await window.api('/api/projects/create', { name });
     if (r.error) { window.showNotice?.('err', r.error); return; }
     if (inp) inp.value = '';
     toggleNewProjectForm(false);
-    window.showNotice?.('ok', 'Δημιουργήθηκε νέο έργο: ' + name);
-    if (r.created) lastKnownProject = r.created;
+    window.showNotice?.('ok', tr('Δημιουργήθηκε νέο έργο: ', 'Created new project: ') + name);
+    if (r.created) activeProjectPath = r.created;
+    if (r.projects_root) hubRootPath = r.projects_root;
     if (r.status && typeof window.updateBadges === 'function') window.updateBadges(r.status);
-    cachedListing = r;
-    renderProjectsList(r);
+    openDirs.clear();
+    await refreshTree();
     if (typeof window.loadSessions === 'function') await window.loadSessions();
   }
 
@@ -50,116 +275,37 @@
     if (!picked || !picked.path) return;
     const r = await window.api('/api/projects/set-root', { root: picked.path });
     if (r.error) { window.showNotice?.('err', r.error); return; }
-    cachedListing = r;
-    renderProjectsList(r);
-    window.showNotice?.('ok', 'Ο Χώρος Έργων ορίστηκε σε: ' + picked.path);
+    hubRootPath = r.projects_root || picked.path;
+    window.showNotice?.('ok', tr('Ο Home φάκελος έργων ορίστηκε σε: ', 'Projects Home set to: ') + hubRootPath);
+    renderTree();
   }
 
-  async function openProjectFolder(projPath) {
-    const r = await window.api('/api/projects/open-folder', { project: projPath });
+  async function openActiveInExplorer() {
+    const target = activeProjectPath || hubRootPath;
+    if (!target) return;
+    const r = await window.api('/api/projects/open-folder', { project: target });
     if (r && r.error) window.showNotice?.('err', r.error);
   }
 
-  async function hideProjectFromSidebar(projPath) {
-    const r = await window.api('/api/projects/hide', { project: projPath });
-    if (r && r.error) { window.showNotice?.('err', r.error); return; }
-    cachedListing = r;
-    renderProjectsList(r);
-  }
-
-  function isEl() {
-    const lang = String(window.currentUiLang || document.getElementById('ui-lang')?.value || 'el').toLowerCase();
-    return lang.startsWith('el');
-  }
-
-  function tr(elText, enText) {
-    return isEl() ? elText : enText;
-  }
-
-  function buildProjectRow(row) {
-    const wrap = el('div', {
-      className: 'proj-hub-row',
-      style: 'display:flex;align-items:center;gap:4px;min-width:0;width:100%',
-    });
-    const switchBtn = el('button', {
-      className: row.active ? 'btn primary' : 'btn',
-      style: 'flex:1;min-width:0;text-align:left;padding:4px 7px;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
-      title: row.path,
-    }, (row.active ? '🟢 ' : '📁 ') + row.name + (row.sessions_count ? ' (' + row.sessions_count + ')' : ''));
-    switchBtn.onclick = () => { if (!row.active && typeof window.switchProjectTo === 'function') window.switchProjectTo(row.path); };
-
-    const openBtn = el('button', {
-      className: 'btn',
-      style: 'flex:0 0 auto;width:auto;padding:3px 6px;font-size:11px',
-      title: tr('Άνοιγμα φακέλου στον Explorer', 'Open folder in Explorer'),
-    }, '📂');
-    openBtn.onclick = () => openProjectFolder(row.path);
-
-    wrap.append(switchBtn, openBtn);
-    if (!row.active && !row.in_hub) {
-      const hideBtn = el('button', {
-        className: 'btn',
-        style: 'flex:0 0 auto;width:auto;padding:3px 6px;font-size:11px',
-        title: tr('Αφαίρεση από τη λίστα (δεν διαγράφει αρχεία)', 'Hide from list (never deletes files)'),
-      }, '✕');
-      hideBtn.onclick = () => hideProjectFromSidebar(row.path);
-      wrap.appendChild(hideBtn);
-    }
-    return wrap;
-  }
-
-  function renderProjectsList(data) {
-    const list = document.getElementById('projects-hub-list');
-    const rootLbl = document.getElementById('projects-hub-root');
-    if (rootLbl && data && data.projects_root) {
-      rootLbl.textContent = 'Home: ' + data.projects_root;
-      rootLbl.setAttribute('title', data.projects_root);
-    }
-    if (!list || !data) return;
-    list.replaceChildren();
-    const hubKey = String(data.projects_root || '').toLowerCase();
-    const rows = (Array.isArray(data.projects) ? data.projects : []).filter(
-      r => r && String(r.path || '').toLowerCase() !== hubKey,
+  function buildExplorerPanel() {
+    const wrap = el('section', { id: 'pro-explorer', className: 'pro-explorer', 'aria-label': 'Project Explorer' });
+    const bar = el('div', { className: 'pro-explorer-bar' });
+    bar.appendChild(el('span', { id: 'pro-explorer-title', className: 'pro-explorer-title' }, tr('Έργο', 'Explorer')));
+    const btns = el('div', { className: 'pro-explorer-btns' });
+    const mkBtn = (id, ico, tip, fn) => {
+      const b = el('button', { id, type: 'button', className: 'pro-icon-btn', title: tip }, ico);
+      b.onclick = fn;
+      return b;
+    };
+    btns.append(
+      mkBtn('btn-sidebar-new-proj', '＋', tr('Νέο έργο (ξεχωριστός φάκελος)', 'New Project (isolated folder)'), () => toggleNewProjectForm()),
+      mkBtn('btn-tree-refresh', '↻', tr('Ανανέωση δέντρου', 'Refresh Explorer'), () => refreshTree()),
+      mkBtn('btn-tree-collapse', '⊟', tr('Σύμπτυξη όλων', 'Collapse All Folders'), collapseAllDirs),
+      mkBtn('btn-tree-explorer', '📂', tr('Άνοιγμα στον Explorer', 'Open in Explorer'), openActiveInExplorer),
+      mkBtn('btn-projects-root', '⚙️', tr('Αλλαγή Home φακέλου έργων', 'Set Projects Home Folder'), changeProjectsRoot),
     );
-    if (!rows.length) {
-      list.appendChild(
-        el(
-          'div',
-          { className: 'hint', style: 'font-size:11.5px' },
-          tr('Κανένα έργο ακόμα στο Home. Πάτησε «＋ Νέο» για να φτιάξεις το πρώτο.', 'No projects in Home yet. Click “＋ New” to create one.'),
-        ),
-      );
-      return;
-    }
-    for (const row of rows) list.appendChild(buildProjectRow(row));
-  }
+    bar.appendChild(btns);
 
-  async function refreshProjects() {
-    if (typeof window.api !== 'function') return;
-    const r = await window.api('/api/projects/list', {});
-    if (!r || r.error) return;
-    cachedListing = r;
-    renderProjectsList(r);
-  }
-
-  function buildProjectsCard() {
-    const card = el('div', {
-      id: 'projects-hub-card',
-      style: 'display:flex;flex-direction:column;gap:6px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px;min-width:0;box-sizing:border-box;overflow:hidden',
-    });
-    const hdr = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;min-width:0' });
-    hdr.appendChild(el('strong', { style: 'font-size:12px;white-space:nowrap' }, tr('📁 Έργα', '📁 Projects')));
-    const actions = el('div', { style: 'display:flex;gap:3px;flex:0 0 auto' });
-    const newBtn = el('button', { id: 'btn-sidebar-new-proj', className: 'btn primary', style: 'width:auto;padding:2px 7px;font-size:11px' }, tr('＋ Νέο', '＋ New'));
-    newBtn.onclick = () => toggleNewProjectForm();
-    const openHomeBtn = el('button', { id: 'btn-projects-open-home', className: 'btn', style: 'width:auto;padding:2px 6px;font-size:11px', title: tr('Άνοιγμα Home έργων στον Explorer', 'Open Projects Home in Explorer') }, '📂');
-    openHomeBtn.onclick = () => { if (cachedListing && cachedListing.projects_root) openProjectFolder(cachedListing.projects_root); };
-    const cfgBtn = el('button', { id: 'btn-projects-root', className: 'btn', style: 'width:auto;padding:2px 6px;font-size:11px', title: tr('Αλλαγή βασικού Home φακέλου έργων', 'Change Projects Home folder') }, '⚙️');
-    cfgBtn.onclick = changeProjectsRoot;
-    actions.append(newBtn, openHomeBtn, cfgBtn);
-    hdr.appendChild(actions);
-
-    const rootLbl = el('div', { id: 'projects-hub-root', className: 'hint', style: 'font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0' }, 'Home: …');
     const form = el('div', {
       id: 'new-project-box',
       style: 'display:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--accent);border-radius:7px;background:var(--bg);min-width:0',
@@ -174,9 +320,35 @@
     createBtn.onclick = submitNewProject;
     form.append(inp, createBtn);
 
-    const list = el('div', { id: 'projects-hub-list', style: 'display:flex;flex-direction:column;gap:4px;max-height:170px;overflow-y:auto;overflow-x:hidden;min-width:0' });
-    card.append(hdr, rootLbl, form, list);
-    return card;
+    const tree = el('div', { id: 'pro-file-tree', className: 'pro-tree', role: 'tree' });
+    wrap.append(bar, form, tree);
+    return wrap;
+  }
+
+  function compactLegacyControls(filesPanel) {
+    if (document.getElementById('pro-more-tools')) return;
+    const more = el('details', { id: 'pro-more-tools', className: 'pro-more-tools' });
+    more.appendChild(el('summary', {}, tr('🧰 Εργαλεία (Αναζήτηση εγγράφων · Άνοιγμα · Αλλαγές)', '🧰 More Tools (Doc Search · Open · Changes)')));
+    const body = el('div', { className: 'pro-more-body' });
+    const moveIds = ['files-root', 'project-tree-box', 'doc-search-results', 'files-error', 'file-list'];
+    const openBtn = document.getElementById('open-file');
+    if (openBtn && openBtn.parentNode === filesPanel) body.appendChild(openBtn.parentNode);
+    const openRow = openBtn ? openBtn.parentNode : null;
+    if (openRow && openRow.parentNode === filesPanel) body.appendChild(openRow);
+    const docInp = document.getElementById('doc-search-input');
+    const docField = docInp?.parentNode?.parentNode;
+    if (docField && docField.parentNode === filesPanel) body.appendChild(docField);
+    const pathInp = document.getElementById('file-path');
+    const pathField = pathInp?.parentNode?.parentNode;
+    if (pathField && pathField.parentNode === filesPanel) body.appendChild(pathField);
+    for (const id of moveIds) {
+      const node = document.getElementById(id);
+      if (node && node.parentNode === filesPanel) body.appendChild(node);
+    }
+    more.appendChild(body);
+    const preview = document.getElementById('file-preview');
+    if (preview && preview.parentNode === filesPanel) filesPanel.insertBefore(more, preview);
+    else filesPanel.appendChild(more);
   }
 
   function injectTopbarButton() {
@@ -195,14 +367,10 @@
     changeBtn.parentNode.insertBefore(btn, changeBtn.nextSibling);
   }
 
-  function injectRightPanelCard() {
-    if (document.getElementById('projects-hub-card')) return;
-    const filesPanel = document.getElementById('files-panel');
-    const filesRoot = document.getElementById('files-root');
-    if (filesPanel && filesRoot && filesRoot.parentNode === filesPanel) {
-      filesPanel.insertBefore(buildProjectsCard(), filesRoot);
-    } else if (filesPanel) {
-      filesPanel.appendChild(buildProjectsCard());
+  function syncChangedFiles(files) {
+    changedMap.clear();
+    for (const row of Array.isArray(files) ? files : []) {
+      if (row && row.path) changedMap.set(String(row.path).replace(/\\/g, '/'), row.action || '');
     }
   }
 
@@ -211,31 +379,53 @@
     if (typeof origUpdate === 'function') {
       window.updateBadges = function (s) {
         origUpdate(s);
-        const proj = (s && s.project) || '';
-        if (proj && proj !== lastKnownProject) {
-          lastKnownProject = proj;
-          refreshProjects();
+        if (!s) return;
+        syncChangedFiles(s.files);
+        const proj = s.project || '';
+        const justFinished = wasBusy && !s.busy;
+        wasBusy = !!s.busy;
+        if (proj && proj !== activeProjectPath) {
+          activeProjectPath = proj;
+          openDirs.clear();
+          refreshTree();
+        } else if (justFinished) {
+          refreshTree();
         }
       };
     }
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('click', hideCtxMenu);
+    }
+  }
+
+  async function initHubMeta() {
+    if (typeof window.api !== 'function') return;
+    const r = await window.api('/api/projects/list', {});
+    if (r && r.projects_root) hubRootPath = r.projects_root;
   }
 
   function boot() {
     injectTopbarButton();
-    injectRightPanelCard();
+    const filesPanel = document.getElementById('files-panel');
+    if (filesPanel && !document.getElementById('pro-explorer')) {
+      const heading = filesPanel.firstElementChild;
+      const explorer = buildExplorerPanel();
+      if (heading && heading.nextSibling) filesPanel.insertBefore(explorer, heading.nextSibling);
+      else filesPanel.appendChild(explorer);
+      compactLegacyControls(filesPanel);
+    }
     hookUpdates();
-    refreshProjects();
+    initHubMeta();
+    loadDir('.');
   }
 
   window.AkatikitoProjectsHub = {
     toggleNewProjectForm,
     submitNewProject,
     changeProjectsRoot,
-    openProjectFolder,
-    hideProjectFromSidebar,
-    renderProjectsList,
-    refreshProjects,
-    getCached: () => cachedListing,
+    refreshTree,
+    collapseAllDirs,
+    loadDir,
     boot,
   };
 
