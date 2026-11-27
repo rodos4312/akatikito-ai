@@ -31,7 +31,7 @@ def _check_command_available(command: str) -> None:
 def _config_digest(entry: dict) -> str:
     core = {
         k: entry.get(k)
-        for k in ('transport', 'command', 'args', 'cwd', 'url', 'env', 'headers', 'headersEnv', 'modes', 'readOnlyTools')
+        for k in ('transport', 'command', 'args', 'cwd', 'url', 'env', 'headers', 'headersEnv', 'authMode', 'oauth', 'modes', 'readOnlyTools')
         if k in entry
     }
     return hashlib.sha256(json.dumps(core, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
@@ -162,7 +162,11 @@ class StdioClient:
 
 
 class MCPHub:
-    def __init__(self,path):self.path=Path(path);self.servers={};self.entries={};self.lock=threading.RLock();self.auto_warnings={}
+    def __init__(self,path):
+        from .mcp_oauth import MCPOAuthVault
+
+        self.path=Path(path);self.servers={};self.entries={};self.lock=threading.RLock();self.auto_warnings={}
+        self.oauth=MCPOAuthVault(self.path.with_name('mcp_oauth.json'))
     def configured(self):
         if not self.path.exists():return {}
         if self.path.stat().st_size>256000:raise ValueError('Πολύ μεγάλο mcp.json.')
@@ -174,11 +178,17 @@ class MCPHub:
         out={}
         for name,cfg in self.configured().items():
             if not isinstance(cfg,dict):continue
+            auth_mode = str(cfg.get('authMode') or '').strip().lower()
+            if auth_mode not in ('none', 'headers', 'oauth'):
+                auth_mode = 'headers' if (cfg.get('headers') or cfg.get('headersEnv')) else 'none'
             row={
                 'transport':cfg.get('transport','stdio'),
                 'command':cfg.get('command',''),
                 'args':list(cfg.get('args') or []),
                 'url':cfg.get('url',''),
+                'authMode':auth_mode,
+                'oauth':dict(cfg.get('oauth') or {}),
+                'oauthStatus':self.oauth.status(name) if auth_mode=='oauth' else {},
                 'readOnlyTools':list(cfg.get('readOnlyTools') or []),
                 'modes':list(cfg.get('modes') or ['ask','assistant','code','debug','architect']),
                 'autoConnect':bool(cfg.get('autoConnect',False)),
@@ -235,31 +245,55 @@ class MCPHub:
         return entry
 
     @staticmethod
-    def _build_http_entry(config: dict, old: dict, modes: list, readonly: list, auto_connect: bool) -> dict:
-        from .mcp_http import auth_headers, endpoint
+    def _resolve_http_auth(config: dict, raw_headers: dict, headers_env: dict) -> tuple[str, dict]:
+        from .mcp_oauth import validate_oauth_config
 
-        url, _ = endpoint({"url": str(config.get("url") or "").strip()})
-        headers_env = config.get("headersEnv") if isinstance(config.get("headersEnv"), dict) else {}
-        raw_headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
-        old_headers = old.get("headers") if isinstance(old.get("headers"), dict) else {}
-        masked_headers = {}
-        plain_for_check = {}
+        auth_mode = str(config.get("authMode") or "").strip().lower()
+        if not auth_mode:
+            auth_mode = "headers" if (raw_headers or headers_env) else "none"
+        if auth_mode not in ("none", "headers", "oauth"):
+            raise ValueError("Μη έγκυρη μέθοδος πιστοποίησης HTTP MCP (none, headers ή oauth).")
+        if auth_mode == "oauth" and any(str(k).casefold() == "authorization" for k in headers_env):
+            raise ValueError("Σε λειτουργία OAuth το header Authorization διαχειρίζεται αυτόματα.")
+        oauth_cfg = validate_oauth_config(config.get("oauth")) if auth_mode == "oauth" else {}
+        return auth_mode, oauth_cfg
+
+    @staticmethod
+    def _mask_http_headers(raw_headers: dict, old_headers: dict, auth_mode: str) -> tuple[dict, dict]:
+        masked_headers, plain_for_check = {}, {}
         for k, v in raw_headers.items():
             hname, hval = str(k).strip(), str(v).strip()
             if not hname:
                 continue
+            if auth_mode == "oauth" and hname.casefold() == "authorization":
+                raise ValueError("Σε λειτουργία OAuth το header Authorization διαχειρίζεται αυτόματα.")
             if not hval and hname in old_headers:
                 masked_headers[hname] = old_headers[hname]
                 plain_for_check[hname] = unmask_secret(old_headers[hname])
             elif hval:
                 plain_for_check[hname] = unmask_secret(hval) if hval.startswith("v1:") else hval
                 masked_headers[hname] = hval if hval.startswith("v1:") else mask_secret(hval)
+        return masked_headers, plain_for_check
+
+    @classmethod
+    def _build_http_entry(cls, config: dict, old: dict, modes: list, readonly: list, auto_connect: bool) -> dict:
+        from .mcp_http import auth_headers, endpoint
+
+        url, _ = endpoint({"url": str(config.get("url") or "").strip()})
+        headers_env = config.get("headersEnv") if isinstance(config.get("headersEnv"), dict) else {}
+        raw_headers = config.get("headers") if isinstance(config.get("headers"), dict) else {}
+        old_headers = old.get("headers") if isinstance(old.get("headers"), dict) else {}
+        auth_mode, oauth_cfg = cls._resolve_http_auth(config, raw_headers, headers_env)
+        masked_headers, plain_for_check = cls._mask_http_headers(raw_headers, old_headers, auth_mode)
         if plain_for_check or headers_env:
             auth_headers({"headers": plain_for_check, "headersEnv": {}})
-        return {
-            "transport": "http", "url": url, "headers": masked_headers, "headersEnv": headers_env,
-            "modes": modes, "readOnlyTools": readonly, "autoConnect": auto_connect,
+        entry = {
+            "transport": "http", "url": url, "authMode": auth_mode, "headers": masked_headers,
+            "headersEnv": headers_env, "modes": modes, "readOnlyTools": readonly, "autoConnect": auto_connect,
         }
+        if auth_mode == "oauth":
+            entry["oauth"] = oauth_cfg
+        return entry
 
     def save_server(self, name, config):
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", name):
@@ -335,7 +369,69 @@ class MCPHub:
             servers.pop(name,None)
             self._write_servers(servers)
             self.auto_warnings.pop(name,None)
+            self.oauth.delete(name)
         return {'ok':True}
+    def _oauth_token_provider(self, name: str, url: str):
+        return lambda force_refresh=False: self.oauth.get_valid_access_token(name, url, force_refresh=force_refresh)[0]
+    def _open_http_client(self, name: str, runtime_cfg: dict, stopped):
+        from .mcp_http import AuthExpiredError, HTTPClient
+        from .mcp_oauth import MCPOAuthExpiredError
+
+        if isinstance(runtime_cfg.get('headers'), dict):
+            runtime_cfg['headers'] = {k: unmask_secret(v) for k, v in runtime_cfg['headers'].items()}
+        if runtime_cfg.get('authMode') != 'oauth':
+            return HTTPClient(runtime_cfg, stopped=stopped)
+        url = str(runtime_cfg.get('url') or '')
+        provider = self._oauth_token_provider(name, url)
+        # Ensure we have a valid (or silently refreshed) token before connecting.
+        provider(force_refresh=False)
+        try:
+            return HTTPClient(runtime_cfg, stopped=stopped, token_provider=provider)
+        except AuthExpiredError:
+            try:
+                provider(force_refresh=True)
+            except MCPOAuthExpiredError as exc:
+                self.auto_warnings[name] = [str(exc)]
+                raise
+            return HTTPClient(runtime_cfg, stopped=stopped, token_provider=provider)
+    def oauth_login(self, name, approve, stopped=lambda: False, open_browser=None):
+        from .mcp_http import endpoint
+        from .mcp_oauth import authorize_server
+
+        config = self.configured().get(name)
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,30}', name) or not isinstance(config, dict):
+            raise ValueError('Άγνωστος MCP server.')
+        if config.get('transport', 'stdio') not in ('http', 'streamable-http'):
+            raise ValueError('Το OAuth 2.1 υποστηρίζεται μόνο για απομακρυσμένους HTTP MCP servers.')
+        if config.get('authMode') != 'oauth':
+            raise ValueError('Ενεργοποίησε πρώτα τη μέθοδο «OAuth 2.1 (Browser)» στις ρυθμίσεις του MCP server.')
+        url, _ = endpoint(config)
+        status = authorize_server(
+            name,
+            url,
+            oauth_cfg=config.get('oauth'),
+            vault=self.oauth,
+            approve=approve,
+            open_browser=open_browser,
+            stopped=stopped,
+        )
+        self.connect(name, lambda _d: True, stopped=stopped)
+        return {'ok': True, 'oauth': status}
+    def oauth_logout(self, name):
+        with self.lock:
+            self.disconnect(name)
+            self.oauth.delete(name)
+            self.auto_warnings.pop(name, None)
+        return {'ok': True}
+    def _reconnect_approved_oauth(self, server_name: str, stopped) -> bool:
+        config = self.configured().get(server_name)
+        if not isinstance(config, dict) or config.get('authMode') != 'oauth':
+            return False
+        if not config.get('approvedHash') or config.get('approvedHash') != _config_digest(config):
+            return False
+        self.oauth.get_valid_access_token(server_name, str(config.get('url') or ''), force_refresh=True)
+        self.connect(server_name, lambda _d: True, stopped=stopped)
+        return True
     def _record_approval(self,name,config):
         with self.lock:
             servers=dict(self.configured())
@@ -353,6 +449,7 @@ class MCPHub:
             from .mcp_http import endpoint
             url,_=endpoint(config)
             details={'server':name,'transport':'http','url':url,
+                     'authMode':config.get('authMode','headers' if (config.get('headers') or config.get('headersEnv')) else 'none'),
                      'header_names':list((config.get('headers') or {}).keys())+list((config.get('headersEnv') or {}).keys())}
         if not approve(details):raise PermissionError('Ο χρήστης δεν ενέκρινε τη σύνδεση MCP.')
         # Use exactly the reviewed configuration, never reread it after approval.
@@ -362,10 +459,7 @@ class MCPHub:
                 runtime_cfg['env']={k:unmask_secret(v) for k,v in runtime_cfg['env'].items()}
             client=StdioClient(runtime_cfg)
         else:
-            from .mcp_http import HTTPClient
-            if isinstance(runtime_cfg.get('headers'),dict):
-                runtime_cfg['headers']={k:unmask_secret(v) for k,v in runtime_cfg['headers'].items()}
-            client=HTTPClient(runtime_cfg,stopped=stopped)
+            client=self._open_http_client(name,runtime_cfg,stopped)
         try:
             entries={}
             for tool in client.tools():
@@ -415,8 +509,27 @@ class MCPHub:
             gate=getattr(agent.ws,'external_guard',lambda *a:False)
             if not gate('mcp',{'server':row['server'],'tool':row['original'],'arguments':args}):return 'ΑΠΟΡΡΙΨΗ: [OWNER_DENIED] MCP εργαλείο.'
         from jsonschema import Draft202012Validator
+        from .mcp_http import AuthExpiredError
+        from .mcp_oauth import MCPOAuthExpiredError
+
         Draft202012Validator(row['spec']['function']['parameters']).validate(args)
-        result=self.servers[row['server']].request('tools/call',{'name':row['original'],'arguments':args},stopped=lambda:agent._stop)
+        stopped_fn = lambda: agent._stop
+        try:
+            result=self.servers[row['server']].request('tools/call',{'name':row['original'],'arguments':args},stopped=stopped_fn)
+        except AuthExpiredError:
+            try:
+                reconnected = self._reconnect_approved_oauth(row['server'], stopped_fn)
+            except MCPOAuthExpiredError as exc:
+                self.auto_warnings[row['server']] = [str(exc)]
+                raise
+            if not reconnected:
+                raise
+            if not row['readonly']:
+                return (
+                    'ΣΦΑΛΜΑ: Η συνεδρία OAuth του MCP έληξε και ανανεώθηκε αυτόματα, '
+                    'αλλά η ενέργεια εγγραφής δεν επαναλήφθηκε για ασφάλεια. Ξαναδοκίμασε αν χρειάζεται.'
+                )
+            result=self.servers[row['server']].request('tools/call',{'name':row['original'],'arguments':args},stopped=stopped_fn)
         text=json.dumps(result,ensure_ascii=False)
         if len(text)>16000:
             key=agent.context.store(text);text=text[:16000]+f'\n[πλήρες archive={key}]'

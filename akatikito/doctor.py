@@ -220,6 +220,7 @@ class Doctor:
         return [
             ("settings.json", self.data_dir / "settings.json", {}),
             ("mcp.json", self.data_dir / "mcp.json", {}),
+            ("mcp_oauth.json", self.data_dir / "mcp_oauth.json", {"version": 1, "tokens": {}}),
             ("mobile_bridge.json", self.data_dir / "mobile_bridge.json", {"auto_start": False, "sessions": {}}),
             ("usage.json", self.data_dir / "usage.json", {"days": {}, "sessions": {}}),
             ("skill_proposals.json", self.data_dir / "skill_proposals.json", {"version": 1, "proposals": [], "history": [], "workflows": [], "uses": {}}),

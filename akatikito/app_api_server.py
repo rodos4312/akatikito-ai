@@ -44,6 +44,49 @@ def _post_mcp_disconnect(state: AppState, d: dict) -> dict:
     return {"ok": True}
 
 
+def _post_mcp_oauth_login(state: AppState, d: dict) -> dict:
+    import threading
+
+    name = str(d.get("name") or "").strip()
+    if state.busy or not state.agent:
+        return {"error": "Συνδέσου και ολοκλήρωσε την τρέχουσα εργασία πριν το OAuth login."}
+    state.busy = True
+
+    def _run() -> None:
+        try:
+            state.mcp.oauth_login(
+                name,
+                lambda details: state.approvals.request(
+                    state.agent.ws.root,
+                    "mcp_oauth",
+                    details,
+                    "dangerous",
+                    stopped=lambda: state.stop_flag,
+                ),
+                stopped=lambda: state.stop_flag,
+            )
+        except (PermissionError, RuntimeError, OSError, ValueError) as exc:
+            state.error = str(exc)
+            state.push("fatal", text=str(exc))
+        finally:
+            state.busy = False
+            state.push("done")
+
+    state.stop_flag = False
+    threading.Thread(target=_run, daemon=True, name="akatikito-mcp-oauth-ui").start()
+    return {"ok": True}
+
+
+def _post_mcp_oauth_logout(state: AppState, d: dict) -> dict:
+    if state.busy:
+        return {"error": "Περίμενε να ολοκληρωθεί η εργασία."}
+    try:
+        state.mcp.oauth_logout(str(d.get("name") or "").strip())
+        return {"ok": True, "mcp": state.mcp_status()}
+    except (OSError, ValueError) as exc:
+        return {"error": str(exc)}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -72,6 +115,8 @@ POST_ROUTES = {
     "/api/mcp/save": lambda s, d: s.mcp_save(d),
     "/api/mcp/import": lambda s, d: s.mcp_import(d),
     "/api/mcp/remove": lambda s, d: s.mcp_remove(d.get("name", "")),
+    "/api/mcp/oauth/login": _post_mcp_oauth_login,
+    "/api/mcp/oauth/logout": _post_mcp_oauth_logout,
     "/api/attachments/upload": lambda s, d: s.upload_attachment(d),
     "/api/attachments/screenshot": lambda s, d: s.capture_screenshot(d),
     "/api/reminder/done": lambda s, d: s.finish_reminder(d.get("id", "")),

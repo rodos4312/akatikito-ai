@@ -81,6 +81,10 @@ def collect_user_secrets(settings_obj=None) -> tuple[str, ...]:
             raw = unmask_secret(getattr(st, attr, "") or "")
             if raw and len(raw) >= 6:
                 secrets.append(raw)
+        from .mcp_oauth import MCPOAuthVault
+        from .settings import DEFAULT_PATH
+
+        secrets.extend(MCPOAuthVault(DEFAULT_PATH.parent / "mcp_oauth.json").collect_secrets())
     except Exception:
         pass
     return tuple(dict.fromkeys(secrets))

@@ -17,6 +17,9 @@ from .mcp_client import MCPError,RPCError,StdioClient,MODERN,LEGACY,MAX_LINE
 class LegacyEndpoint(MCPError):pass
 
 
+class AuthExpiredError(MCPError):pass
+
+
 def endpoint(config):
     value=config.get('url','')
     if not isinstance(value,str) or len(value)>4096 or any(ord(c)<=32 for c in value):raise ValueError('Μη έγκυρη διεύθυνση HTTP MCP.')
@@ -55,9 +58,10 @@ def auth_headers(config):
 
 class HTTPClient(StdioClient):
     """Reuse tool pagination/legacy initialization, with an independent HTTP channel."""
-    def __init__(self,config,timeout=20,stopped=lambda:False):
+    def __init__(self,config,timeout=20,stopped=lambda:False,token_provider=None):
         self.url,self.parts=endpoint(config)
         self.headers=auth_headers(config)
+        self.token_provider=token_provider
         self.timeout=max(.1,min(60,float(config.get('timeout',timeout))))
         self.stopped=stopped
         self.tool_headers={};self.warnings=[]
@@ -124,6 +128,16 @@ class HTTPClient(StdioClient):
 
     def _exchange_headers(self, payload: dict, method: str) -> dict:
         headers = dict(self.headers)
+        if self.token_provider is not None:
+            try:
+                token = str(self.token_provider() or "").strip()
+            except (MCPError, RuntimeError, OSError, ValueError) as exc:
+                raise AuthExpiredError(str(exc)) from None
+            if not token:
+                raise AuthExpiredError("Λείπει έγκυρο OAuth access token για τον HTTP MCP server.")
+            for existing in [k for k in headers if k.casefold() == "authorization"]:
+                headers.pop(existing, None)
+            headers["Authorization"] = f"Bearer {token}"
         headers.update({
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
@@ -177,18 +191,26 @@ class HTTPClient(StdioClient):
                 data.append(text[5:].removeprefix(" "))
         return result
 
-    def _parse_http_response(self, response, method: str, key):
-        status = response.status
+    def _check_http_status(self, status: int, key) -> dict | None:
         if 300 <= status < 400:
             raise MCPError("Απορρίφθηκε ανακατεύθυνση HTTP MCP· δεν προωθήθηκαν credentials.")
-        if status in (401, 403):
-            raise MCPError(f"HTTP MCP: HTTP {status}· έλεγξε τα credentials του server.")
+        if status == 401:
+            raise AuthExpiredError("HTTP MCP: HTTP 401· έλεγξε τα credentials ή ανανέωσε τη σύνδεση OAuth.")
+        if status == 403:
+            raise MCPError("HTTP MCP: HTTP 403· έλεγξε τα credentials ή τα δικαιώματα του server.")
         if key is None:
             if status != 202:
                 raise MCPError(f"HTTP MCP notification: HTTP {status}.")
             return {}
         if status == 404 and self.session:
             raise MCPError("Η συνεδρία HTTP MCP έληξε. Χρειάζεται επανασύνδεση· η κλήση δεν επαναλήφθηκε.")
+        return None
+
+    def _parse_http_response(self, response, method: str, key):
+        status = response.status
+        early = self._check_http_status(status, key)
+        if early is not None:
+            return early
         content = response.getheader("Content-Type", "").split(";")[0].strip().casefold()
         legacy_probe = method == "server/discover" and status in (400, 404, 405)
         if legacy_probe and content != "application/json":
