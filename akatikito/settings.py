@@ -110,6 +110,7 @@ class Settings:
     ui_font_size: int = 14
     sidebar_collapsed: bool = False
     recent_projects: list[str] = field(default_factory=list)
+    projects_root: str = ""
     global_hotkey: str = "Alt+Space"
     background_mode: bool = False
     background_autostart: bool = False
@@ -145,6 +146,7 @@ class Settings:
                         seen.add(k)
                         clean_rp.append(item.strip())
             settings.recent_projects = clean_rp[:10]
+        settings.projects_root = str(data.get("projects_root") or "").strip()
 
     @staticmethod
     def _load_provider_fields(settings: "Settings", data: dict) -> None:
@@ -227,6 +229,7 @@ class Settings:
             'onboarding_complete':self.onboarding_complete,
             'voice_model':self.voice_model,'voice_language':self.voice_language,'ui_language':self.ui_language,
             'ui_theme':self.ui_theme,'ui_font_size':int(self.ui_font_size),'sidebar_collapsed':bool(self.sidebar_collapsed),'recent_projects':list(self.recent_projects[:10]),
+            'projects_root':self.projects_root,
             'global_hotkey':self.global_hotkey,
             'background_mode':bool(self.background_mode),
             'background_autostart':bool(self.background_autostart),

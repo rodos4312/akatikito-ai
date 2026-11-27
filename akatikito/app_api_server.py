@@ -111,6 +111,84 @@ def _post_mcp_health(state: AppState, d: dict) -> dict:
         state.busy = False
 
 
+def _post_projects_list(state: AppState, _d: dict) -> dict:
+    from .projects_hub import list_projects
+
+    active = str(state.agent.ws.root) if state.agent is not None else state.settings.project
+    return {"ok": True, **list_projects(state.settings, active)}
+
+
+def _post_projects_create(state: AppState, d: dict) -> dict:
+    from .projects_hub import create_project, list_projects, resolve_projects_root
+
+    if state.busy or state.self_update:
+        return {"error": "Περίμενε να ολοκληρωθεί η τρέχουσα εργασία."}
+    name = str(d.get("name") or "").strip()
+    parent_raw = str(d.get("parent") or "").strip()
+    root = Path(parent_raw).expanduser().resolve() if parent_raw else resolve_projects_root(state.settings)
+    try:
+        created = create_project(root, name, app_root=APP_ROOT)
+    except (OSError, ValueError) as exc:
+        return {"error": str(exc)}
+    switched = state.switch_project(str(created))
+    if isinstance(switched, dict) and switched.get("error"):
+        return switched
+    return {
+        "ok": True,
+        "created": str(created),
+        "status": switched,
+        **list_projects(state.settings, str(created)),
+    }
+
+
+def _post_projects_set_root(state: AppState, d: dict) -> dict:
+    from .projects_hub import is_app_install_path, list_projects
+
+    if state.busy:
+        return {"error": "Περίμενε να ολοκληρωθεί η εργασία."}
+    raw = str(d.get("root") or "").strip()
+    if raw:
+        cand = Path(raw).expanduser().resolve()
+        if not cand.is_dir():
+            return {"error": f"Ο φάκελος δεν βρέθηκε: {raw}"}
+        if is_app_install_path(cand, APP_ROOT):
+            return {"error": "Δεν επιτρέπεται ο φάκελος εγκατάστασης του Akatikito ως Χώρος Έργων."}
+        state.settings.projects_root = str(cand)
+    else:
+        state.settings.projects_root = ""
+    state._save_settings()
+    active = str(state.agent.ws.root) if state.agent is not None else state.settings.project
+    return {"ok": True, **list_projects(state.settings, active)}
+
+
+def _post_projects_hide(state: AppState, d: dict) -> dict:
+    from .projects_hub import hide_recent_project, list_projects
+
+    target = str(d.get("project") or "").strip()
+    if hide_recent_project(state.settings, target):
+        state._save_settings()
+    active = str(state.agent.ws.root) if state.agent is not None else state.settings.project
+    return {"ok": True, **list_projects(state.settings, active)}
+
+
+def _post_projects_open_folder(state: AppState, d: dict) -> dict:
+    import os
+    import subprocess
+    from .projects_hub import list_projects
+
+    target = str(d.get("project") or "").strip()
+    active = str(state.agent.ws.root) if state.agent is not None else state.settings.project
+    listing = list_projects(state.settings, active)
+    allowed = {row["path"].casefold(): row["path"] for row in listing["projects"]}
+    allowed[listing["projects_root"].casefold()] = listing["projects_root"]
+    resolved = allowed.get(str(Path(target).expanduser().resolve()).casefold()) if target else None
+    if not resolved or not Path(resolved).is_dir():
+        return {"error": "Ο φάκελος έργου δεν βρέθηκε στη λίστα έργων."}
+    if os.name == "nt":
+        subprocess.Popen(["explorer.exe", resolved])  # quality: allow FG-DETACHED — launches Windows Explorer UI
+    return {"ok": True, "path": resolved}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -167,6 +245,11 @@ POST_ROUTES = {
     "/api/routines/add": lambda s, d: s.routines_add(d),
     "/api/routines/delete": lambda s, d: s.routines_delete(d.get("id", "")),
     "/api/project/switch": lambda s, d: s.switch_project(d.get("project", "")),
+    "/api/projects/list": _post_projects_list,
+    "/api/projects/create": _post_projects_create,
+    "/api/projects/set-root": _post_projects_set_root,
+    "/api/projects/hide": _post_projects_hide,
+    "/api/projects/open-folder": _post_projects_open_folder,
     "/api/files/open-os": lambda s, d: s.open_in_os(d.get("path", ""), d.get("reveal") is True),
     "/api/mobile-bridge/status": lambda s, _d: s.mobile_bridge_status(),
     "/api/mobile-bridge/start": lambda s, d: s.mobile_bridge_start(d.get("port", 0)),
@@ -224,6 +307,7 @@ UI_ASSETS = {
     '/ui/settings.js': ('settings.js', 'text/javascript; charset=utf-8'),
     '/ui/mcp_oauth.js': ('mcp_oauth.js', 'text/javascript; charset=utf-8'),
     '/ui/mcp_health.js': ('mcp_health.js', 'text/javascript; charset=utf-8'),
+    '/ui/projects_hub.js': ('projects_hub.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }

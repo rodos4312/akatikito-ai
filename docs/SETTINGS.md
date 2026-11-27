@@ -41,5 +41,6 @@ Checked automatically against `Settings` by `scripts/release_check.py` (Q11 docs
 | `background_autostart` | `False` | Registers Akatikito background service in Windows user Startup (HKCU Run) (L2). |
 | `background_service` | `False` | Single toggle in Settings to run the 24/7 background service & Windows autostart (requires `daily_budget > 0`) (G2). |
 | `notes_folder` | `""` | Optional Obsidian/Markdown notes vault folder (empty = disabled) (L5). |
+| `projects_root` | `""` | Optional base Projects Hub folder where new isolated project subfolders are created (empty = `~/Documents/Akatikito Projects`). |
 | `onboarding_complete` | `False` | Marks first-run onboarding wizard completion. |
 | `warning` | `""` | Transient non-persisted warning banner when loading a corrupted file. |
