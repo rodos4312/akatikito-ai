@@ -1,0 +1,170 @@
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const JS_PATH = path.join(__dirname, '..', 'akatikito', 'ui', 'code_engine.js');
+const SRC = fs.readFileSync(JS_PATH, 'utf8');
+
+// 1. XSS guard: no innerHTML anywhere in code_engine.js
+assert.ok(!SRC.includes('innerHTML'), 'code_engine.js must never use innerHTML');
+
+function makeNode(tag, id) {
+  const attrs = {};
+  const listeners = {};
+  const node = {
+    tagName: String(tag || 'DIV').toUpperCase(),
+    id: id || '',
+    className: '',
+    textContent: '',
+    value: '',
+    title: '',
+    style: { cssText: '' },
+    children: [],
+    parentNode: null,
+    classList: {
+      toggle(cls, on) {
+        const set = new Set((node.className || '').split(/\s+/).filter(Boolean));
+        if (on) set.add(cls);
+        else set.delete(cls);
+        node.className = Array.from(set).join(' ');
+      },
+    },
+    setAttribute(k, v) {
+      attrs[k] = String(v);
+      if (k === 'id') node.id = String(v);
+      if (k === 'value') node.value = String(v);
+    },
+    getAttribute(k) { return attrs[k]; },
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    click() { (listeners.click || []).forEach((fn) => fn({ target: node })); },
+    appendChild(child) {
+      child.parentNode = node;
+      node.children.push(child);
+      return child;
+    },
+    append(...items) { items.forEach((c) => node.appendChild(c)); },
+    insertBefore(child, ref) {
+      child.parentNode = node;
+      const i = ref ? node.children.indexOf(ref) : -1;
+      if (i >= 0) node.children.splice(i, 0, child);
+      else node.children.push(child);
+      return child;
+    },
+    replaceChildren(...items) {
+      node.children = [];
+      items.forEach((c) => node.appendChild(c));
+    },
+    get nextSibling() {
+      if (!node.parentNode) return null;
+      const i = node.parentNode.children.indexOf(node);
+      return i >= 0 && i + 1 < node.parentNode.children.length ? node.parentNode.children[i + 1] : null;
+    },
+  };
+  return node;
+}
+
+function findById(root, id) {
+  if (!root) return null;
+  if (root.id === id) return root;
+  for (const ch of root.children || []) {
+    const hit = findById(ch, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+const root = makeNode('BODY', 'body');
+const topbar = makeNode('DIV', 'topbar');
+const modelBadge = makeNode('SPAN', 'model-badge');
+topbar.appendChild(modelBadge);
+const uiLang = makeNode('SELECT', 'ui-lang');
+uiLang.value = 'el';
+topbar.appendChild(uiLang);
+
+const navList = makeNode('DIV', 'settings-md-list');
+const routingNav = makeNode('BUTTON', 'set-nav-routing');
+navList.appendChild(routingNav);
+const detailWrap = makeNode('DIV', 'md-detail');
+const routingPane = makeNode('DIV', 'set-pane-routing');
+detailWrap.appendChild(routingPane);
+
+root.append(topbar, navList, detailWrap);
+
+const apiCalls = [];
+const notices = [];
+const sandbox = {
+  document: {
+    readyState: 'complete',
+    createElement: (tag) => makeNode(tag),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: String(txt) }),
+    getElementById: (id) => findById(root, id),
+    addEventListener: () => {},
+  },
+  window: {},
+  console,
+};
+sandbox.window = sandbox;
+sandbox.api = async (url, payload) => {
+  apiCalls.push({ url, payload });
+  return {
+    code_engine: {
+      mode: payload.code_engine_mode || 'classic',
+      workers: payload.code_engine_workers || 2,
+      pending_apply: false,
+      architect_model: payload.smart_model || 'claude-sonnet-4-5',
+      worker_model: payload.fast_model || 'gemini-2.5-flash',
+      has_fast_model: Boolean(payload.fast_model),
+    },
+    smart_provider: payload.smart_provider || '',
+    smart_model: payload.smart_model || '',
+    fast_provider: payload.fast_provider || '',
+    fast_model: payload.fast_model || '',
+  };
+};
+sandbox.showNotice = (kind, msg) => notices.push({ kind, msg });
+sandbox.selectSettingsPane = () => {};
+sandbox.updateBadges = () => {};
+sandbox.applyI18n = () => {};
+
+vm.runInNewContext(SRC, sandbox);
+
+(async () => {
+  // 2. Mounted settings tab, pane, and topbar pill
+  const navBtn = findById(root, 'set-nav-code-engine');
+  const pane = findById(root, 'set-pane-code-engine');
+  const pill = findById(root, 'ce-chat-pill');
+  assert.ok(navBtn, 'Settings nav tab for Code Engine must be mounted');
+  assert.ok(pane, 'Settings pane for Code Engine must be mounted');
+  assert.ok(pill, 'Topbar quick toggle pill must be mounted');
+  assert.ok(pill.textContent.includes('Classic'));
+
+  // 3. Selecting code-engine pane shows it
+  sandbox.selectSettingsPane('code-engine');
+  assert.strictEqual(pane.style.display, 'flex');
+
+  // 4. Both smart (Architect) and fast (Workers) model inputs exist
+  assert.ok(findById(root, 'ce-smart-model'), 'Smart model input must exist');
+  assert.ok(findById(root, 'ce-fast-model'), 'Fast model input must exist');
+
+  // 5. Clicking quick pill toggles Classic -> Advanced via /api/code_engine
+  await sandbox.CodeEngineUI.toggleQuickMode();
+  assert.strictEqual(apiCalls.length, 1);
+  assert.strictEqual(apiCalls[0].url, '/api/code_engine');
+  assert.strictEqual(apiCalls[0].payload.code_engine_mode, 'advanced');
+  assert.ok(findById(root, 'ce-chat-pill').textContent.includes('Advanced'));
+
+  // 6. Dynamic i18n refresh across all 6 languages
+  for (const lang of ['el', 'en', 'ru', 'de', 'es', 'fr']) {
+    uiLang.value = lang;
+    sandbox.applyI18n();
+    assert.ok(findById(root, 'set-pane-code-engine').children.length > 0, `Pane rendered for ${lang}`);
+  }
+
+  console.log('OK: test_code_engine_ui.cjs passed');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

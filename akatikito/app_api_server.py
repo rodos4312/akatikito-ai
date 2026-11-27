@@ -346,6 +346,7 @@ POST_ROUTES = {
     "/api/checkpoint/diff": lambda s, d: s.checkpoint_action(d.get("id", "")),
     "/api/checkpoint/undo": lambda s, d: s.checkpoint_action(d.get("id", ""), True),
     "/api/preferences": lambda s, d: s.set_preferences(d),
+    "/api/code_engine": lambda s, d: __import__("akatikito.code_engine_orchestrator", fromlist=["set_code_engine"]).set_code_engine(s, d),
     "/api/files/pick": lambda s, _d: s.pick_file(),
     "/api/files/tree": lambda s, d: s.list_project_tree(
         d.get("path", "."), d.get("project"), d.get("offset", 0), d.get("limit", 100), d.get("version", "")
@@ -393,6 +394,7 @@ UI_ASSETS = {
     '/ui/disk_cleanup.js': ('disk_cleanup.js', 'text/javascript; charset=utf-8'),
     '/ui/msg_queue.js': ('msg_queue.js', 'text/javascript; charset=utf-8'),
     '/ui/security_auditor.js': ('security_auditor.js', 'text/javascript; charset=utf-8'),
+    '/ui/code_engine.js': ('code_engine.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }

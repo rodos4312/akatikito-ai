@@ -1,0 +1,244 @@
+"""Code Engine Pro Orchestrator: Classic vs Advanced (Hybrid Architect + Fast Workers).
+
+Provides model routing for coding workers, cross-provider key leak protection,
+preflight file-claim validation, automatic post-worker syntax verification,
+pre-wave checkpointing, and the Boomerang Orchestrator prompt contract.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from .editing import check_syntax
+
+CODE_ENGINE_MODES = ("classic", "advanced")
+MIN_WORKERS = 1
+MAX_WORKERS = 3
+DEFAULT_WORKERS = 2
+ADVANCED_SUBTASK_LIMIT = 8
+
+
+def normalize_engine_mode(raw: Any) -> str:
+    val = str(raw or "").strip().casefold()
+    return val if val in CODE_ENGINE_MODES else "classic"
+
+
+def normalize_engine_workers(raw: Any) -> int:
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_WORKERS
+    return max(MIN_WORKERS, min(MAX_WORKERS, n))
+
+
+def is_advanced_engine(config: Any) -> bool:
+    return normalize_engine_mode(getattr(config, "code_engine_mode", "classic")) == "advanced"
+
+
+def effective_subtask_limit(config: Any) -> int:
+    cfg_limit = int(getattr(config, "subtask_limit", 4) or 4)
+    if is_advanced_engine(config):
+        return max(ADVANCED_SUBTASK_LIMIT, cfg_limit)
+    return min(4, cfg_limit)
+
+
+def effective_parallel_workers(config: Any) -> int:
+    if is_advanced_engine(config):
+        return normalize_engine_workers(getattr(config, "code_engine_workers", DEFAULT_WORKERS))
+    return max(1, min(3, int(getattr(config, "max_parallel_subtasks", DEFAULT_WORKERS) or DEFAULT_WORKERS)))
+
+
+def _is_local_url(url: str) -> bool:
+    low = (url or "").casefold()
+    return ("127.0.0.1" in low) or ("localhost" in low)
+
+
+def resolve_worker_route(parent: Any, mode: str) -> tuple[str, str, str]:
+    """Return (model, base_url, api_key) for a child worker without leaking primary keys."""
+    cfg = parent.config
+    default_model = getattr(parent, "_default_model_name", cfg.model)
+    default_url = getattr(parent, "_default_base_url", cfg.base_url)
+    default_key = getattr(parent, "_default_api_key", cfg.api_key)
+
+    fast_model = str(getattr(cfg, "fast_model", "") or "").strip()
+    use_fast = bool(fast_model) and (mode == "ask" or is_advanced_engine(cfg))
+    if not use_fast:
+        return default_model, default_url, default_key
+
+    fast_url = str(getattr(cfg, "fast_base_url", "") or "").strip()
+    fast_key = str(getattr(cfg, "fast_api_key", "") or "").strip()
+    is_diff_endpoint = bool(fast_url and fast_url != default_url)
+    if is_diff_endpoint and not fast_key and not _is_local_url(fast_url):
+        # Never send the primary provider's API key to a different host.
+        return default_model, default_url, default_key
+    target_url = fast_url or default_url
+    target_key = fast_key if is_diff_endpoint else (fast_key or default_key)
+    return fast_model, target_url, target_key
+
+
+def preflight_subtask_spec(config: Any, mode: str, raw_files: list[str]) -> str | None:
+    """In Advanced mode, require explicit `files` on coding subtasks before spending tokens."""
+    if not is_advanced_engine(config):
+        return None
+    if mode == "ask":
+        return None
+    cleaned = [str(f).strip() for f in (raw_files or []) if str(f).strip()]
+    if not cleaned:
+        return "Advanced Code Engine: δήλωσε ρητά τη λίστα `files` για κάθε coding worker."
+    return None
+
+
+def verify_worker_writes_syntax(ws: Any, writes: set[str] | list[str]) -> tuple[bool, list[str]]:
+    """Run syntax checks on files written by a worker; returns (all_ok, error_messages)."""
+    errors: list[str] = []
+    for rel in sorted(writes or ()):
+        try:
+            target = ws.resolve(rel)
+            if not target.is_file():
+                continue
+            text = target.read_text(encoding="utf-8", errors="replace")
+            err = check_syntax(target, text)
+            if err:
+                errors.append(f"{rel}: {err}")
+        except (OSError, ValueError) as exc:
+            errors.append(f"{rel}: {exc}")
+    return not errors, errors
+
+
+def maybe_wave_checkpoint(parent: Any, pending: list[dict]) -> None:
+    """Create one clean parent checkpoint before a parallel coding wave in Advanced mode."""
+    if not is_advanced_engine(parent.config):
+        return
+    if not any(item.get("mode") != "ask" for item in (pending or ())):
+        return
+    store = getattr(parent, "checkpoint_store", None)
+    if store is None or not hasattr(store, "create"):
+        return
+    try:
+        store.create("code-engine: pre-worker wave")
+    except (OSError, RuntimeError, ValueError):
+        return
+
+
+def architect_prompt_block(config: Any, mode: str, child_depth: int = 0) -> str:
+    """Return the Hybrid Architect + Boomerang Orchestrator instructions for the lead agent."""
+    if child_depth > 0 or mode == "ask" or not is_advanced_engine(config):
+        return ""
+    workers = normalize_engine_workers(getattr(config, "code_engine_workers", DEFAULT_WORKERS))
+    fast_m = str(getattr(config, "fast_model", "") or "").strip()
+    worker_note = f" (μοντέλο βοηθών: {fast_m})" if fast_m else ""
+    return (
+        f"\nCode Engine — Advanced Mode (Hybrid Architect + έως {workers} παράλληλοι Fast Workers{worker_note}):\n"
+        "- Είσαι ο Lead Architect. Κρατάς καθαρό context, σχεδιάζεις την αρχιτεκτονική, επιβλέπεις τους βοηθούς και παραδίδεις τελικό αποτέλεσμα.\n"
+        "- Μικρές αλλαγές (1 αρχείο / λίγες γραμμές): υλοποίησέ τες απευθείας για ταχύτητα χωρίς overhead.\n"
+        "- Μεγαλύτερες εργασίες (2+ αρχεία, νέο feature, refactor): δούλεψε σε φάσεις:\n"
+        "  1. Recon & Plan: αν χρειάζεται διάβασμα πολλών αρχείων, στείλε read-only βοηθούς (mode='ask') να φέρουν σύνοψη. "
+        "Καθόρισε ρητά συμβόλαια (paths, function signatures, exports).\n"
+        f"  2. Coding Workers (έως {workers} παράλληλα με run_subtasks): μοίρασε ανεξάρτητα, μη-επικαλυπτόμενα αρχεία (`files=[...]`) "
+        "με αυτοτελές brief στο `context`. Αν ένα αρχείο εξαρτάται από άλλο, τρέξ' τα σε 2 κύματα.\n"
+        "  3. Επίβλεψη & Escalation: έλεγξε το Boomerang summary και το `syntax_ok` κάθε βοηθού. Αν ένας βοηθός αποτύχει, δώσε το πολύ 1 στοχευμένη διόρθωση ή ανάλαβε ο ίδιος.\n"
+        "  4. Τελικός έλεγχος: όταν ολοκληρωθούν οι αλλαγές, τρέξε τους ελέγχους/tests που κρίνεις απαραίτητους πριν ολοκληρώσεις."
+    )
+
+
+def worker_contract_suffix(config: Any, mode: str) -> str:
+    if not is_advanced_engine(config):
+        return ""
+    if mode == "ask":
+        return "\nΕίσαι Fast Recon Worker. Επέστρεψε σύντομη, δομημένη σύνοψη με ακριβή paths, γραμμές και σύμβολα."
+    return (
+        "\nΕίσαι Fast Coding Worker. Τήρησε αυστηρά τα συμβόλαια και τα δηλωμένα `files`. "
+        "Επέστρεψε σύντομο Boomerang summary: αρχεία που άλλαξαν, τι υλοποιήθηκε, τυχόν έλεγχοι και εκκρεμότητες."
+    )
+
+
+def apply_code_engine_settings(state: Any, data: dict) -> str | None:
+    """Validate and apply code_engine_mode / code_engine_workers to settings & agent."""
+    changed = False
+    if "code_engine_mode" in data:
+        raw_mode = str(data.get("code_engine_mode") or "").strip().casefold()
+        if raw_mode not in CODE_ENGINE_MODES:
+            return "Μη έγκυρη λειτουργία Code Engine (classic ή advanced)."
+        state.settings.code_engine_mode = raw_mode
+        changed = True
+    if "code_engine_workers" in data:
+        try:
+            workers = int(data.get("code_engine_workers"))
+        except (TypeError, ValueError):
+            return "Μη έγκυρος αριθμός βοηθών (1 έως 3)."
+        if workers < MIN_WORKERS or workers > MAX_WORKERS:
+            return "Οι παράλληλοι βοηθοί πρέπει να είναι από 1 έως 3."
+        state.settings.code_engine_workers = workers
+        changed = True
+    if not changed:
+        return None
+    if state.agent is not None and not getattr(state, "busy", False):
+        state.agent.config.code_engine_mode = state.settings.code_engine_mode
+        state.agent.config.code_engine_workers = state.settings.code_engine_workers
+    return None
+
+
+def set_code_engine(state: Any, data: dict) -> dict:
+    """Update Code Engine mode, workers, and optional Architect/Worker models (safe even while busy)."""
+    payload = data if isinstance(data, dict) else {}
+    err = apply_code_engine_settings(state, payload)
+    if err:
+        return {"error": err}
+    for prefix in ("fast", "smart"):
+        pk, mk = f"{prefix}_provider", f"{prefix}_model"
+        if pk in payload:
+            val = str(payload.get(pk) or "").strip()
+            setattr(state.settings, pk, val)
+            if state.agent is not None and not getattr(state, "busy", False):
+                setattr(state.agent.config, pk, val)
+                url, key = state._resolve_routing_creds(val)
+                setattr(state.agent.config, f"{prefix}_base_url", url)
+                setattr(state.agent.config, f"{prefix}_api_key", key)
+        if mk in payload:
+            val = str(payload.get(mk) or "").strip()
+            setattr(state.settings, mk, val)
+            if state.agent is not None and not getattr(state, "busy", False):
+                setattr(state.agent.config, mk, val)
+    state._save_settings()
+    return state.status()
+
+
+def sync_pending_to_agent(state: Any) -> None:
+    """Apply any code engine / routing settings changed while busy before the next turn starts."""
+    agent = getattr(state, "agent", None)
+    if agent is None:
+        return
+    agent.config.code_engine_mode = normalize_engine_mode(getattr(state.settings, "code_engine_mode", "classic"))
+    agent.config.code_engine_workers = normalize_engine_workers(getattr(state.settings, "code_engine_workers", DEFAULT_WORKERS))
+    for prefix in ("fast", "smart"):
+        pv = str(getattr(state.settings, f"{prefix}_provider", "") or "").strip()
+        mv = str(getattr(state.settings, f"{prefix}_model", "") or "").strip()
+        setattr(agent.config, f"{prefix}_provider", pv)
+        setattr(agent.config, f"{prefix}_model", mv)
+        if hasattr(state, "_resolve_routing_creds"):
+            url, key = state._resolve_routing_creds(pv)
+            setattr(agent.config, f"{prefix}_base_url", url)
+            setattr(agent.config, f"{prefix}_api_key", key)
+
+
+def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
+    mode = normalize_engine_mode(getattr(settings, "code_engine_mode", "classic"))
+    workers = normalize_engine_workers(getattr(settings, "code_engine_workers", DEFAULT_WORKERS))
+    active_mode = normalize_engine_mode(getattr(agent.config, "code_engine_mode", mode)) if agent else mode
+    active_workers = normalize_engine_workers(getattr(agent.config, "code_engine_workers", workers)) if agent else workers
+    base_model = (getattr(agent, "_default_model_name", "") if agent else "") or getattr(settings, "model", "")
+    smart_model = str(getattr(settings, "smart_model", "") or "").strip()
+    fast_model = str(getattr(settings, "fast_model", "") or "").strip()
+    fast_provider = str(getattr(settings, "fast_provider", "") or "").strip() or getattr(settings, "provider", "")
+    architect_model = smart_model or base_model
+    worker_model = fast_model or base_model
+    return {
+        "mode": mode,
+        "workers": workers,
+        "active_mode": active_mode,
+        "active_workers": active_workers,
+        "pending_apply": bool(busy and (mode != active_mode or workers != active_workers)),
+        "architect_model": architect_model,
+        "worker_model": worker_model,
+        "worker_provider": fast_provider if fast_model else getattr(settings, "provider", ""),
+        "has_fast_model": bool(fast_model),
+    }

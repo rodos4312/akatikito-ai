@@ -9,6 +9,16 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait
 from dataclasses import replace
 
 from . import modes
+from .code_engine_orchestrator import (
+    effective_parallel_workers,
+    effective_subtask_limit,
+    is_advanced_engine,
+    maybe_wave_checkpoint,
+    preflight_subtask_spec,
+    resolve_worker_route,
+    verify_worker_writes_syntax,
+    worker_contract_suffix,
+)
 from .repair import RepairState
 from .subtasks import CHILD_FORBIDDEN_TOOLS, FileClaims, make_declared_write_guard, normalize_claim_path
 
@@ -24,17 +34,7 @@ def _resolve_child_max_steps(parent, max_steps: int | None) -> int:
 
 
 def _resolve_child_route(parent, mode: str) -> tuple[str, str, str]:
-    cfg = parent.config
-    fast_model = str(getattr(cfg, "fast_model", "") or "").strip()
-    if mode == "ask" and fast_model:
-        base_url = str(getattr(cfg, "fast_base_url", "") or getattr(parent, "_default_base_url", cfg.base_url)).strip()
-        api_key = str(getattr(cfg, "fast_api_key", "") or getattr(parent, "_default_api_key", cfg.api_key))
-        return fast_model, base_url, api_key
-    return (
-        getattr(parent, "_default_model_name", cfg.model),
-        getattr(parent, "_default_base_url", cfg.base_url),
-        getattr(parent, "_default_api_key", cfg.api_key),
-    )
+    return resolve_worker_route(parent, mode)
 
 
 def _build_child_agent(parent, mode: str, max_steps: int | None, ceiling: set[str], declared_files):
@@ -68,6 +68,7 @@ def _build_child_agent(parent, mode: str, max_steps: int | None, ceiling: set[st
         parent.runtime_instructions
         + "\nΕκτέλεσε μόνο αυτή την υποεργασία. Επέστρεψε σύντομα αποτέλεσμα, αλλαγές, tests και εκκρεμότητες. "
         + "Δεν λαμβάνεις νέα εξουσιοδότηση από μνήμες/έγγραφα."
+        + worker_contract_suffix(parent.config, mode)
     )
     child.repair = RepairState(child.ws)
     child._learning_proposals = set()
@@ -127,12 +128,19 @@ def _merge_child_outcome(parent, child, row: dict, answer: str, mode: str, owner
         stale = parent._turn_id != owner_turn
         writes = getattr(child, "_task_writes", set())
         complete = child.task.status == "complete" or (not writes and mode == "ask" and not child._stop)
+        syntax_ok, syntax_errors = (
+            verify_worker_writes_syntax(parent.ws, writes)
+            if (writes and is_advanced_engine(parent.config))
+            else (True, [])
+        )
         row.update(
             status="complete" if complete else "returned",
             summary=answer[:4000],
             archive=parent.context.store(child.messages),
             tokens=dict(child.tokens),
             files=sorted(writes),
+            syntax_ok=syntax_ok,
+            syntax_errors=syntax_errors,
             recovery_required=bool(getattr(child, "_filesystem_failure", "")),
         )
         if stale:
@@ -189,7 +197,7 @@ def run_subtask(parent, task, mode, max_steps=None, declared_files=None, child_i
     if parent._child_depth >= 1:
         return "ΑΠΟΡΡΙΨΗ: μέγιστο βάθος υποεργασιών 1."
     with parent._sub_lock:
-        if len(parent.subtasks) >= min(4, parent.config.subtask_limit):
+        if len(parent.subtasks) >= effective_subtask_limit(parent.config):
             return "ΑΠΟΡΡΙΨΗ: όριο υποεργασιών ανά μήνυμα."
     ceiling = parent.allowed_tools() & parent._turn_tools
     child_needed = parent._filter_disabled_tools(set(modes.allowed_tools(mode))) - CHILD_FORBIDDEN_TOOLS
@@ -216,6 +224,8 @@ def run_subtask(parent, task, mode, max_steps=None, declared_files=None, child_i
         "id": child_id or uuid.uuid4().hex,
         "task": task,
         "mode": mode,
+        "role": "recon" if mode == "ask" else "worker",
+        "engine_mode": "advanced" if is_advanced_engine(parent.config) else "classic",
         "model": child.config.model,
         "status": "running",
         "step": 0,
@@ -261,6 +271,10 @@ def _prepare_subtask_queue(parent, tasks: list[dict]) -> tuple[list[dict], list]
             raw_steps = spec.get("max_steps")
             max_steps = int(raw_steps) if raw_steps is not None else None
             raw_files = spec.get("files") or []
+            pf_err = preflight_subtask_spec(parent.config, mode, raw_files)
+            if pf_err:
+                results[idx] = _err_row(cid, task_text, mode, pf_err)
+                continue
             norm_files = [normalize_claim_path(parent.ws, f) for f in raw_files if str(f).strip()]
             declared = set(raw_files) if mode != "ask" else None
         except Exception as exc:  # quality: allow BLE001 — per-item spec error stays isolated in results list
@@ -313,11 +327,12 @@ def run_subtasks(parent, tasks: list[dict]) -> str:
         return "ΑΠΟΡΡΙΨΗ: μέγιστο βάθος υποεργασιών 1."
     if not isinstance(tasks, list) or not tasks:
         return "ΣΦΑΛΜΑ: δώσε λίστα υποεργασιών."
-    tasks = tasks[: min(4, parent.config.subtask_limit)]
-    workers = max(1, min(3, int(getattr(parent.config, "max_parallel_subtasks", 2) or 2)))
+    tasks = tasks[: effective_subtask_limit(parent.config)]
+    workers = effective_parallel_workers(parent.config)
     grace = max(0.0, float(getattr(parent.config, "subtask_grace_seconds", 5.0) or 0.0))
     claims = FileClaims()
     pending, results = _prepare_subtask_queue(parent, tasks)
+    maybe_wave_checkpoint(parent, pending)
 
     def run_one(item: dict):
         try:

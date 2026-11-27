@@ -66,6 +66,12 @@ def _load_routing_fields(settings: Settings, data: dict) -> None:
     ):
         setattr(settings, field_name, str(data.get(field_name) or "").strip())
     settings.sidebar_collapsed = data.get("sidebar_collapsed") is True
+    raw_ce_mode = str(data.get("code_engine_mode") or "classic").strip().casefold()
+    settings.code_engine_mode = raw_ce_mode if raw_ce_mode in ("classic", "advanced") else "classic"
+    try:
+        settings.code_engine_workers = max(1, min(3, int(data.get("code_engine_workers", 2))))
+    except (TypeError, ValueError):
+        settings.code_engine_workers = 2
 
 
 def short_key(key: str) -> str:
@@ -88,6 +94,8 @@ class Settings:
     smart_model: str = ""
     fallback_provider: str = ""
     fallback_model: str = ""
+    code_engine_mode: str = "classic"
+    code_engine_workers: int = 2
     max_steps: int = 50
     verify_command: str = ""
     project: str = ""
@@ -245,6 +253,8 @@ class Settings:
             "smart_model": self.smart_model,
             "fallback_provider": self.fallback_provider,
             "fallback_model": self.fallback_model,
+            "code_engine_mode": self.code_engine_mode,
+            "code_engine_workers": int(self.code_engine_workers),
             "max_steps": int(self.max_steps),
             "verify_command": self.verify_command,
             "project": self.project,

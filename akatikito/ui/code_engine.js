@@ -1,0 +1,560 @@
+(function () {
+  'use strict';
+
+  const PROVIDERS = [
+    '',
+    'DeepSeek',
+    'Google Gemini',
+    'Anthropic (Claude)',
+    'OpenAI',
+    'Z.ai (GLM)',
+    'OpenRouter',
+    'NanoGPT (συνδρομή)',
+    'NanoGPT (credits)',
+    'Ollama (τοπικό)',
+  ];
+
+  const SUGGESTED_SMART = [
+    'deepseek-reasoner',
+    'gemini-2.5-pro',
+    'claude-sonnet-4-5',
+    'gpt-5',
+    'gpt-4.1',
+    'glm-4.6',
+  ];
+
+  const SUGGESTED_FAST = [
+    'deepseek-chat',
+    'gemini-2.5-flash',
+    'claude-haiku-4-5',
+    'gpt-4.1-mini',
+    'gpt-4o-mini',
+    'glm-4.5-air',
+  ];
+
+  const I18N = {
+    el: {
+      tab: '⚙️ Code Engine',
+      title: '⚙️ Code Engine — Classic & Advanced',
+      desc: 'Στο Classic ο agent δουλεύει όπως πάντα. Στο Advanced το μεγάλο μοντέλο (Architect) σχεδιάζει, επιβλέπει και ελέγχει, ενώ 2–3 βοηθοί (Workers) με το γρήγορο/φθηνό μοντέλο γράφουν κώδικα παράλληλα.',
+      classic: 'Classic',
+      classicSub: 'Ένα μοντέλο · απλή, άμεση ροή',
+      advanced: 'Advanced',
+      advancedSub: 'Architect (Μεγάλο) + Fast Workers (Φθηνό)',
+      workersLbl: 'Παράλληλοι βοηθοί (Workers)',
+      w2: '2 βοηθοί (Προτεινόμενο)',
+      w3: '3 βοηθοί (Μέγιστο)',
+      modelsTitle: 'Μοντέλα Agent (Μεγάλο & Γρήγορο/Φθηνό)',
+      smartProv: '🧠 Πάροχος Μεγάλου Μοντέλου (Architect)',
+      smartMod: '🧠 Μεγάλο Μοντέλο (Σχεδιασμός & Επίβλεψη)',
+      fastProv: '⚡ Πάροχος Φθηνού / Γρήγορου (Workers)',
+      fastMod: '⚡ Γρήγορο / Φθηνό Μοντέλο (Coding Workers)',
+      sameProv: '(Ίδιος με ενεργό)',
+      saveBtn: '💾 Αποθήκευση Code Engine',
+      saved: 'Αποθηκεύτηκε το Code Engine.',
+      pendingNote: 'Θα εφαρμοστεί αυτόματα από το επόμενο μήνυμα.',
+      noFastWarn: 'Συμβουλή: όρισε Γρήγορο/Φθηνό μοντέλο για να τρέχουν οι βοηθοί με χαμηλότερο κόστος (αλλιώς τρέχουν με το βασικό).',
+      pillClassic: '⚙️ Classic',
+      pillAdv: '⚡ Advanced',
+      pillTip: 'Εναλλαγή Code Engine (Classic ↔ Advanced)',
+    },
+    en: {
+      tab: '⚙️ Code Engine',
+      title: '⚙️ Code Engine — Classic & Advanced',
+      desc: 'In Classic mode the agent runs as usual. In Advanced mode the smart model (Architect) plans, supervises and verifies while 2–3 fast/cheap workers code in parallel.',
+      classic: 'Classic',
+      classicSub: 'Single model · direct workflow',
+      advanced: 'Advanced',
+      advancedSub: 'Architect (Smart) + Fast Workers (Cheap)',
+      workersLbl: 'Parallel workers',
+      w2: '2 workers (Recommended)',
+      w3: '3 workers (Maximum)',
+      modelsTitle: 'Agent Models (Smart & Fast/Cheap)',
+      smartProv: '🧠 Smart Model Provider (Architect)',
+      smartMod: '🧠 Smart Model (Planning & Review)',
+      fastProv: '⚡ Fast / Cheap Provider (Workers)',
+      fastMod: '⚡ Fast / Cheap Model (Coding Workers)',
+      sameProv: '(Same as active)',
+      saveBtn: '💾 Save Code Engine',
+      saved: 'Code Engine settings saved.',
+      pendingNote: 'Will apply automatically on the next message.',
+      noFastWarn: 'Tip: pick a Fast/Cheap model so workers run at lower cost (otherwise they use your default model).',
+      pillClassic: '⚙️ Classic',
+      pillAdv: '⚡ Advanced',
+      pillTip: 'Toggle Code Engine (Classic ↔ Advanced)',
+    },
+    ru: {
+      tab: '⚙️ Code Engine',
+      title: '⚙️ Code Engine — Classic и Advanced',
+      desc: 'В Classic агент работает как обычно. В Advanced сильная модель (Architect) планирует и проверяет, а 2–3 быстрых воркера пишут код параллельно.',
+      classic: 'Classic',
+      classicSub: 'Одна модель · прямой режим',
+      advanced: 'Advanced',
+      advancedSub: 'Architect (сильная) + Fast Workers (дешёвая)',
+      workersLbl: 'Параллельные воркеры',
+      w2: '2 воркера (Рекомендуется)',
+      w3: '3 воркера (Максимум)',
+      modelsTitle: 'Модели агента (Сильная и Быстрая)',
+      smartProv: '🧠 Провайдер сильной модели (Architect)',
+      smartMod: '🧠 Сильная модель (План и проверка)',
+      fastProv: '⚡ Провайдер быстрой модели (Workers)',
+      fastMod: '⚡ Быстрая / дешёвая модель (Воркеры)',
+      sameProv: '(Как активный)',
+      saveBtn: '💾 Сохранить Code Engine',
+      saved: 'Настройки Code Engine сохранены.',
+      pendingNote: 'Применится со следующего сообщения.',
+      noFastWarn: 'Совет: выберите быструю модель для воркеров (иначе используется основная).',
+      pillClassic: '⚙️ Classic',
+      pillAdv: '⚡ Advanced',
+      pillTip: 'Переключить Code Engine (Classic ↔ Advanced)',
+    },
+    de: {
+      tab: '⚙️ Code Engine',
+      title: '⚙️ Code Engine — Classic & Advanced',
+      desc: 'Im Classic-Modus arbeitet der Agent wie gewohnt. Im Advanced-Modus plant und prüft das große Modell (Architect), während 2–3 schnelle Worker parallel coden.',
+      classic: 'Classic',
+      classicSub: 'Ein Modell · direkter Ablauf',
+      advanced: 'Advanced',
+      advancedSub: 'Architect (Groß) + Fast Workers (Günstig)',
+      workersLbl: 'Parallele Worker',
+      w2: '2 Worker (Empfohlen)',
+      w3: '3 Worker (Maximum)',
+      modelsTitle: 'Agent-Modelle (Groß & Schnell/Günstig)',
+      smartProv: '🧠 Anbieter Großes Modell (Architect)',
+      smartMod: '🧠 Großes Modell (Planung & Review)',
+      fastProv: '⚡ Anbieter Schnelles Modell (Workers)',
+      fastMod: '⚡ Schnelles / günstiges Modell (Worker)',
+      sameProv: '(Wie aktiv)',
+      saveBtn: '💾 Code Engine speichern',
+      saved: 'Code Engine gespeichert.',
+      pendingNote: 'Wird ab der nächsten Nachricht aktiv.',
+      noFastWarn: 'Tipp: Wähle ein schnelles/günstiges Modell für Worker (sonst Standardmodell).',
+      pillClassic: '⚙️ Classic',
+      pillAdv: '⚡ Advanced',
+      pillTip: 'Code Engine umschalten (Classic ↔ Advanced)',
+    },
+    es: {
+      tab: '⚙️ Code Engine',
+      title: '⚙️ Code Engine — Classic y Advanced',
+      desc: 'En Classic el agente funciona como siempre. En Advanced el modelo grande (Architect) planifica y revisa mientras 2–3 workers rápidos programan en paralelo.',
+      classic: 'Classic',
+      classicSub: 'Un modelo · flujo directo',
+      advanced: 'Advanced',
+      advancedSub: 'Architect (Grande) + Fast Workers (Económico)',
+      workersLbl: 'Workers en paralelo',
+      w2: '2 workers (Recomendado)',
+      w3: '3 workers (Máximo)',
+      modelsTitle: 'Modelos del Agente (Grande y Rápido)',
+      smartProv: '🧠 Proveedor Modelo Grande (Architect)',
+      smartMod: '🧠 Modelo Grande (Plan y Revisión)',
+      fastProv: '⚡ Proveedor Modelo Rápido (Workers)',
+      fastMod: '⚡ Modelo Rápido / Económico (Workers)',
+      sameProv: '(Igual al activo)',
+      saveBtn: '💾 Guardar Code Engine',
+      saved: 'Code Engine guardado.',
+      pendingNote: 'Se aplicará en el próximo mensaje.',
+      noFastWarn: 'Consejo: elige un modelo rápido/económico para los workers (si no, usan el principal).',
+      pillClassic: '⚙️ Classic',
+      pillAdv: '⚡ Advanced',
+      pillTip: 'Cambiar Code Engine (Classic ↔ Advanced)',
+    },
+    fr: {
+      tab: '⚙️ Code Engine',
+      title: '⚙️ Code Engine — Classic & Advanced',
+      desc: 'En mode Classic l’agent fonctionne comme d’habitude. En mode Advanced le grand modèle (Architect) planifie et vérifie tandis que 2–3 workers rapides codent en parallèle.',
+      classic: 'Classic',
+      classicSub: 'Un seul modèle · flux direct',
+      advanced: 'Advanced',
+      advancedSub: 'Architect (Grand) + Fast Workers (Éco)',
+      workersLbl: 'Workers en parallèle',
+      w2: '2 workers (Recommandé)',
+      w3: '3 workers (Maximum)',
+      modelsTitle: 'Modèles de l’Agent (Grand & Rapide)',
+      smartProv: '🧠 Fournisseur Grand Modèle (Architect)',
+      smartMod: '🧠 Grand Modèle (Plan & Revue)',
+      fastProv: '⚡ Fournisseur Modèle Rapide (Workers)',
+      fastMod: '⚡ Modèle Rapide / Éco (Workers)',
+      sameProv: '(Identique à l’actif)',
+      saveBtn: '💾 Enregistrer Code Engine',
+      saved: 'Code Engine enregistré.',
+      pendingNote: 'S’appliquera au prochain message.',
+      noFastWarn: 'Astuce : choisissez un modèle rapide/éco pour les workers (sinon modèle principal).',
+      pillClassic: '⚙️ Classic',
+      pillAdv: '⚡ Advanced',
+      pillTip: 'Basculer Code Engine (Classic ↔ Advanced)',
+    },
+  };
+
+  let state = {
+    mode: 'classic',
+    workers: 2,
+    pending_apply: false,
+    architect_model: '',
+    worker_model: '',
+    has_fast_model: false,
+    smart_provider: '',
+    smart_model: '',
+    fast_provider: '',
+    fast_model: '',
+  };
+
+  function getLang() {
+    const sel = document.getElementById('ui-lang');
+    const raw = (sel && sel.value) || (typeof window !== 'undefined' && window.currentLang) || 'el';
+    return I18N[raw] ? raw : 'el';
+  }
+
+  function t(key) {
+    const pack = I18N[getLang()] || I18N.el;
+    return pack[key] || I18N.el[key] || key;
+  }
+
+  function el(tag, props, children) {
+    const node = document.createElement(tag);
+    if (props) {
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'className') node.className = v;
+        else if (k === 'style' && typeof v === 'string') node.style.cssText = v;
+        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+      }
+    }
+    if (Array.isArray(children)) {
+      for (const ch of children) {
+        if (ch == null) continue;
+        node.appendChild(typeof ch === 'string' ? document.createTextNode(ch) : ch);
+      }
+    }
+    return node;
+  }
+
+  function buildProviderSelect(id, value) {
+    const sel = el('select', { id });
+    for (const p of PROVIDERS) {
+      const opt = el('option', { value: p }, [p || t('sameProv')]);
+      if (p === value) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    return sel;
+  }
+
+  function buildDatalist(id, items) {
+    const dl = el('datalist', { id });
+    const seen = new Set();
+    for (const m of items) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      dl.appendChild(el('option', { value: m }));
+    }
+    return dl;
+  }
+
+  function collectModelChoices(extra) {
+    const list = [...extra];
+    const pm = typeof window !== 'undefined' ? window.providerModels : null;
+    if (pm && typeof pm === 'object') {
+      for (const val of Object.values(pm)) {
+        if (typeof val === 'string' && val.trim()) list.push(val.trim());
+      }
+    }
+    return list;
+  }
+
+  function syncLegacyRoutingInputs() {
+    const pairs = [
+      ['smart-provider', state.smart_provider],
+      ['smart-model', state.smart_model],
+      ['fast-provider', state.fast_provider],
+      ['fast-model', state.fast_model],
+    ];
+    for (const [id, val] of pairs) {
+      const node = document.getElementById(id);
+      if (node && 'value' in node) node.value = val || '';
+    }
+  }
+
+  async function saveFromPanel(overrides) {
+    const mode = (overrides && overrides.code_engine_mode) || state.mode;
+    const workersSel = document.getElementById('ce-workers-select');
+    const workers = (overrides && overrides.code_engine_workers) || Number((workersSel && workersSel.value) || state.workers || 2);
+    const sp = document.getElementById('ce-smart-provider');
+    const sm = document.getElementById('ce-smart-model');
+    const fp = document.getElementById('ce-fast-provider');
+    const fm = document.getElementById('ce-fast-model');
+    const payload = {
+      code_engine_mode: mode,
+      code_engine_workers: workers,
+      ...(sp ? { smart_provider: sp.value } : {}),
+      ...(sm ? { smart_model: sm.value.trim() } : {}),
+      ...(fp ? { fast_provider: fp.value } : {}),
+      ...(fm ? { fast_model: fm.value.trim() } : {}),
+    };
+    const apiFn = typeof window !== 'undefined' && typeof window.api === 'function' ? window.api : null;
+    if (!apiFn) return;
+    const res = await apiFn('/api/code_engine', payload);
+    if (res && res.error) {
+      if (typeof window.showNotice === 'function') window.showNotice('err', res.error);
+      return;
+    }
+    syncFromStatus(res);
+    syncLegacyRoutingInputs();
+    const msg = state.pending_apply ? `${t('saved')} ${t('pendingNote')}` : t('saved');
+    if (typeof window.showNotice === 'function') window.showNotice('ok', msg);
+  }
+
+  async function toggleQuickMode() {
+    const next = state.mode === 'advanced' ? 'classic' : 'advanced';
+    await saveFromPanel({ code_engine_mode: next });
+  }
+
+  function renderTopbarPill() {
+    const anchor = document.getElementById('model-badge') || document.getElementById('mode-badge');
+    const bar = anchor && anchor.parentNode;
+    if (!bar) return;
+    let btn = document.getElementById('ce-chat-pill');
+    if (!btn) {
+      btn = el('button', {
+        id: 'ce-chat-pill',
+        type: 'button',
+        className: 'btn',
+        style: 'width:auto;padding:3px 9px;font-size:11.5px;border-radius:999px;white-space:nowrap',
+        onClick: toggleQuickMode,
+      });
+      if (typeof bar.insertBefore === 'function') bar.insertBefore(btn, anchor.nextSibling || null);
+      else bar.appendChild(btn);
+    }
+    const isAdv = state.mode === 'advanced';
+    const pend = state.pending_apply ? ' ⏳' : '';
+    btn.textContent = isAdv ? `${t('pillAdv')} · ${state.workers}w${pend}` : `${t('pillClassic')}${pend}`;
+    btn.setAttribute('aria-pressed', String(isAdv));
+    btn.style.borderColor = isAdv ? 'var(--accent)' : 'var(--border)';
+    btn.style.color = isAdv ? 'var(--accent)' : 'var(--text)';
+    const tipParts = [
+      t('pillTip'),
+      state.architect_model ? `Architect: ${state.architect_model}` : '',
+      state.worker_model ? `Workers: ${state.worker_model}` : '',
+    ].filter(Boolean);
+    btn.title = tipParts.join(' · ');
+  }
+
+  function renderSettingsPaneContent() {
+    const pane = document.getElementById('set-pane-code-engine');
+    if (!pane) return;
+    pane.replaceChildren();
+
+    const isAdv = state.mode === 'advanced';
+    const mkModeBtn = (modeKey, title, sub, active) => {
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          className: 'btn' + (active ? ' primary' : ''),
+          style: 'flex:1;text-align:left;padding:10px 12px;display:flex;flex-direction:column;gap:3px',
+          'aria-pressed': String(active),
+          onClick: () => saveFromPanel({ code_engine_mode: modeKey }),
+        },
+        [
+          el('strong', { style: 'font-size:13px' }, [title]),
+          el('span', { className: 'hint', style: 'font-size:11.5px;color:inherit;opacity:.85' }, [sub]),
+        ]
+      );
+      return btn;
+    };
+
+    const modeRow = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+      mkModeBtn('classic', `⚙️ ${t('classic')}`, t('classicSub'), !isAdv),
+      mkModeBtn('advanced', `⚡ ${t('advanced')}`, t('advancedSub'), isAdv),
+    ]);
+
+    const workersSelect = el(
+      'select',
+      { id: 'ce-workers-select', onChange: () => saveFromPanel() },
+      [
+        el('option', { value: '2', ...(state.workers === 2 ? { selected: 'selected' } : {}) }, [t('w2')]),
+        el('option', { value: '3', ...(state.workers === 3 ? { selected: 'selected' } : {}) }, [t('w3')]),
+      ]
+    );
+    const workersField = el(
+      'div',
+      { className: 'field', style: isAdv ? '' : 'display:none' },
+      [el('label', { for: 'ce-workers-select' }, [t('workersLbl')]), workersSelect]
+    );
+
+    const smartProvSel = buildProviderSelect('ce-smart-provider', state.smart_provider);
+    const fastProvSel = buildProviderSelect('ce-fast-provider', state.fast_provider);
+    const smartInput = el('input', {
+      id: 'ce-smart-model',
+      list: 'ce-smart-datalist',
+      value: state.smart_model || '',
+      placeholder: 'deepseek-reasoner / gemini-2.5-pro / claude-sonnet-4-5',
+    });
+    const fastInput = el('input', {
+      id: 'ce-fast-model',
+      list: 'ce-fast-datalist',
+      value: state.fast_model || '',
+      placeholder: 'deepseek-chat / gemini-2.5-flash / gpt-4.1-mini',
+    });
+
+    const modelsGrid = el('div', { style: 'display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border);padding-top:10px' }, [
+      el('strong', { style: 'font-size:12.5px' }, [t('modelsTitle')]),
+      el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, [
+        el('div', { className: 'field' }, [el('label', { for: 'ce-smart-provider' }, [t('smartProv')]), smartProvSel]),
+        el('div', { className: 'field' }, [el('label', { for: 'ce-smart-model' }, [t('smartMod')]), smartInput]),
+      ]),
+      el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, [
+        el('div', { className: 'field' }, [el('label', { for: 'ce-fast-provider' }, [t('fastProv')]), fastProvSel]),
+        el('div', { className: 'field' }, [el('label', { for: 'ce-fast-model' }, [t('fastMod')]), fastInput]),
+      ]),
+      buildDatalist('ce-smart-datalist', collectModelChoices(SUGGESTED_SMART)),
+      buildDatalist('ce-fast-datalist', collectModelChoices(SUGGESTED_FAST)),
+    ]);
+
+    const warn = !state.has_fast_model && isAdv
+      ? el('div', { className: 'hint', style: 'color:var(--warn, #e0a82e)' }, [t('noFastWarn')])
+      : null;
+
+    const saveBtn = el('button', {
+      type: 'button',
+      id: 'ce-save-btn',
+      className: 'btn primary',
+      style: 'width:auto',
+      onClick: () => saveFromPanel(),
+    }, [t('saveBtn')]);
+
+    pane.append(
+      el('h4', {}, [t('title')]),
+      el('div', { className: 'hint' }, [t('desc')]),
+      modeRow,
+      workersField,
+      modelsGrid,
+      ...(warn ? [warn] : []),
+      el('div', { style: 'display:flex;gap:8px;align-items:center' }, [saveBtn])
+    );
+  }
+
+  function ensureSettingsMount() {
+    const navList = document.getElementById('settings-md-list');
+    const routingNav = document.getElementById('set-nav-routing');
+    const routingPane = document.getElementById('set-pane-routing');
+    const detailWrap = routingPane && routingPane.parentNode;
+    if (!navList || !detailWrap) return;
+
+    let navBtn = document.getElementById('set-nav-code-engine');
+    if (!navBtn) {
+      navBtn = el(
+        'button',
+        {
+          className: 'md-item',
+          id: 'set-nav-code-engine',
+          role: 'tab',
+          'aria-selected': 'false',
+          onClick: () => {
+            if (typeof window.selectSettingsPane === 'function') window.selectSettingsPane('code-engine');
+          },
+        },
+        [el('span', { id: 'set-nav-code-engine-lbl' }, [t('tab')])]
+      );
+      if (routingNav && routingNav.nextSibling) navList.insertBefore(navBtn, routingNav.nextSibling);
+      else navList.appendChild(navBtn);
+    } else {
+      const lbl = document.getElementById('set-nav-code-engine-lbl');
+      if (lbl) lbl.textContent = t('tab');
+    }
+
+    let pane = document.getElementById('set-pane-code-engine');
+    if (!pane) {
+      pane = el('div', { className: 'menu-card', id: 'set-pane-code-engine', style: 'display:none' });
+      detailWrap.appendChild(pane);
+    }
+    renderSettingsPaneContent();
+  }
+
+  function pickStr(a, b, c) {
+    if (a !== undefined && a !== null && a !== '') return String(a);
+    if (b !== undefined && b !== null && b !== '') return String(b);
+    return c ? String(c) : '';
+  }
+
+  function syncFromStatus(s) {
+    if (!s || typeof s !== 'object') return;
+    const ce = s.code_engine || {};
+    state = {
+      mode: ce.mode === 'advanced' ? 'advanced' : 'classic',
+      workers: Number(ce.workers) === 3 ? 3 : 2,
+      pending_apply: Boolean(ce.pending_apply),
+      architect_model: pickStr(ce.architect_model, s.smart_model, s.model),
+      worker_model: pickStr(ce.worker_model, s.fast_model, s.model),
+      has_fast_model: ce.has_fast_model !== undefined ? Boolean(ce.has_fast_model) : Boolean(s.fast_model),
+      smart_provider: s.smart_provider !== undefined ? String(s.smart_provider || '') : state.smart_provider,
+      smart_model: s.smart_model !== undefined ? String(s.smart_model || '') : state.smart_model,
+      fast_provider: s.fast_provider !== undefined ? String(s.fast_provider || '') : state.fast_provider,
+      fast_model: s.fast_model !== undefined ? String(s.fast_model || '') : state.fast_model,
+    };
+    ensureSettingsMount();
+    renderTopbarPill();
+  }
+
+  function patchHooks() {
+    if (typeof window === 'undefined') return;
+    if (typeof window.selectSettingsPane === 'function' && !window.selectSettingsPane._ceWrapped) {
+      const orig = window.selectSettingsPane;
+      const wrapped = function (pane) {
+        const res = orig.apply(this, arguments);
+        const cePane = document.getElementById('set-pane-code-engine');
+        const ceNav = document.getElementById('set-nav-code-engine');
+        const isCe = pane === 'code-engine';
+        if (cePane) cePane.style.display = isCe ? 'flex' : 'none';
+        if (ceNav) {
+          ceNav.classList.toggle('active', isCe);
+          ceNav.setAttribute('aria-selected', String(isCe));
+        }
+        return res;
+      };
+      wrapped._ceWrapped = true;
+      window.selectSettingsPane = wrapped;
+    }
+    if (typeof window.updateBadges === 'function' && !window.updateBadges._ceWrapped) {
+      const orig = window.updateBadges;
+      const wrapped = function (s) {
+        const res = orig.apply(this, arguments);
+        syncFromStatus(s);
+        return res;
+      };
+      wrapped._ceWrapped = true;
+      window.updateBadges = wrapped;
+    }
+    if (typeof window.applyI18n === 'function' && !window.applyI18n._ceWrapped) {
+      const orig = window.applyI18n;
+      const wrapped = function () {
+        const res = orig.apply(this, arguments);
+        ensureSettingsMount();
+        renderTopbarPill();
+        return res;
+      };
+      wrapped._ceWrapped = true;
+      window.applyI18n = wrapped;
+    }
+  }
+
+  function init() {
+    patchHooks();
+    ensureSettingsMount();
+    renderTopbarPill();
+    const langSel = document.getElementById('ui-lang');
+    if (langSel && !langSel._ceBound) {
+      langSel._ceBound = true;
+      langSel.addEventListener('change', () => {
+        ensureSettingsMount();
+        renderTopbarPill();
+      });
+    }
+  }
+
+  const apiObj = { init, syncFromStatus, toggleQuickMode, saveFromPanel, getState: () => ({ ...state }) };
+  if (typeof window !== 'undefined') {
+    window.CodeEngineUI = apiObj;
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = apiObj;
+})();

@@ -14,9 +14,12 @@ def _select_route_tier(agent, effective: str, *, fresh: bool, is_direct_skill: b
     sticky_tier = getattr(agent, "_session_route_tier", "")
     if sticky_tier in ("fast", "smart") and not fresh:
         return sticky_tier, sticky_tier == "smart"
+    from .code_engine_orchestrator import is_advanced_engine
+
     low_eff = effective.casefold()
     is_complex = (
         agent.mode in ("code", "debug", "architect")
+        or (is_advanced_engine(agent.config) and agent.mode != "ask")
         or is_direct_skill
         or len(effective) > 320
         or any(k in low_eff for k in _COMPLEX_HINTS)

@@ -14,6 +14,8 @@ Checked automatically against `Settings` by `scripts/release_check.py` (Q11 docs
 | `smart_model` | `""` | Smart-routing model for complex tasks. |
 | `fallback_provider` | `""` | Explicit fallback provider used on 429/5xx retries (B3). |
 | `fallback_model` | `""` | Explicit fallback model identifier (B3). |
+| `code_engine_mode` | `"classic"` | Code Engine orchestration mode: `"classic"` (single-agent) or `"advanced"` (Hybrid Architect + Fast Workers). |
+| `code_engine_workers` | `2` | Maximum parallel fast workers (`1`–`3`) used by Advanced Code Engine. |
 | `max_steps` | `50` | Maximum agent tool-loop iterations per turn. |
 | `verify_command` | `""` | Verification command run after edits (e.g. `pytest`). |
 | `project` | `""` | Active workspace directory path. |

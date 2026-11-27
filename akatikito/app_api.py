@@ -238,7 +238,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                     self.agent._default_model_name = val
                     if hasattr(self.agent.model, 'model'):
                         self.agent.model.model = val
-        return None
+        from . import code_engine_orchestrator as _ce; return _ce.apply_code_engine_settings(self, data)
 
     def _apply_budget_and_prices_prefs(self, data: dict) -> str | None:
         if 'daily_budget' not in data and 'prices' not in data:
@@ -385,7 +385,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                 api_key=key,
                 max_steps=max(1,min(150,steps)),
                 verify_command=(verify or "").strip(),
-                checkpoints=self.settings.checkpoints,
+                checkpoints=self.settings.checkpoints, code_engine_mode=self.settings.code_engine_mode, code_engine_workers=self.settings.code_engine_workers,
                 ui_language=self.settings.ui_language,
                 notes_folder=self.settings.notes_folder,
                 email_account_path=self._configured_email_account_str(),
@@ -439,6 +439,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         except Exception:
             pass
 
+    def _ce_status(self, agent): from .code_engine_orchestrator import status_snapshot; return status_snapshot(self.settings, agent, busy=self.busy)
     def usage_status(self):
         agent=self.agent;view=self.usage_ledger.view(agent.cache_id if agent else '')
         if agent:
@@ -472,7 +473,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             "smart_provider": self.settings.smart_provider,
             "smart_model": self.settings.smart_model,
             "fallback_provider": self.settings.fallback_provider,
-            "fallback_model": self.settings.fallback_model,
+            "fallback_model": self.settings.fallback_model, "code_engine": self._ce_status(agent),
             "busy": self.busy,
             "project": str(agent.ws.root) if agent else self.settings.project,
             "recent_projects": list(self.settings.recent_projects),
@@ -558,7 +559,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             return res
         voice_job=self.voice.status().get('job') or {}
         if self.voice.busy() and voice_job.get('kind')=='transcribe':return {'error':'Ολοκλήρωσε ή ακύρωσε πρώτα την υπαγόρευση.'}
-        text = (text or "").strip()
+        text = (text or "").strip(); __import__("akatikito.code_engine_orchestrator", fromlist=["sync_pending_to_agent"]).sync_pending_to_agent(self)
         if not text: return {"error": "Κενό μήνυμα."}
         from .attachments import Attachments
         try: attachment_blocks,attachment_names=Attachments(self.agent.ws).content(attachments or [],self.agent.config.supports_vision)

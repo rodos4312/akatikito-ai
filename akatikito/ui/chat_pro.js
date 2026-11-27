@@ -423,10 +423,13 @@
       const tokStr = tok > 0 ? ` · ${tok >= 1000 ? (tok / 1000).toFixed(1) + 'k' : tok} tok` : '';
       const liveStr = st === 'running' && r.active_tool ? ` · ${r.active_tool}` : '';
       const secStr = Number(r.elapsed_s) > 0 ? ` · ${Math.round(r.elapsed_s)}s` : '';
+      const rolePrefix = r.role === 'recon' ? '🔍 ' : r.role === 'worker' ? '⚡ ' : '';
+      const modelTag = r.model ? `[${r.model}] ` : '';
+      const synStr = r.syntax_ok === false ? ' · ⚠ syntax' : '';
       const row = document.createElement('div'); row.className = 'trail-row';
       const line = document.createElement('div'); line.className = 'trail-line';
       const dot = document.createElement('span'); dot.className = 'trail-dot ' + dotCls; dot.textContent = dotTxt;
-      const txt = document.createElement('span'); txt.textContent = `${r.task || ''} (${st}${liveStr}${secStr}${tokStr})`;
+      const txt = document.createElement('span'); txt.textContent = `${rolePrefix}${modelTag}${r.task || ''} (${st}${liveStr}${secStr}${tokStr}${synStr})`;
       line.append(dot, txt); row.appendChild(line); rail.appendChild(row);
     }
     body.appendChild(rail); card.append(head, body); panel.appendChild(card);
