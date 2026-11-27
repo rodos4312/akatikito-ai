@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import queue
 import threading
 import time
 from pathlib import Path
@@ -356,21 +355,13 @@ class FilesStateMixin:
 
     def poll(self, since: int) -> dict:
         self.reminder_tick()
-        """Τραβάει τα νέα γεγονότα από την ουρά (το UI ρωτάει κάθε λίγο)."""
-        collected: list[dict] = []
-        drained: list[dict] = []
-        while True:
-            try:
-                item = self.events.get_nowait()
-            except queue.Empty:
-                break
-            drained.append(item)
-            if item["seq"] > since:
-                collected.append(item)
-        # ό,τι δεν στάλθηκε (παλιό) πετιέται — το UI το έχει ήδη δει
+        """Non-destructive multi-client event poll so Desktop & Mobile both receive 100% of events."""
+        with self._lock:
+            collected = [ev for ev in self.events if ev["seq"] > since]
+            last_seq = self.event_seq
         state = self.status()
         state["events"] = collected
-        state["last_seq"] = self.event_seq
+        state["last_seq"] = last_seq
         return state
 
 

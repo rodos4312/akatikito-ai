@@ -52,3 +52,32 @@ def test_enqueue_if_busy_and_drain():
     assert drain_message_queue(state) is True
     assert sent == [("follow up 1", [])]
     assert len(state.msg_queue) == 0
+
+
+def test_multiclient_poll_does_not_steal_events():
+    """Desktop and Mobile polling the same AppState must both receive every event."""
+    from collections import deque
+    import threading
+    from akatikito.app_api import AppState
+
+    dummy = object.__new__(AppState)
+    dummy._lock = threading.RLock()
+    dummy.event_seq = 0
+    dummy.events = deque(maxlen=400)
+    dummy.reminder_tick = lambda: None
+    dummy.status = lambda: {"busy": True}
+
+    dummy.push("tool", name="write_file", path="app.py")
+    dummy.push("result", name="write_file", ok=True)
+
+    desktop_poll = dummy.poll(0)
+    mobile_poll = dummy.poll(0)
+    assert len(desktop_poll["events"]) == 2
+    assert len(mobile_poll["events"]) == 2
+    assert desktop_poll["last_seq"] == 2
+    assert mobile_poll["last_seq"] == 2
+
+    # Subsequent poll with last_seq returns only newer events
+    dummy.push("done")
+    assert [e["kind"] for e in dummy.poll(2)["events"]] == ["done"]
+    assert [e["kind"] for e in dummy.poll(2)["events"]] == ["done"]

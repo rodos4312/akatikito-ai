@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import queue
 import threading
 import time
 import uuid
@@ -52,8 +51,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         self.stop_flag = False
         self.error = ""
         self.notice = ""
+        from collections import deque
         from .message_queue import ChatMessageQueue
-        self.msg_queue, self.events = ChatMessageQueue(), queue.Queue()
+        self.msg_queue, self.events = ChatMessageQueue(), deque(maxlen=400)
         self.event_seq = 0
         self.started_at = 0.0
         self.self_update = None
@@ -83,8 +83,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
     def push(self, kind: str, **data) -> None:
         with self._lock:
             self.event_seq += 1
-            seq = self.event_seq
-        self.events.put({"seq": seq, "kind": kind, "data": data, "at": time.time()})
+            self.events.append({"seq": self.event_seq, "kind": kind, "data": data, "at": time.time()})
 
     def _apply_stream_event(self, event) -> None:
         if event.kind == "stream_start":
