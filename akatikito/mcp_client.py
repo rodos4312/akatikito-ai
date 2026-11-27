@@ -37,12 +37,17 @@ def _config_digest(entry: dict) -> str:
     return hashlib.sha256(json.dumps(core, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
+def _caps(obj):
+    caps=obj.get('capabilities') if isinstance(obj,dict) else None
+    return caps if isinstance(caps,dict) else {}
+
+
 class StdioClient:
     def __init__(self,config,timeout=20):
         command=config.get('command');args=config.get('args',[])
         if not isinstance(command,str) or not command or not isinstance(args,list) or any(not isinstance(a,str) for a in args):raise ValueError('MCP command/args δεν είναι έγκυρα.')
         _check_command_available(command)
-        self.lock=threading.RLock();self.queue=queue.Queue(maxsize=256);self.counter=0;self.version=MODERN;self.timeout=timeout;self.closed=False
+        self.lock=threading.RLock();self.queue=queue.Queue(maxsize=256);self.counter=0;self.version=MODERN;self.timeout=timeout;self.closed=False;self.capabilities={}
         self._stderr_lines=collections.deque(maxlen=20);self._secrets=[]
         env={k:v for k,v in os.environ.items() if not any(term in k.upper() for term in ('API_KEY','API_TOKEN','SECRET','PASSWORD','AUTH_TOKEN'))}
         additions=config.get('env',{})
@@ -59,6 +64,7 @@ class StdioClient:
                 discovery=self.request('server/discover',{},timeout=min(2,timeout),probe=True)
                 versions=discovery.get('supportedVersions',[])
                 if MODERN not in versions:raise MCPError('Δεν υπάρχει κοινή σύγχρονη έκδοση MCP.')
+                self.capabilities=_caps(discovery)
             except RPCError as exc:
                 if exc.error.get('code')==-32022:raise MCPError('Ο server δεν υποστηρίζει την έκδοση MCP 2026-07-28.') from exc
                 self._legacy()
@@ -83,6 +89,7 @@ class StdioClient:
         self.version=LEGACY[0]
         result=self.request('initialize',{'protocolVersion':self.version,'capabilities':{},'clientInfo':{'name':'Akatikito','version':'0.1.0'}})
         if result.get('protocolVersion') not in LEGACY:raise MCPError('Μη υποστηριζόμενη έκδοση MCP.')
+        self.capabilities=_caps(result)
         self.version=result['protocolVersion'];self.notify('notifications/initialized',{})
     def _reader(self):
         try:
@@ -131,6 +138,15 @@ class StdioClient:
                 if not isinstance(result,dict):raise MCPError('Μη έγκυρο αποτέλεσμα MCP.')
                 if result.get('inputRequests'):raise MCPError('Αυτό το MCP εργαλείο ζητά μη ενεργοποιημένη δυνατότητα client.')
                 return result
+    def is_alive(self):
+        return not self.closed and self.process.poll() is None
+    def ping(self,timeout=4.0):
+        """Liveness probe: any JSON-RPC reply (even 'method not found') proves the server is responsive."""
+        start=time.monotonic()
+        try:self.request('ping',{},timeout=timeout,probe=True)
+        except RPCError as exc:
+            if exc.error.get('code') not in (-32601,-32600):raise
+        return int((time.monotonic()-start)*1000)
     def tools(self):
         rows=[];cursor=None;seen=set()
         for _ in range(10):
@@ -166,6 +182,7 @@ class MCPHub:
         from .mcp_oauth import MCPOAuthVault
 
         self.path=Path(path);self.servers={};self.entries={};self.lock=threading.RLock();self.auto_warnings={}
+        self.health_state={};self.resources={}
         self.oauth=MCPOAuthVault(self.path.with_name('mcp_oauth.json'))
     def configured(self):
         if not self.path.exists():return {}
@@ -189,6 +206,9 @@ class MCPHub:
                 'authMode':auth_mode,
                 'oauth':dict(cfg.get('oauth') or {}),
                 'oauthStatus':self.oauth.status(name) if auth_mode=='oauth' else {},
+                'health':dict(self.health_state.get(name,{})),
+                'resourcesSupported':bool(self.resources.get(name,{}).get('supported')),
+                'resourceCount':len(self.resources.get(name,{}).get('items',[])),
                 'readOnlyTools':list(cfg.get('readOnlyTools') or []),
                 'modes':list(cfg.get('modes') or ['ask','assistant','code','debug','architect']),
                 'autoConnect':bool(cfg.get('autoConnect',False)),
@@ -374,6 +394,7 @@ class MCPHub:
             servers.pop(name,None)
             self._write_servers(servers)
             self.auto_warnings.pop(name,None)
+            self.health_state.pop(name,None)
             self.oauth.delete(name)
         return {'ok':True}
     def _oauth_token_provider(self, name: str, url: str):
@@ -428,15 +449,6 @@ class MCPHub:
             self.oauth.delete(name)
             self.auto_warnings.pop(name, None)
         return {'ok': True}
-    def _reconnect_approved_oauth(self, server_name: str, stopped) -> bool:
-        config = self.configured().get(server_name)
-        if not isinstance(config, dict) or config.get('authMode') != 'oauth':
-            return False
-        if not config.get('approvedHash') or config.get('approvedHash') != _config_digest(config):
-            return False
-        self.oauth.get_valid_access_token(server_name, str(config.get('url') or ''), force_refresh=True)
-        self.connect(server_name, lambda _d: True, stopped=stopped)
-        return True
     def _record_approval(self,name,config):
         with self.lock:
             servers=dict(self.configured())
@@ -479,11 +491,37 @@ class MCPHub:
                 readonly=original in config.get('readOnlyTools',[]) and tool.get('annotations',{}).get('readOnlyHint') is True
                 entries[alias]={'server':name,'original':original,'readonly':readonly,'modes':config.get('modes',['code','debug','assistant','ask','architect']),
                     'spec':{'type':'function','function':{'name':alias,'description':'[MCP εξωτερικό δεδομένο] '+str(tool.get('description',''))[:2000], 'parameters':schema}}}
+            res_info=self._load_resources(client,config)
             with self.lock:
                 self.disconnect(name);self.servers[name]=client;self.entries.update(entries)
+                self.resources[name]=res_info
                 self.auto_warnings.pop(name,None)
+            from .mcp_health import set_health
+            set_health(self,name,'healthy')
             self._record_approval(name,config)
         except BaseException:client.close();raise
+    def _load_resources(self,client,config):
+        """Read-only resources/list, only when the server declared the capability during initialization."""
+        from .mcp_resources import list_server_resources
+        info={'supported':False,'items':[],'modes':list(config.get('modes') or ['code','debug','assistant','ask','architect'])}
+        if 'resources' not in (getattr(client,'capabilities',None) or {}):return info
+        try:items,supported=list_server_resources(client)
+        except (MCPError,ValueError,TimeoutError):
+            if getattr(client,'closed',False):raise MCPError('Η σύνδεση έκλεισε κατά την ανάγνωση των MCP resources.') from None
+            return info
+        info['supported']=bool(supported);info['items']=items
+        return info
+    def _usable(self,srv):
+        """A server is usable when connected, or when a dropped connection can be safely restored by itself."""
+        client=self.servers.get(srv)
+        if client is None:return False
+        if not getattr(client,'closed',True):return True
+        return self._recoverable(srv)
+    def _recoverable(self,srv):
+        from .mcp_health import is_config_approved
+        try:cfg=self.configured().get(srv)
+        except (OSError,ValueError):return False
+        return bool(isinstance(cfg,dict) and cfg.get('autoConnect') and is_config_approved(cfg,_config_digest))
     def auto_connect(self):
         """Reconnect only servers with autoConnect=True whose exact config matches previously approvedHash."""
         connected=[]
@@ -503,10 +541,53 @@ class MCPHub:
                 self.auto_warnings[name]=[f'Η αυτόματη επανασύνδεση απέτυχε: {exc}']
         return connected
     def names(self,mode):
-        return [name for name,row in self.entries.items() if not getattr(self.servers.get(row['server']),'closed',True)
-                and mode in row['modes'] and (row['readonly'] or mode in ('code','debug','assistant'))]
-    def specs(self):return [row['spec'] for row in self.entries.values()]
+        rows=[name for name,row in self.entries.items() if self._usable(row['server'])
+              and mode in row['modes'] and (row['readonly'] or mode in ('code','debug','assistant'))]
+        return rows+self._resource_tool_names(mode)
+    def _ready_resources(self,mode):
+        return {s:i for s,i in self.resources.items() if i.get('supported') and mode in i.get('modes',[]) and self._usable(s)}
+    def _resource_tool_names(self,mode):
+        from .mcp_resources import RESOURCE_LIST_TOOL,RESOURCE_READ_TOOL
+        return [RESOURCE_LIST_TOOL,RESOURCE_READ_TOOL] if self._ready_resources(mode) else []
+    def specs(self):
+        rows=[row['spec'] for row in self.entries.values()]
+        capable=[s for s,i in self.resources.items() if i.get('supported')]
+        if capable:
+            from .mcp_resources import resource_tool_specs
+            rows+=resource_tool_specs(capable)
+        return rows
+    def _call_resource_tool(self,name,args,agent):
+        """Read-only MCP resources: owner-visible modes only, validated URIs, text-only, bounded, never mutating."""
+        from . import mcp_resources as R
+        from .mcp_health import execute_with_reconnect
+        if name not in self.names(agent.mode):raise PermissionError('Τα MCP resources δεν επιτρέπονται στη λειτουργία.')
+        if not isinstance(args,dict):raise ValueError('Μη έγκυρα ορίσματα MCP resources.')
+        stopped_fn=lambda:agent._stop
+        ready=self._ready_resources(agent.mode)
+        server=str(args.get('server') or '')
+        if name==R.RESOURCE_LIST_TOOL:
+            if server and server not in ready:return 'ΣΦΑΛΜΑ: άγνωστος ή μη διαθέσιμος MCP server για resources.'
+            if args.get('refresh') is True:
+                for srv in ([server] if server else list(ready)):self._refresh_resources(srv,stopped_fn)
+            return R.format_resources_listing({s:i['items'] for s,i in ready.items()},server)
+        if server not in ready:return 'ΣΦΑΛΜΑ: άγνωστος ή μη διαθέσιμος MCP server για resources.'
+        try:uri=R.validate_resource_uri(args.get('uri'))
+        except ValueError as exc:return f'ΣΦΑΛΜΑ: {exc}'
+        result=execute_with_reconnect(self,server,lambda c:c.request('resources/read',{'uri':uri},stopped=stopped_fn),
+                                      is_mutating=False,stopped=stopped_fn,digest_fn=_config_digest)
+        try:return R.format_resource_result(result,context_store=agent.context.store)
+        except ValueError as exc:return f'ΣΦΑΛΜΑ: {exc}'
+    def _refresh_resources(self,server,stopped_fn):
+        from .mcp_health import execute_with_reconnect
+        from .mcp_resources import list_server_resources
+        try:
+            items,supported=execute_with_reconnect(self,server,lambda c:list_server_resources(c),
+                                                   is_mutating=False,stopped=stopped_fn,digest_fn=_config_digest)
+        except (MCPError,ValueError,TimeoutError):return
+        if server in self.resources:self.resources[server].update(items=items,supported=bool(supported))
     def call(self,name,args,agent):
+        from .mcp_resources import RESOURCE_TOOL_NAMES
+        if name in RESOURCE_TOOL_NAMES:return self._call_resource_tool(name,args,agent)
         row=self.entries[name]
         if name not in self.names(agent.mode):raise PermissionError('Το MCP εργαλείο δεν επιτρέπεται στη λειτουργία.')
         if not row['readonly']:
@@ -514,27 +595,14 @@ class MCPHub:
             gate=getattr(agent.ws,'external_guard',lambda *a:False)
             if not gate('mcp',{'server':row['server'],'tool':row['original'],'arguments':args}):return 'ΑΠΟΡΡΙΨΗ: [OWNER_DENIED] MCP εργαλείο.'
         from jsonschema import Draft202012Validator
-        from .mcp_http import AuthExpiredError
-        from .mcp_oauth import MCPOAuthExpiredError
+        from .mcp_health import execute_with_reconnect
 
         Draft202012Validator(row['spec']['function']['parameters']).validate(args)
         stopped_fn = lambda: agent._stop
-        try:
-            result=self.servers[row['server']].request('tools/call',{'name':row['original'],'arguments':args},stopped=stopped_fn)
-        except AuthExpiredError:
-            try:
-                reconnected = self._reconnect_approved_oauth(row['server'], stopped_fn)
-            except MCPOAuthExpiredError as exc:
-                self.auto_warnings[row['server']] = [str(exc)]
-                raise
-            if not reconnected:
-                raise
-            if not row['readonly']:
-                return (
-                    'ΣΦΑΛΜΑ: Η συνεδρία OAuth του MCP έληξε και ανανεώθηκε αυτόματα, '
-                    'αλλά η ενέργεια εγγραφής δεν επαναλήφθηκε για ασφάλεια. Ξαναδοκίμασε αν χρειάζεται.'
-                )
-            result=self.servers[row['server']].request('tools/call',{'name':row['original'],'arguments':args},stopped=stopped_fn)
+        result=execute_with_reconnect(
+            self,row['server'],lambda c:c.request('tools/call',{'name':row['original'],'arguments':args},stopped=stopped_fn),
+            is_mutating=not row['readonly'],stopped=stopped_fn,digest_fn=_config_digest)
+        if isinstance(result,str):return result  # safe notice: a write was NOT replayed after recovery
         text=json.dumps(result,ensure_ascii=False)
         if len(text)>16000:
             key=agent.context.store(text);text=text[:16000]+f'\n[πλήρες archive={key}]'
@@ -544,5 +612,6 @@ class MCPHub:
             client=self.servers.pop(name,None)
             if client:client.close()
             self.entries={k:v for k,v in self.entries.items() if v['server']!=name}
+            self.resources.pop(name,None)
     def close(self):
         for name in list(self.servers):self.disconnect(name)

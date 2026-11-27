@@ -17,7 +17,7 @@ def _by_id(report: dict) -> dict[str, dict]:
     return {c["id"]: c for c in report["checks"]}
 
 
-def test_diagnose_is_readonly_and_returns_all_23_checks(tmp_path):
+def test_diagnose_is_readonly_and_returns_all_24_checks(tmp_path):
     data_dir = tmp_path / "data"
     proj_dir = tmp_path / "proj"
     data_dir.mkdir()
@@ -31,9 +31,9 @@ def test_diagnose_is_readonly_and_returns_all_23_checks(tmp_path):
 
     doc = Doctor(app_root=tmp_path, data_dir=data_dir, project_root=proj_dir, lock_dir=tmp_path / "locks")
     rep = doc.diagnose(check_api=False)
-    assert len(rep["checks"]) == 23
+    assert len(rep["checks"]) == 24
     by_id = _by_id(rep)
-    assert {"memory_db", "skills_security", "context_archive", "ui_assets", "subagents_runtime"} <= set(by_id)
+    assert {"memory_db", "skills_security", "context_archive", "ui_assets", "subagents_runtime", "mcp_servers"} <= set(by_id)
     assert by_id["json_integrity"]["status"] == "error"
     assert by_id["temp_partials"]["status"] == "warn"
     assert by_id["api_key_live"]["meta"].get("checked") is False
@@ -306,7 +306,7 @@ def test_doctor_is_human_only_never_exposed_as_llm_tool_and_cli_runs(tmp_path, c
     rc = _cli(["--project", str(tmp_path), "--json"])
     out = capsys.readouterr().out
     parsed = json.loads(out)
-    assert "checks" in parsed and len(parsed["checks"]) == 23
+    assert "checks" in parsed and len(parsed["checks"]) == 24
     assert rc in (0, 1)
 
 

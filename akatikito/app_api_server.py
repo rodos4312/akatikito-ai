@@ -87,6 +87,30 @@ def _post_mcp_oauth_logout(state: AppState, d: dict) -> dict:
         return {"error": str(exc)}
 
 
+def _post_mcp_health(state: AppState, d: dict) -> dict:
+    """Owner-initiated MCP health probe / safe reconnect (approved configs only, never replays writes)."""
+    from .mcp_client import _config_digest
+    from .mcp_health import probe_server
+
+    if state.busy:
+        return {"error": "Περίμενε να ολοκληρωθεί η εργασία."}
+    state.busy = True
+    try:
+        row = probe_server(
+            state.mcp,
+            str(d.get("name") or "").strip(),
+            auto_reconnect=d.get("reconnect") is True,
+            manual=True,
+            stopped=lambda: state.stop_flag,
+            digest_fn=_config_digest,
+        )
+        return {"ok": True, "health": row, "mcp": state.mcp_status()}
+    except (OSError, ValueError) as exc:
+        return {"error": str(exc)}
+    finally:
+        state.busy = False
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -117,6 +141,7 @@ POST_ROUTES = {
     "/api/mcp/remove": lambda s, d: s.mcp_remove(d.get("name", "")),
     "/api/mcp/oauth/login": _post_mcp_oauth_login,
     "/api/mcp/oauth/logout": _post_mcp_oauth_logout,
+    "/api/mcp/health": _post_mcp_health,
     "/api/attachments/upload": lambda s, d: s.upload_attachment(d),
     "/api/attachments/screenshot": lambda s, d: s.capture_screenshot(d),
     "/api/reminder/done": lambda s, d: s.finish_reminder(d.get("id", "")),
@@ -182,6 +207,25 @@ POST_ROUTES = {
     "/api/background/stop": lambda s, _d: s.background_service_stop(),
     "/api/onboarding/detect-local": lambda s, _d: s.detect_local_ai(),
     "/api/diagnostics/preview": lambda s, _d: s.diagnostics_preview(),
+}
+
+
+UI_ASSETS = {
+    '/ui/style.css': ('style.css', 'text/css; charset=utf-8'),
+    '/ui/studio.css': ('studio.css', 'text/css; charset=utf-8'),
+    '/ui/chat_pro.css': ('chat_pro.css', 'text/css; charset=utf-8'),
+    '/ui/chat_ux.css': ('chat_ux.css', 'text/css; charset=utf-8'),
+    '/ui/chat.js': ('chat.js', 'text/javascript; charset=utf-8'),
+    '/ui/chat_pro.js': ('chat_pro.js', 'text/javascript; charset=utf-8'),
+    '/ui/chat_ux.js': ('chat_ux.js', 'text/javascript; charset=utf-8'),
+    '/ui/files.js': ('files.js', 'text/javascript; charset=utf-8'),
+    '/ui/attachments.js': ('attachments.js', 'text/javascript; charset=utf-8'),
+    '/ui/learning.js': ('learning.js', 'text/javascript; charset=utf-8'),
+    '/ui/settings.js': ('settings.js', 'text/javascript; charset=utf-8'),
+    '/ui/mcp_oauth.js': ('mcp_oauth.js', 'text/javascript; charset=utf-8'),
+    '/ui/mcp_health.js': ('mcp_health.js', 'text/javascript; charset=utf-8'),
+    '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
+    '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }
 
 
@@ -255,21 +299,7 @@ def make_handler(state: AppState) -> type:
 
         def do_GET(self) -> None:
             path = self.path.split("?")[0]
-            _ui_assets = {
-                '/ui/style.css': ('style.css', 'text/css; charset=utf-8'),
-                '/ui/studio.css': ('studio.css', 'text/css; charset=utf-8'),
-                '/ui/chat_pro.css': ('chat_pro.css', 'text/css; charset=utf-8'),
-                '/ui/chat_ux.css': ('chat_ux.css', 'text/css; charset=utf-8'),
-                '/ui/chat.js': ('chat.js', 'text/javascript; charset=utf-8'),
-                '/ui/chat_pro.js': ('chat_pro.js', 'text/javascript; charset=utf-8'),
-                '/ui/chat_ux.js': ('chat_ux.js', 'text/javascript; charset=utf-8'),
-                '/ui/files.js': ('files.js', 'text/javascript; charset=utf-8'),
-                '/ui/attachments.js': ('attachments.js', 'text/javascript; charset=utf-8'),
-                '/ui/learning.js': ('learning.js', 'text/javascript; charset=utf-8'),
-                '/ui/settings.js': ('settings.js', 'text/javascript; charset=utf-8'),
-                '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
-                '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
-            }
+            _ui_assets = UI_ASSETS
             if not self._authorized(api=path not in ('/', '/onboarding.js', *_ui_assets)):return
             if path == "/":
                 body = UI_FILE.read_bytes()

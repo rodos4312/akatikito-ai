@@ -6,6 +6,7 @@ from .audit_log import AuditLog
 from .editing import EditResult
 from .execution import arguments as call_arguments, mutation_paths
 from .injection_guard import guard_untrusted_text
+from .mcp_resources import RESOURCE_TOOL_NAMES
 from .profile import topic_key
 from .project_profiles import ProjectProfiles
 from .repair import is_test_command
@@ -125,7 +126,7 @@ def _dispatch_tool(agent, name: str, args: dict, proj_profile: str, dispatch_fn)
     if name in ("run_command", "run_tests") and agent._shared_command_lock is not None:
         with agent._shared_command_lock:
             result = dispatch_fn(agent.ws, name, args)
-    elif getattr(agent, "mcp", None) and name in agent.mcp.entries:
+    elif getattr(agent, "mcp", None) and (name in agent.mcp.entries or name in RESOURCE_TOOL_NAMES):
         result = agent.mcp.call(name, args, agent)
     else:
         result = dispatch_fn(agent.ws, name, args)

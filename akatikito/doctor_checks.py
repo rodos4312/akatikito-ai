@@ -22,6 +22,7 @@ from typing import Any
 
 from .audit_log import AuditLog
 from . import doctor_checks_v26 as _v26_checks
+from . import doctor_checks_mcp as _mcp_checks
 from .hotkey import parse_hotkey
 from .model import PROVIDERS
 from .settings import DEFAULT_PATH, Settings, unmask_secret
@@ -508,6 +509,7 @@ def run_extended_checks(doc, make_item, *, check_api: bool = False) -> list[dict
         _v26_checks.check_context_archive(doc, make_item),
         _v26_checks.check_ui_assets(doc, make_item),
         _v26_checks.check_subagents_runtime(doc, make_item),
+        _mcp_checks.check_mcp_servers(doc, make_item),
     ]
 
 
@@ -615,6 +617,7 @@ _EXTENDED_FIX_HANDLERS = {
     "memory_db": lambda d, _a, _b: _fix_memory_db(d),
     "staged_attachments": lambda d, _a, _b: _fix_staged_attachments(d),
     "context_archive": lambda d, _a, _b: _v26_checks.fix_context_archive(d),
+    "mcp_servers": lambda d, _a, b: _mcp_checks.fix_mcp_servers(d, b),
     "desktop_hotkey_tray": lambda d, _a, b: _fix_setting_field(d, b, "global_hotkey", "Alt+Space", "Επαναφέρθηκε η συντόμευση global_hotkey σε «Alt+Space»."),
 }
 

@@ -11,13 +11,16 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from .mcp_client import MCPError,RPCError,StdioClient,MODERN,LEGACY,MAX_LINE
+from .mcp_client import MCPError,RPCError,StdioClient,MODERN,LEGACY,MAX_LINE,_caps
 
 
 class LegacyEndpoint(MCPError):pass
 
 
 class AuthExpiredError(MCPError):pass
+
+
+class SessionExpiredError(MCPError):pass
 
 
 def endpoint(config):
@@ -64,13 +67,14 @@ class HTTPClient(StdioClient):
         self.token_provider=token_provider
         self.timeout=max(.1,min(60,float(config.get('timeout',timeout))))
         self.stopped=stopped
-        self.tool_headers={};self.warnings=[]
+        self.tool_headers={};self.warnings=[];self.capabilities={}
         self.lock=threading.RLock();self.state_lock=threading.RLock()
         self.counter=0;self.version=MODERN;self.session='';self.closed=False;self.active=None;self.active_socket=None
         try:
             try:
                 discovery=self.request('server/discover',{},probe=True)
                 if MODERN not in discovery.get('supportedVersions',[]):self._legacy()
+                else:self.capabilities=_caps(discovery)
             except RPCError as exc:
                 supported=exc.error.get('data',{}).get('supported',[])
                 if exc.error.get('code')==-32601 or exc.error.get('code')==-32022 and any(v in LEGACY for v in supported):
@@ -85,6 +89,7 @@ class HTTPClient(StdioClient):
         result=self.request('initialize',{'protocolVersion':self.version,'capabilities':{},
             'clientInfo':{'name':'Akatikito','version':'0.1.0'}})
         if result.get('protocolVersion') not in LEGACY[:-1]:raise MCPError('Το HTTP MCP απαιτεί έκδοση 2025-03-26 ή νεότερη.')
+        self.capabilities=_caps(result)
         self.version=result['protocolVersion'];self.notify('notifications/initialized',{})
 
     def tools(self):
@@ -203,7 +208,7 @@ class HTTPClient(StdioClient):
                 raise MCPError(f"HTTP MCP notification: HTTP {status}.")
             return {}
         if status == 404 and self.session:
-            raise MCPError("Η συνεδρία HTTP MCP έληξε. Χρειάζεται επανασύνδεση· η κλήση δεν επαναλήφθηκε.")
+            raise SessionExpiredError("Η συνεδρία HTTP MCP έληξε. Χρειάζεται επανασύνδεση· η κλήση δεν επαναλήφθηκε.")
         return None
 
     def _parse_http_response(self, response, method: str, key):
@@ -293,6 +298,9 @@ class HTTPClient(StdioClient):
                 if isinstance(result,MCPError):raise result
                 raise MCPError('Αποτυχία μεταφοράς HTTP MCP· δεν έγινε αυτόματη επανάληψη.') from None
             return result
+
+    def is_alive(self) -> bool:
+        return not self.closed
 
     def request(self,method,params,stopped=None,timeout=None,probe=False):
         return self._request(method,params,self.stopped if stopped is None else stopped,timeout,probe=probe)
