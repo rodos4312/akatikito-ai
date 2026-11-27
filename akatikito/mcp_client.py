@@ -295,6 +295,10 @@ class MCPHub:
             entry["oauth"] = oauth_cfg
         return entry
 
+    def _clear_stale_oauth(self, name: str, old: dict, entry: dict) -> None:
+        if old and (old.get("url") != entry.get("url") or entry.get("authMode") != "oauth"):
+            self.oauth.delete(name)
+
     def save_server(self, name, config):
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", name):
             raise ValueError("Όνομα MCP server: 1–30 λατινικά γράμματα, αριθμοί, παύλες ή κάτω παύλες.")
@@ -324,6 +328,7 @@ class MCPHub:
             servers[name] = entry
             self._write_servers(servers)
             self.auto_warnings.pop(name, None)
+            self._clear_stale_oauth(name, old, entry)
         return entry
     def import_json(self,raw_text: str):
         """Import one or more MCP servers from Claude Desktop / Cursor / VS Code / Akatikito JSON."""

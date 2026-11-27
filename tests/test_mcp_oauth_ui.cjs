@@ -160,5 +160,22 @@ acEl.checked = true;
   assert.equal(apiCalls[2].ep, '/api/mcp/oauth/logout');
   assert.equal(apiCalls[2].body.name, 'notion-cloud');
 
+  // 5. Adversarial UI security check: zero innerHTML usage in mcp_oauth.js & safe textContent rendering
+  assert.equal(/\binnerHTML\b/.test(src), false, 'mcp_oauth.js must never use innerHTML (XSS guard)');
+  const xssCard = makeEl('div', '');
+  serversPanel.children = [xssCard];
+  sandbox.renderDynamicMcpList({
+    configured: ['<img src=x onerror=alert(1)>'],
+    configs: {
+      '<img src=x onerror=alert(1)>': {
+        authMode: 'oauth',
+        oauthStatus: { authorized: true, expired: true, hasRefresh: false, issuer: '<script>evil()</script>' },
+      },
+    },
+  });
+  const xssRow = xssCard.querySelector('.mcp-oauth-row');
+  assert.ok(xssRow, 'XSS test card enhanced cleanly');
+  assert.equal(xssRow.innerHTML, undefined, 'No innerHTML property mutated');
+
   console.log('OK: test_mcp_oauth_ui.cjs passed');
 })().catch(err => { console.error(err); process.exit(1); });

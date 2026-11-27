@@ -19,6 +19,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import threading
 import time
 import webbrowser
@@ -30,12 +31,15 @@ from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit
 from .settings import mask_secret, unmask_secret
 
 MAX_OAUTH_BODY = 256 * 1024
+MAX_TOKEN_LEN = 8192
 TOKEN_REFRESH_SKEW_SECONDS = 60
 DEFAULT_OAUTH_TIMEOUT = 180.0
 _CLIENT_NAME = "Akatikito AI"
 _AUTH_PARAM_RE = re.compile(r'([A-Za-z0-9_-]+)\s*=\s*(?:"([^"\\]*)"|([^\s,]+))')
 _SAFE_SCOPE_RE = re.compile(r"^[A-Za-z0-9_.:/@+-]+(?:\s+[A-Za-z0-9_.:/@+-]+)*$")
 _SAFE_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9_.:/@-]{1,256}$")
+_SAFE_ERR_CODE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_SAFE_TOKEN_RE = re.compile(r"^[\x21-\x7e]{1,8192}$")
 
 
 class MCPOAuthError(RuntimeError):
@@ -75,8 +79,45 @@ def _is_blocked_metadata_ip(host: str) -> bool:
     return ip.is_link_local or ip.is_multicast or ip.is_unspecified
 
 
-def validate_oauth_url(url: str, *, allow_query: bool = False) -> tuple[str, SplitResult]:
-    """Validate an OAuth endpoint URL: HTTPS (or loopback HTTP), no credentials/fragments/metadata IPs."""
+def _is_non_public_ip(raw_ip: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(raw_ip)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+
+
+def _check_resolved_host(host: str, port: int | None, *, allow_loopback: bool) -> None:
+    """Block DNS rebinding / SSRF to loopback, RFC1918 private, or cloud metadata IPs for remote OAuth."""
+    if allow_loopback and _is_loopback_host(host):
+        return
+    if _is_non_public_ip(host):
+        raise MCPOAuthError("Απορρίφθηκε ιδιωτική ή τοπική διεύθυνση IP για απομακρυσμένο OAuth MCP.")
+    try:
+        infos = socket.getaddrinfo(host, port or 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise MCPOAuthError("Αδυναμία επίλυσης DNS για OAuth MCP.") from exc
+    for info in infos:
+        addr = info[4][0]
+        if _is_non_public_ip(addr):
+            raise MCPOAuthError("Απορρίφθηκε διεύθυνση OAuth MCP που επιλύεται σε ιδιωτικό/τοπικό δίκτυο (SSRF guard).")
+
+
+def _check_oauth_host(parts: SplitResult, *, allow_loopback: bool) -> None:
+    host = parts.hostname or ""
+    if _is_blocked_metadata_ip(host):
+        raise MCPOAuthError("Απορρίφθηκε μη επιτρεπόμενη διεύθυνση δικτύου για OAuth MCP.")
+    is_loop = _is_loopback_host(host)
+    if is_loop and not allow_loopback:
+        raise MCPOAuthError("Απομακρυσμένος MCP server δεν επιτρέπεται να ανακατευθύνει OAuth σε τοπικό loopback (SSRF).")
+    if not allow_loopback and _is_non_public_ip(host):
+        raise MCPOAuthError("Απομακρυσμένος MCP server δεν επιτρέπεται να χρησιμοποιεί ιδιωτική IP για OAuth (SSRF).")
+    if parts.scheme == "http" and not is_loop:
+        raise MCPOAuthError("Το OAuth MCP απαιτεί HTTPS (μόνο τοπικό loopback επιτρέπει HTTP).")
+
+
+def validate_oauth_url(url: str, *, allow_query: bool = False, allow_loopback: bool = True) -> tuple[str, SplitResult]:
+    """Validate an OAuth endpoint URL: HTTPS (or loopback HTTP if allowed), no credentials/fragments/SSRF."""
     if not isinstance(url, str) or not url or len(url) > 2048 or any(ord(c) <= 32 for c in url):
         raise MCPOAuthError("Μη έγκυρη διεύθυνση OAuth MCP.")
     parts = urlsplit(url)
@@ -88,11 +129,28 @@ def validate_oauth_url(url: str, *, allow_query: bool = False) -> tuple[str, Spl
         _ = parts.port
     except ValueError as exc:
         raise MCPOAuthError("Μη έγκυρη θύρα στη διεύθυνση OAuth MCP.") from exc
-    if _is_blocked_metadata_ip(parts.hostname):
-        raise MCPOAuthError("Απορρίφθηκε μη επιτρεπόμενη διεύθυνση δικτύου για OAuth MCP.")
-    if parts.scheme == "http" and not _is_loopback_host(parts.hostname):
-        raise MCPOAuthError("Το OAuth MCP απαιτεί HTTPS (μόνο τοπικό loopback επιτρέπει HTTP).")
+    _check_oauth_host(parts, allow_loopback=allow_loopback)
     return url, parts
+
+
+def _resource_matches_url(resource: str, mcp_url: str) -> bool:
+    """RFC 9728 check: resource must match origin of mcp_url and be a path prefix of mcp_url."""
+    try:
+        _, r_parts = validate_oauth_url(resource)
+        _, m_parts = validate_oauth_url(mcp_url)
+    except MCPOAuthError:
+        return False
+    r_port = r_parts.port or (443 if r_parts.scheme == "https" else 80)
+    m_port = m_parts.port or (443 if m_parts.scheme == "https" else 80)
+    if r_parts.scheme != m_parts.scheme or (r_parts.hostname or "").casefold() != (m_parts.hostname or "").casefold() or r_port != m_port:
+        return False
+    r_path = (r_parts.path or "/").rstrip("/")
+    m_path = (m_parts.path or "/").rstrip("/")
+    return not r_path or m_path == r_path or m_path.startswith(r_path + "/")
+
+
+def _issuer_matches(returned: str, expected: str) -> bool:
+    return returned.strip().rstrip("/").casefold() == expected.strip().rstrip("/").casefold()
 
 
 def _origin(parts: SplitResult) -> str:
@@ -108,9 +166,11 @@ def _http_exchange(
     headers: dict[str, str] | None = None,
     body: bytes | None = None,
     timeout: float = 15.0,
+    allow_loopback: bool = True,
 ) -> tuple[int, dict[str, str], bytes]:
     """Bounded, zero-redirect HTTP/HTTPS request for OAuth discovery, DCR, and token exchange."""
-    _, parts = validate_oauth_url(url, allow_query=True)
+    _, parts = validate_oauth_url(url, allow_query=True, allow_loopback=allow_loopback)
+    _check_resolved_host(parts.hostname or "", parts.port, allow_loopback=allow_loopback)
     cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     conn = cls(parts.hostname, parts.port, timeout=max(1.0, min(60.0, float(timeout))))
     target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
@@ -152,9 +212,9 @@ def parse_www_authenticate(header: str) -> dict[str, str]:
     return out
 
 
-def _fetch_json_metadata(url: str, *, timeout: float = 15.0) -> dict[str, Any] | None:
+def _fetch_json_metadata(url: str, *, timeout: float = 15.0, allow_loopback: bool = True) -> dict[str, Any] | None:
     try:
-        status, _, raw = _http_exchange("GET", url, timeout=timeout)
+        status, _, raw = _http_exchange("GET", url, timeout=timeout, allow_loopback=allow_loopback)
     except MCPOAuthError:
         return None
     if status != 200:
@@ -166,12 +226,13 @@ def _fetch_json_metadata(url: str, *, timeout: float = 15.0) -> dict[str, Any] |
     return data if isinstance(data, dict) else None
 
 
-def _protected_resource_candidates(mcp_url: str, hint_url: str) -> list[str]:
-    _, parts = validate_oauth_url(mcp_url)
+def _protected_resource_candidates(mcp_url: str, hint_url: str, *, allow_loopback: bool) -> list[str]:
+    _, parts = validate_oauth_url(mcp_url, allow_loopback=allow_loopback)
     origin = _origin(parts)
     path = parts.path.rstrip("/")
     cands: list[str] = []
     if hint_url:
+        validate_oauth_url(hint_url, allow_loopback=allow_loopback)
         cands.append(hint_url)
     if path:
         cands.append(f"{origin}/.well-known/oauth-protected-resource{path}")
@@ -179,9 +240,9 @@ def _protected_resource_candidates(mcp_url: str, hint_url: str) -> list[str]:
     return list(dict.fromkeys(cands))
 
 
-def _auth_server_candidates(issuer: str) -> list[str]:
+def _auth_server_candidates(issuer: str, *, allow_loopback: bool) -> list[str]:
     clean = issuer.rstrip("/")
-    _, parts = validate_oauth_url(clean)
+    _, parts = validate_oauth_url(clean, allow_loopback=allow_loopback)
     origin = _origin(parts)
     path = parts.path.rstrip("/")
     cands: list[str] = []
@@ -195,9 +256,9 @@ def _auth_server_candidates(issuer: str) -> list[str]:
     return list(dict.fromkeys(cands))
 
 
-def _probe_www_authenticate(mcp_url: str, timeout: float) -> dict[str, str]:
+def _probe_www_authenticate(mcp_url: str, timeout: float, *, allow_loopback: bool) -> dict[str, str]:
     try:
-        status, hdrs, _ = _http_exchange("GET", mcp_url, timeout=timeout)
+        status, hdrs, _ = _http_exchange("GET", mcp_url, timeout=timeout, allow_loopback=allow_loopback)
     except MCPOAuthError:
         return {}
     if status == 401 and hdrs.get("www-authenticate"):
@@ -208,13 +269,28 @@ def _probe_www_authenticate(mcp_url: str, timeout: float) -> dict[str, str]:
 def _clean_scopes(raw: Any) -> list[str]:
     if not isinstance(raw, list):
         return []
-    return [str(s).strip() for s in raw if isinstance(s, str) and s.strip()]
+    out: list[str] = []
+    for s in raw:
+        if isinstance(s, str):
+            val = s.strip()
+            if val and len(val) <= 128 and _SAFE_SCOPE_RE.fullmatch(val):
+                out.append(val)
+    return out
 
 
-def _resolve_protected_resource(canonical_url: str, parts: SplitResult, hint_url: str, timeout: float) -> tuple[str, str, list[str]]:
+def _sanitize_scope_str(raw: str) -> str:
+    clean = " ".join(str(raw or "").split())
+    if not clean or len(clean) > 512 or not _SAFE_SCOPE_RE.fullmatch(clean):
+        return ""
+    return clean
+
+
+def _resolve_protected_resource(
+    canonical_url: str, parts: SplitResult, hint_url: str, timeout: float, *, allow_loopback: bool
+) -> tuple[str, str, list[str]]:
     prm: dict[str, Any] | None = None
-    for cand in _protected_resource_candidates(canonical_url, hint_url):
-        prm = _fetch_json_metadata(cand, timeout=timeout)
+    for cand in _protected_resource_candidates(canonical_url, hint_url, allow_loopback=allow_loopback):
+        prm = _fetch_json_metadata(cand, timeout=timeout, allow_loopback=allow_loopback)
         if prm:
             break
     resource = canonical_url
@@ -222,18 +298,24 @@ def _resolve_protected_resource(canonical_url: str, parts: SplitResult, hint_url
     scopes_supported: list[str] = []
     if prm:
         if isinstance(prm.get("resource"), str) and prm["resource"].strip():
-            resource, _ = validate_oauth_url(prm["resource"].strip())
+            cand_res, _ = validate_oauth_url(prm["resource"].strip(), allow_loopback=allow_loopback)
+            if not _resource_matches_url(cand_res, canonical_url):
+                raise MCPOAuthError("Το resource στα OAuth metadata δεν ταιριάζει με τη διεύθυνση του MCP server.")
+            resource = cand_res
         servers = prm.get("authorization_servers")
         if isinstance(servers, list) and servers and isinstance(servers[0], str):
-            issuer, _ = validate_oauth_url(servers[0].strip())
+            issuer, _ = validate_oauth_url(servers[0].strip(), allow_loopback=allow_loopback)
         scopes_supported = _clean_scopes(prm.get("scopes_supported"))
     return resource, issuer, scopes_supported
 
 
-def _resolve_auth_server(issuer: str, timeout: float) -> dict[str, Any]:
-    for cand in _auth_server_candidates(issuer):
-        asm = _fetch_json_metadata(cand, timeout=timeout)
+def _resolve_auth_server(issuer: str, timeout: float, *, allow_loopback: bool) -> dict[str, Any]:
+    for cand in _auth_server_candidates(issuer, allow_loopback=allow_loopback):
+        asm = _fetch_json_metadata(cand, timeout=timeout, allow_loopback=allow_loopback)
         if asm and asm.get("authorization_endpoint") and asm.get("token_endpoint"):
+            returned_issuer = str(asm.get("issuer") or "").strip()
+            if returned_issuer and not _issuer_matches(returned_issuer, issuer):
+                raise MCPOAuthError("Ασυμφωνία issuer στα OAuth metadata (πιθανό mix-up attack).")
             return asm
     raise MCPOAuthError("Ο MCP server δεν εκθέτει έγκυρα OAuth 2.1 metadata (discovery).")
 
@@ -241,22 +323,23 @@ def _resolve_auth_server(issuer: str, timeout: float) -> dict[str, Any]:
 def discover_oauth(mcp_url: str, *, timeout: float = 15.0) -> OAuthMetadata:
     """Discover OAuth 2.1 endpoints for an MCP server via RFC 9728 + RFC 8414 / OIDC."""
     canonical_url, parts = validate_oauth_url(mcp_url)
-    challenge = _probe_www_authenticate(canonical_url, timeout)
+    allow_loopback = _is_loopback_host(parts.hostname or "")
+    challenge = _probe_www_authenticate(canonical_url, timeout, allow_loopback=allow_loopback)
     resource, issuer, scopes_supported = _resolve_protected_resource(
-        canonical_url, parts, challenge.get("resource_metadata", ""), timeout
+        canonical_url, parts, challenge.get("resource_metadata", ""), timeout, allow_loopback=allow_loopback
     )
-    asm = _resolve_auth_server(issuer, timeout)
+    asm = _resolve_auth_server(issuer, timeout, allow_loopback=allow_loopback)
     methods = asm.get("code_challenge_methods_supported")
     if isinstance(methods, list) and methods and "S256" not in methods:
         raise MCPOAuthError("Ο OAuth server δεν υποστηρίζει υποχρεωτικό PKCE S256.")
 
-    auth_ep, _ = validate_oauth_url(str(asm["authorization_endpoint"]).strip())
-    token_ep, _ = validate_oauth_url(str(asm["token_endpoint"]).strip())
+    auth_ep, _ = validate_oauth_url(str(asm["authorization_endpoint"]).strip(), allow_loopback=allow_loopback)
+    token_ep, _ = validate_oauth_url(str(asm["token_endpoint"]).strip(), allow_loopback=allow_loopback)
     reg_raw = str(asm.get("registration_endpoint") or "").strip()
-    reg_ep = validate_oauth_url(reg_raw)[0] if reg_raw else ""
+    reg_ep = validate_oauth_url(reg_raw, allow_loopback=allow_loopback)[0] if reg_raw else ""
     if not scopes_supported:
         scopes_supported = _clean_scopes(asm.get("scopes_supported"))
-    suggested = challenge.get("scope", "") or (" ".join(scopes_supported[:8]) if scopes_supported else "")
+    suggested = _sanitize_scope_str(challenge.get("scope", "")) or (" ".join(scopes_supported[:8]) if scopes_supported else "")
     resolved_issuer = str(asm.get("issuer") or issuer).strip()
     return OAuthMetadata(
         resource=resource,
@@ -269,7 +352,7 @@ def discover_oauth(mcp_url: str, *, timeout: float = 15.0) -> OAuthMetadata:
     )
 
 
-def register_client(meta: OAuthMetadata, redirect_uri: str, *, timeout: float = 15.0) -> dict[str, str]:
+def register_client(meta: OAuthMetadata, redirect_uri: str, *, timeout: float = 15.0, allow_loopback: bool = True) -> dict[str, str]:
     """Perform RFC 7591 Dynamic Client Registration for a public PKCE desktop client."""
     if not meta.registration_endpoint:
         raise MCPOAuthError("Ο server δεν υποστηρίζει Dynamic Client Registration. Συμπλήρωσε Client ID στις ρυθμίσεις OAuth.")
@@ -287,6 +370,7 @@ def register_client(meta: OAuthMetadata, redirect_uri: str, *, timeout: float = 
         headers={"Content-Type": "application/json"},
         body=raw,
         timeout=timeout,
+        allow_loopback=allow_loopback,
     )
     if status not in (200, 201):
         raise MCPOAuthError(f"Αποτυχία Dynamic Client Registration (HTTP {status}).")
@@ -295,11 +379,13 @@ def register_client(meta: OAuthMetadata, redirect_uri: str, *, timeout: float = 
     except (ValueError, UnicodeError) as exc:
         raise MCPOAuthError("Μη έγκυρη απάντηση από OAuth registration endpoint.") from exc
     client_id = str((data or {}).get("client_id") or "").strip()
-    if not client_id or len(client_id) > 256:
+    if not client_id or not _SAFE_CLIENT_ID_RE.fullmatch(client_id):
         raise MCPOAuthError("Το OAuth registration δεν επέστρεψε έγκυρο client_id.")
     out = {"client_id": client_id}
     client_secret = str((data or {}).get("client_secret") or "").strip()
     if client_secret:
+        if not _SAFE_TOKEN_RE.fullmatch(client_secret):
+            raise MCPOAuthError("Το OAuth registration επέστρεψε μη έγκυρο client_secret.")
         out["client_secret"] = client_secret
     return out
 
@@ -373,6 +459,9 @@ class _LoopbackCallback:
                     self.wfile.write(body)
 
             def do_GET(self) -> None:
+                if parent.done.is_set():
+                    self._send_html(409, _CALLBACK_ERR_HTML)
+                    return
                 parts = urlsplit(self.path)
                 if parts.path != "/callback":
                     self._send_html(404, _CALLBACK_ERR_HTML)
@@ -385,14 +474,15 @@ class _LoopbackCallback:
                     self._send_html(400, _CALLBACK_ERR_HTML)
                     return
                 if qs.get("error"):
-                    err_code = (qs.get("error") or ["access_denied"])[0][:80]
+                    raw_err = (qs.get("error") or ["access_denied"])[0]
+                    err_code = raw_err if _SAFE_ERR_CODE_RE.fullmatch(raw_err) else "access_denied"
                     parent.error = f"Ο πάροχος OAuth απέρριψε τη σύνδεση ({err_code})."
                     parent.done.set()
                     self._send_html(400, _CALLBACK_ERR_HTML)
                     return
                 code = (qs.get("code") or [""])[0].strip()
-                if not code:
-                    parent.error = "Λείπει ο κωδικός εξουσιοδότησης (code) στο OAuth callback."
+                if not code or len(code) > 2048 or any(ord(c) <= 32 or ord(c) > 126 for c in code):
+                    parent.error = "Μη έγκυρος κωδικός εξουσιοδότησης (code) στο OAuth callback."
                     parent.done.set()
                     self._send_html(400, _CALLBACK_ERR_HTML)
                     return
@@ -427,7 +517,13 @@ class _LoopbackCallback:
         self.thread.join(2.0)
 
 
-def _exchange_token(token_endpoint: str, form: dict[str, str], *, timeout: float = 15.0) -> dict[str, Any]:
+def _validate_token_string(val: Any, label: str) -> str:
+    if not isinstance(val, str) or not _SAFE_TOKEN_RE.fullmatch(val):
+        raise MCPOAuthError(f"Μη έγκυρο {label} από τον OAuth server (απορρίφθηκαν control chars ή υπερβολικό μέγεθος).")
+    return val
+
+
+def _exchange_token(token_endpoint: str, form: dict[str, str], *, timeout: float = 15.0, allow_loopback: bool = True) -> dict[str, Any]:
     encoded = urlencode(form).encode("utf-8")
     status, _, raw = _http_exchange(
         "POST",
@@ -435,6 +531,7 @@ def _exchange_token(token_endpoint: str, form: dict[str, str], *, timeout: float
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         body=encoded,
         timeout=timeout,
+        allow_loopback=allow_loopback,
     )
     if status != 200:
         raise MCPOAuthError(f"Αποτυχία ανταλλαγής OAuth token (HTTP {status}).")
@@ -442,8 +539,11 @@ def _exchange_token(token_endpoint: str, form: dict[str, str], *, timeout: float
         data = json.loads(raw.decode("utf-8-sig"))
     except (ValueError, UnicodeError) as exc:
         raise MCPOAuthError("Μη έγκυρη απόκριση OAuth token.") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("access_token"), str) or not data["access_token"].strip():
-        raise MCPOAuthError("Ο OAuth server δεν επέστρεψε έγκυρο access_token.")
+    if not isinstance(data, dict):
+        raise MCPOAuthError("Ο OAuth server δεν επέστρεψε έγκυρο αντικείμενο token.")
+    data["access_token"] = _validate_token_string(data.get("access_token"), "access_token")
+    if data.get("refresh_token") is not None and str(data.get("refresh_token") or ""):
+        data["refresh_token"] = _validate_token_string(data.get("refresh_token"), "refresh_token")
     return data
 
 
@@ -556,12 +656,14 @@ class MCPOAuthVault:
         return out
 
     def _refresh_record(self, server_name: str, rec: dict[str, Any], mcp_url: str, timeout: float) -> str:
+        _, mcp_parts = validate_oauth_url(mcp_url)
+        allow_loopback = _is_loopback_host(mcp_parts.hostname or "")
         refresh_tok = str(rec.get("refresh_token") or "").strip()
         token_ep = str(rec.get("token_endpoint") or "").strip()
         client_id = str(rec.get("client_id") or "").strip()
         if not refresh_tok or not token_ep or not client_id:
             raise MCPOAuthExpiredError("Η συνεδρία OAuth έληξε — πάτησε «🔐 Σύνδεση OAuth» για νέα σύνδεση.")
-        validate_oauth_url(token_ep)
+        validate_oauth_url(token_ep, allow_loopback=allow_loopback)
         form = {
             "grant_type": "refresh_token",
             "refresh_token": refresh_tok,
@@ -571,7 +673,7 @@ class MCPOAuthVault:
         if rec.get("client_secret"):
             form["client_secret"] = str(rec["client_secret"])
         try:
-            data = _exchange_token(token_ep, form, timeout=timeout)
+            data = _exchange_token(token_ep, form, timeout=timeout, allow_loopback=allow_loopback)
         except MCPOAuthError as exc:
             raise MCPOAuthExpiredError("Η ανανέωση OAuth απέτυχε — πάτησε «🔐 Σύνδεση OAuth» για νέα σύνδεση.") from exc
         updated = dict(rec)
@@ -579,7 +681,7 @@ class MCPOAuthVault:
         new_rt = str(data.get("refresh_token") or "").strip()
         if new_rt:
             updated["refresh_token"] = new_rt
-        new_scope = str(data.get("scope") or "").strip()
+        new_scope = _sanitize_scope_str(str(data.get("scope") or ""))
         if new_scope:
             updated["scope"] = new_scope
         updated["expires_at"] = _compute_expires_at(data, time.time())
@@ -595,13 +697,16 @@ class MCPOAuthVault:
         force_refresh: bool = False,
         timeout: float = 15.0,
     ) -> tuple[str, bool]:
-        """Return (access_token, was_refreshed); silently refreshes via refresh_token when needed."""
+        """Return (access_token, was_refreshed); enforces resource-to-URL binding before use."""
         rec = self.get_record(server_name)
         if not rec or not rec.get("access_token"):
             raise MCPOAuthExpiredError("Δεν υπάρχει ενεργή σύνδεση OAuth — πάτησε «🔐 Σύνδεση OAuth».")
+        bound_res = str(rec.get("resource") or "").strip()
+        if not bound_res or not _resource_matches_url(bound_res, mcp_url):
+            raise MCPOAuthExpiredError("Η διεύθυνση του MCP server άλλαξε — απαιτείται νέα σύνδεση OAuth.")
         exp = int(rec.get("expires_at") or 0)
         if not force_refresh and (exp == 0 or exp > time.time() + TOKEN_REFRESH_SKEW_SECONDS):
-            return str(rec["access_token"]), False
+            return _validate_token_string(rec["access_token"], "access_token"), False
         return self._refresh_record(server_name, rec, mcp_url, timeout), True
 
 
@@ -617,6 +722,8 @@ def authorize_server(
     timeout: float = DEFAULT_OAUTH_TIMEOUT,
 ) -> dict[str, Any]:
     """Run full OAuth 2.1 PKCE S256 browser login with owner approval and DPAPI storage."""
+    _, mcp_parts = validate_oauth_url(mcp_url)
+    allow_loopback = _is_loopback_host(mcp_parts.hostname or "")
     cfg = validate_oauth_config(oauth_cfg)
     meta = discover_oauth(mcp_url)
     scope = cfg.get("scopes") or meta.suggested_scope
@@ -640,7 +747,7 @@ def authorize_server(
         client_id = cfg.get("clientId", "")
         client_secret = ""
         if not client_id:
-            reg = register_client(meta, redirect_uri)
+            reg = register_client(meta, redirect_uri, allow_loopback=allow_loopback)
             client_id = reg["client_id"]
             client_secret = reg.get("client_secret", "")
 
@@ -671,7 +778,7 @@ def authorize_server(
         }
         if client_secret:
             form["client_secret"] = client_secret
-        token_data = _exchange_token(meta.token_endpoint, form)
+        token_data = _exchange_token(meta.token_endpoint, form, allow_loopback=allow_loopback)
         now = time.time()
         record = {
             "issuer": meta.issuer,
@@ -679,7 +786,7 @@ def authorize_server(
             "token_endpoint": meta.token_endpoint,
             "client_id": client_id,
             "client_secret": client_secret,
-            "scope": str(token_data.get("scope") or scope),
+            "scope": _sanitize_scope_str(str(token_data.get("scope") or scope)),
             "access_token": str(token_data["access_token"]).strip(),
             "refresh_token": str(token_data.get("refresh_token") or "").strip(),
             "expires_at": _compute_expires_at(token_data, now),
