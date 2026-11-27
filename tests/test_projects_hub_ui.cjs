@@ -166,9 +166,9 @@ vm.runInContext(src, sandbox, { filename: 'projects_hub.js' });
   byId.get('btn-tree-collapse').onclick();
   assert.equal(tree.children.length, 2);
 
-  // Topbar '+ New Project' opens right panel & creates project
-  byId.get('proj-new-btn').onclick();
-  assert.equal(filesOpened, 1);
+  // Explorer '+' button opens inline form & creates project (no duplicate topbar button)
+  assert.equal(byId.get('proj-new-btn') || null, null, 'No duplicate New Project button in topbar');
+  byId.get('btn-sidebar-new-proj').onclick();
   byId.get('new-project-name').value = 'billing';
   await byId.get('btn-create-project').onclick();
   assert.ok(apiCalls.some(c => c.ep === '/api/projects/create' && c.body.name === 'billing'));

@@ -351,22 +351,6 @@
     else filesPanel.appendChild(more);
   }
 
-  function injectTopbarButton() {
-    const changeBtn = document.getElementById('proj-change-btn');
-    if (!changeBtn || !changeBtn.parentNode || document.getElementById('proj-new-btn')) return;
-    const btn = el('button', {
-      id: 'proj-new-btn',
-      className: 'btn primary',
-      style: 'width:auto;padding:4px 9px;font-size:12px',
-      title: tr('Δημιουργία νέου ξεχωριστού φακέλου έργου', 'Create a new isolated project folder'),
-    }, tr('＋ Νέο Έργο', '＋ New Project'));
-    btn.onclick = () => {
-      if (typeof window.toggleFiles === 'function') window.toggleFiles(true);
-      toggleNewProjectForm(true);
-    };
-    changeBtn.parentNode.insertBefore(btn, changeBtn.nextSibling);
-  }
-
   function syncChangedFiles(files) {
     changedMap.clear();
     for (const row of Array.isArray(files) ? files : []) {
@@ -405,7 +389,6 @@
   }
 
   function boot() {
-    injectTopbarButton();
     const filesPanel = document.getElementById('files-panel');
     if (filesPanel && !document.getElementById('pro-explorer')) {
       const heading = filesPanel.firstElementChild;
