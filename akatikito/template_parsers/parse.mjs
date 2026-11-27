@@ -51,5 +51,6 @@ try{
    walk(parsed.nodes,n=>{const s=n.sourceSpan;if(!s)return;const type=n.constructor.name;if(type==='Text'||type==='TextAttribute'||type==='Variable'||type==='Reference')return false;const label=n.name?'<'+n.name+'>':type;add(s.start.offset,s.end.offset,label,['BoundEvent','BoundAttribute','BoundText'].includes(type)?'binding':'template');},n=>{const kids=[];for(const key of ['children','branches','cases','inputs','outputs','templateAttrs','empty','placeholder','loading','error','mainBlock','blocks']){const v=n[key];if(Array.isArray(v))kids.push(...v);else if(v&&typeof v==='object')kids.push(v);}return kids;});
   }
  }else throw new Error('Unsupported framework');
-}catch(e){out.rows=[];out.regions=[];notice(e.message??e);if(e.code||!['CompileError','SyntaxError','Error'].includes(e.name))out.cacheable=false;}
+}catch(e){if(e.code==='ERR_MODULE_NOT_FOUND'){process.stderr.write(String(e.message??e).slice(0,200));process.exit(3);}
+ out.rows=[];out.regions=[];notice(e.message??e);if(e.code||!['CompileError','SyntaxError','Error'].includes(e.name))out.cacheable=false;}
 console.log(JSON.stringify(out));

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -338,27 +339,33 @@ def test_package_e_treesitter_multilang_and_graceful_fallback(tmp_path):
     rmap = RepoMap(tmp_path).render()
     assert "math.cpp" in rmap and "lib.rs" in rmap and "App.java" in rmap and "Svc.cs" in rmap
 
-    # 1b. Official offline framework template parsers (Vue, Svelte, Angular)
-    vue_res = ts_symbols(
-        '<template><div v-if="ok">{{ msg }}</div></template>\n'
-        '<script setup lang="ts">function greet(x: string){ return x; }</script>\n'
-        '<style>.card { color: red; }</style>\n',
-        ".vue",
-    )
-    assert not vue_res.get("missing_parser")
-    assert any("greet" in s["name"] for s in vue_res["symbols"])
-    assert any(".card" in s["name"] for s in vue_res["symbols"])
+    # 1b. Official offline framework template parsers (Vue, Svelte, Angular).
+    # Their npm packages are optional (CI installs them); without them the result must say so.
+    from akatikito.markup_navigation import BRIDGE
 
-    sv_res = ts_symbols(
-        "<script>function add(a,b){return a+b;}</script><button>{name}</button><style>button{color:blue}</style>\n",
-        ".svelte",
-    )
-    assert not sv_res.get("missing_parser")
-    assert any("add" in s["name"] for s in sv_res["symbols"])
+    if not (shutil.which("node") and (BRIDGE.parent / "node_modules").is_dir()):
+        assert ts_symbols("<template><p/></template>\n", ".vue").get("missing_parser") is True
+    else:
+        vue_res = ts_symbols(
+            '<template><div v-if="ok">{{ msg }}</div></template>\n'
+            '<script setup lang="ts">function greet(x: string){ return x; }</script>\n'
+            '<style>.card { color: red; }</style>\n',
+            ".vue",
+        )
+        assert not vue_res.get("missing_parser")
+        assert any("greet" in s["name"] for s in vue_res["symbols"])
+        assert any(".card" in s["name"] for s in vue_res["symbols"])
 
-    ng_res = ts_symbols('<section (click)="save()">{{ title }}</section>\n', ".angular")
-    assert not ng_res.get("missing_parser")
-    assert any("section" in s["name"] for s in ng_res["symbols"])
+        sv_res = ts_symbols(
+            "<script>function add(a,b){return a+b;}</script><button>{name}</button><style>button{color:blue}</style>\n",
+            ".svelte",
+        )
+        assert not sv_res.get("missing_parser")
+        assert any("add" in s["name"] for s in sv_res["symbols"])
+
+        ng_res = ts_symbols('<section (click)="save()">{{ title }}</section>\n', ".angular")
+        assert not ng_res.get("missing_parser")
+        assert any("section" in s["name"] for s in ng_res["symbols"])
 
     # 2. Graceful fallback when tree-sitter grammar is missing!
     SOURCE_INDEX.cache.clear()
