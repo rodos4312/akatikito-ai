@@ -52,8 +52,8 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         self.error = ""
         self.notice = ""
         from collections import deque
-        from .message_queue import ChatMessageQueue
-        self.msg_queue, self.events = ChatMessageQueue(), deque(maxlen=400)
+        from .message_queue import ChatMessageQueue, SubmissionTracker
+        self.msg_queue, self.submissions, self.events = ChatMessageQueue(), SubmissionTracker(), deque(maxlen=400)
         self.event_seq = 0
         self.started_at = 0.0
         self.self_update = None
@@ -546,19 +546,20 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             self.agent.set_mode("architect")
         return None, True
 
-    def send(self, text: str, attachments=None) -> dict:
-        if self.restart_required:
-            return {"error": "Η αναβάθμιση εφαρμόστηκε. Κλείσε και άνοιξε την εφαρμογή."}
-        if self.agent is None:
-            return {"error": "Δεν έχεις συνδεθεί ακόμα."}
+    def send(self, text: str, attachments=None, submission_id: str = "") -> dict:
+        prev = self.submissions.get(submission_id) if submission_id else None
+        if prev is not None: return {**prev, "duplicate": True}
+        if self.restart_required: return {"error": "Η αναβάθμιση εφαρμόστηκε. Κλείσε και άνοιξε την εφαρμογή."}
+        if self.agent is None: return {"error": "Δεν έχεις συνδεθεί ακόμα."}
         if self.busy:
             from .message_queue import enqueue_if_busy
-            return enqueue_if_busy(self, text, attachments)
+            res = enqueue_if_busy(self, text, attachments)
+            self.submissions.record(submission_id, res) if res.get("ok") else None
+            return res
         voice_job=self.voice.status().get('job') or {}
         if self.voice.busy() and voice_job.get('kind')=='transcribe':return {'error':'Ολοκλήρωσε ή ακύρωσε πρώτα την υπαγόρευση.'}
         text = (text or "").strip()
-        if not text:
-            return {"error": "Κενό μήνυμα."}
+        if not text: return {"error": "Κενό μήνυμα."}
         from .attachments import Attachments
         try: attachment_blocks,attachment_names=Attachments(self.agent.ws).content(attachments or [],self.agent.config.supports_vision)
         except (OSError,ValueError,TypeError) as exc:return {'error':str(exc)}
@@ -611,9 +612,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                     except Exception: pass
 
         threading.Thread(target=run, daemon=True).start()
-        if routed:
-            return {"ok": True, "conversation_changed": True, "last_seq": boundary_seq}
-        return {"ok": True}
+        out = {"ok": True, "conversation_changed": True, "last_seq": boundary_seq} if routed else {"ok": True}
+        self.submissions.record(submission_id, out)
+        return out
 
     def steer(self, text: str) -> dict:
         clean = str(text or "").strip()

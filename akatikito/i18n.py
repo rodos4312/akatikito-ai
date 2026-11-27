@@ -594,6 +594,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "tp_desc_zip-manager": "Lists, creates, and safely extracts .zip archives with Zip-Slip protection.",
         "tp_name_disk-cleanup": "🧹 Disk Cleanup (PC & Akatikito)",
         "tp_desc_disk-cleanup": "Safe preview & selective cleanup for Windows Temp, Browser Cache, Recycle Bin, Dev Caches, and Akatikito Housekeeping.",
+        "tp_name_security-auditor": "🛡️ Security & Secret Auditor",
+        "tp_desc_security-auditor": "Read-only defensive audit for secrets/SAST code rules, OSV.dev CVEs, local PC ports, and passive web TLS/header posture.",
         "search_sessions_ph": "🔍 Search chats…",
         "search_plugins_ph": "🔍 Search…",
         "search_skills_ph": "🔍 Search skills…",

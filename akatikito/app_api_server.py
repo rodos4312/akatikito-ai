@@ -248,6 +248,22 @@ def _post_queue_clear(state: AppState, _d: dict) -> dict:
     return {"ok": True, "cleared": cleared, "queued_messages": []}
 
 
+def _post_security_audit(state: AppState, d: dict) -> dict:
+    from .security_auditor import audit_code_and_secrets, audit_dependencies_osv, audit_local_ports, audit_web_posture
+
+    kind = str(d.get("kind") or "code").strip().lower()
+    proj = state.agent.ws.root if state.agent is not None else Path(state.settings.project or ".")
+    if kind == "code":
+        return audit_code_and_secrets(proj)
+    if kind == "deps":
+        return audit_dependencies_osv(proj)
+    if kind == "ports":
+        return audit_local_ports()
+    if kind == "web":
+        return audit_web_posture(str(d.get("url") or ""))
+    return {"error": f"Άγνωστος έλεγχος ασφαλείας: '{kind}'."}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -315,6 +331,7 @@ POST_ROUTES = {
     "/api/queue/list": _post_queue_list,
     "/api/queue/remove": _post_queue_remove,
     "/api/queue/clear": _post_queue_clear,
+    "/api/security-audit": _post_security_audit,
     "/api/files/open-os": lambda s, d: s.open_in_os(d.get("path", ""), d.get("reveal") is True),
     "/api/mobile-bridge/status": lambda s, _d: s.mobile_bridge_status(),
     "/api/mobile-bridge/start": lambda s, d: s.mobile_bridge_start(d.get("port", 0)),
@@ -375,6 +392,7 @@ UI_ASSETS = {
     '/ui/projects_hub.js': ('projects_hub.js', 'text/javascript; charset=utf-8'),
     '/ui/disk_cleanup.js': ('disk_cleanup.js', 'text/javascript; charset=utf-8'),
     '/ui/msg_queue.js': ('msg_queue.js', 'text/javascript; charset=utf-8'),
+    '/ui/security_auditor.js': ('security_auditor.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }

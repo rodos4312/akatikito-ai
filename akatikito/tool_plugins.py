@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .disk_cleanup import tool_disk_cleanup
 from .local_store import LOCK, load_json, save_json
+from .security_auditor import tool_security_audit
 
 PLUGIN_ID = re.compile(r"[a-z][a-z0-9-]{1,48}")
 
@@ -601,6 +602,36 @@ BUILTIN_TOOL_PLUGINS: dict[str, dict] = {
             },
         },
         "handler": tool_disk_cleanup,
+    },
+    "security-auditor": {
+        "id": "security-auditor",
+        "name": "🛡️ Security & Secret Auditor (Αμυντικός Έλεγχος)",
+        "version": "1.0",
+        "kind": "tool",
+        "readonly": True,
+        "default_enabled": True,
+        "description": "Αμυντικός έλεγχος κώδικα & API keys, CVEs (OSV.dev), ανοιχτών θυρών PC και παθητικός έλεγχος ιστοσελίδας (TLS/Headers).",
+        "tool_name": "security_audit",
+        "spec": {
+            "type": "function",
+            "function": {
+                "name": "security_audit",
+                "description": (
+                    "Read-only defensive security audit: code/secrets ('code'), "
+                    "OSV.dev CVEs ('deps'), local PC ports ('ports'), or passive web TLS/headers ('web')."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["code", "deps", "ports", "web"]},
+                        "url": {"type": "string", "description": "Public URL for passive 'web' security header & TLS posture check."},
+                    },
+                    "required": ["action"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "handler": tool_security_audit,
     },
 }
 

@@ -383,6 +383,55 @@ class MobileBridge:
                 self._send({"error": "Μη εξουσιοδοτημένη πρόσβαση. Κάνε πρώτα Login."}, 401)
                 return False
 
+            def _handle_download_folder(self) -> None:
+                from .mobile_transfer_ops import build_safe_folder_zip
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                rel = (qs.get("path") or ["."])[0]
+                tmp_zip = None
+                try:
+                    tmp_zip, zname, sha = build_safe_folder_zip(state._files_root(), rel)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Length", str(tmp_zip.stat().st_size))
+                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(zname)}")
+                    self.send_header("X-Content-SHA256", sha)
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    with tmp_zip.open("rb") as fh:
+                        while chunk := fh.read(STREAM_CHUNK_BYTES):
+                            self.wfile.write(chunk)
+                except (OSError, ValueError, PermissionError) as exc:
+                    if tmp_zip is None:
+                        self._send({"error": str(exc)}, 400)
+                finally:
+                    if tmp_zip is not None:
+                        tmp_zip.unlink(missing_ok=True)
+
+            def _handle_download_file(self) -> None:
+                from .mobile_transfer_ops import file_sha256
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                rel = (qs.get("path") or [""])[0]
+                try:
+                    target, rel_posix = resolve_download_file(state._files_root(), rel)
+                    size, sha = target.stat().st_size, file_sha256(target)
+                except (OSError, ValueError, PermissionError) as exc:
+                    self._send({"error": str(exc)}, 400)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(target.name)}")
+                self.send_header("X-File-Path", urllib.parse.quote(rel_posix))
+                self.send_header("X-Content-SHA256", sha)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    with target.open("rb") as fh:
+                        while chunk := fh.read(STREAM_CHUNK_BYTES):
+                            self.wfile.write(chunk)
+                except OSError:
+                    pass
+
             def do_GET(self) -> None:
                 path = self.path.split("?")[0]
                 if path == "/api/mobile/ping":
@@ -391,43 +440,21 @@ class MobileBridge:
                 if not self._check_auth():
                     return
                 if path == "/api/mobile/status":
-                    st = state.status()
-                    # Never leak internal paths or sensitive data beyond needed status
-                    self._send(st)
+                    self._send(state.status())
                 elif path == "/api/mobile/sessions":
                     self._send({"sessions": state.sessions()})
                 elif path == "/api/mobile/projects":
+                    from .projects_hub import list_projects
                     cur = str(state._files_root())
-                    recent = list(getattr(getattr(state, "settings", None), "recent_projects", []) or [])
+                    hub = list_projects(state.settings, cur)
+                    recent = [r["path"] for r in hub.get("projects", [])]
                     if cur and cur not in recent:
                         recent.insert(0, cur)
-                    self._send({"current": cur, "recent": recent})
+                    self._send({"current": cur, "recent": recent, "projects": hub.get("projects", []), "projects_root": hub.get("projects_root", "")})
+                elif path == "/api/mobile/files/download-folder":
+                    self._handle_download_folder()
                 elif path == "/api/mobile/files/download":
-                    qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-                    rel = (qs.get("path") or [""])[0]
-                    try:
-                        target, rel_posix = resolve_download_file(state._files_root(), rel)
-                        size = target.stat().st_size
-                        fname = urllib.parse.quote(target.name)
-                    except (OSError, ValueError, PermissionError) as exc:
-                        self._send({"error": str(exc)}, 400)
-                        return
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/octet-stream")
-                    self.send_header("Content-Length", str(size))
-                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{fname}")
-                    self.send_header("X-File-Path", urllib.parse.quote(rel_posix))
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-                    try:
-                        with target.open("rb") as fh:
-                            while True:
-                                chunk = fh.read(STREAM_CHUNK_BYTES)
-                                if not chunk:
-                                    break
-                                self.wfile.write(chunk)
-                    except OSError:
-                        pass
+                    self._handle_download_file()
                 else:
                     self._send({"error": "Not found"}, 404)
 
@@ -512,11 +539,13 @@ def _mobile_preferences(state, data: dict) -> tuple[dict, int]:
 
 
 def _mobile_project_switch(state, data: dict) -> tuple[dict, int]:
-    # Security: mobile can ONLY switch to folders already approved in desktop recent_projects
+    # Security: mobile can ONLY switch to folders in Projects Hub or approved recent_projects
+    from .projects_hub import list_projects
     requested = str(data.get("project", "") or "").strip()
-    recent = list(getattr(getattr(state, "settings", None), "recent_projects", []) or [])
     cur = str(state._files_root())
-    allowed_paths = {str(Path(p).expanduser().resolve()).casefold() for p in ([cur] + recent) if p}
+    hub = list_projects(state.settings, cur)
+    candidates = [cur] + [r["path"] for r in hub.get("projects", [])] + list(getattr(state.settings, "recent_projects", []) or [])
+    allowed_paths = {str(Path(p).expanduser().resolve()).casefold() for p in candidates if p}
     try:
         req_resolved = str(Path(requested).expanduser().resolve()).casefold() if requested else ""
     except OSError:
@@ -527,7 +556,7 @@ def _mobile_project_switch(state, data: dict) -> tuple[dict, int]:
 
 
 _MOBILE_POST_ROUTES = {
-    "/api/mobile/send": lambda s, d: (s.send(d.get("text", ""), d.get("attachments")), 200),
+    "/api/mobile/send": lambda s, d: (s.send(d.get("text", ""), d.get("attachments"), str(d.get("submission_id") or "")), 200),
     "/api/mobile/attachments/upload": lambda s, d: (s.upload_attachment(d), 200),
     "/api/mobile/stop": lambda s, _d: (s.stop(), 200),
     "/api/mobile/poll": _mobile_poll,

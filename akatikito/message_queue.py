@@ -7,6 +7,37 @@ import uuid
 from typing import Any
 
 MAX_QUEUED_MESSAGES = 20
+MAX_TRACKED_SUBMISSIONS = 128
+
+
+class SubmissionTracker:
+    """Idempotent submission_id tracker so reconnect retries never duplicate a user prompt."""
+
+    def __init__(self, max_size: int = MAX_TRACKED_SUBMISSIONS) -> None:
+        self._lock = threading.RLock()
+        self._seen: dict[str, dict[str, Any]] = {}
+        self._order: list[str] = []
+        self._max_size = max(16, int(max_size))
+
+    def get(self, submission_id: str) -> dict[str, Any] | None:
+        key = str(submission_id or "").strip()
+        if not key:
+            return None
+        with self._lock:
+            row = self._seen.get(key)
+            return dict(row) if row is not None else None
+
+    def record(self, submission_id: str, receipt: dict[str, Any]) -> None:
+        key = str(submission_id or "").strip()
+        if not key:
+            return
+        with self._lock:
+            if key not in self._seen:
+                self._order.append(key)
+            self._seen[key] = dict(receipt)
+            while len(self._order) > self._max_size:
+                old = self._order.pop(0)
+                self._seen.pop(old, None)
 
 
 class ChatMessageQueue:
