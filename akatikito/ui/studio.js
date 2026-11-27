@@ -14,7 +14,7 @@
     set: 'M12 3l2 3 4-1 1 4 3 3-3 3-1 4-4-1-2 3-2-3-4 1-1-4-3-3 3-3 1-4 4 1zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   };
   const NAV_ORDER = ['sess', 'agenda', 'providers', 'plugins', 'skills', 'memory', 'mobile', 'set'];
-  const SETTINGS_PANES = ['general', 'routing', 'security', 'voice', 'budget'];
+  const SETTINGS_PANES = ['general', 'routing', 'code-engine', 'security', 'voice', 'budget'];
 
   let sidebarCollapsed = false;
   let activeSettingsPane = 'general';

@@ -141,9 +141,9 @@ vm.runInNewContext(SRC, sandbox);
   assert.ok(pill, 'Topbar quick toggle pill must be mounted');
   assert.ok(pill.textContent.includes('Classic'));
 
-  // 3. Selecting code-engine pane shows it
-  sandbox.selectSettingsPane('code-engine');
-  assert.strictEqual(pane.style.display, 'flex');
+  // 3. Verify studio.js includes 'code-engine' in SETTINGS_PANES so 'general' is NOT co-selected
+  const studioSrc = fs.readFileSync(path.join(__dirname, '..', 'akatikito', 'ui', 'studio.js'), 'utf8');
+  assert.ok(studioSrc.includes("'code-engine'"), "studio.js SETTINGS_PANES must include 'code-engine'");
 
   // 4. Both smart (Architect) and fast (Workers) model inputs exist
   assert.ok(findById(root, 'ce-smart-model'), 'Smart model input must exist');

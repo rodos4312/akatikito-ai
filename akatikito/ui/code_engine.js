@@ -496,23 +496,6 @@
 
   function patchHooks() {
     if (typeof window === 'undefined') return;
-    if (typeof window.selectSettingsPane === 'function' && !window.selectSettingsPane._ceWrapped) {
-      const orig = window.selectSettingsPane;
-      const wrapped = function (pane) {
-        const res = orig.apply(this, arguments);
-        const cePane = document.getElementById('set-pane-code-engine');
-        const ceNav = document.getElementById('set-nav-code-engine');
-        const isCe = pane === 'code-engine';
-        if (cePane) cePane.style.display = isCe ? 'flex' : 'none';
-        if (ceNav) {
-          ceNav.classList.toggle('active', isCe);
-          ceNav.setAttribute('aria-selected', String(isCe));
-        }
-        return res;
-      };
-      wrapped._ceWrapped = true;
-      window.selectSettingsPane = wrapped;
-    }
     if (typeof window.updateBadges === 'function' && !window.updateBadges._ceWrapped) {
       const orig = window.updateBadges;
       const wrapped = function (s) {
