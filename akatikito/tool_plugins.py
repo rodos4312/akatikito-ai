@@ -589,6 +589,7 @@ BUILTIN_TOOL_PLUGINS: dict[str, dict] = {
                                 "type": "string",
                                 "enum": [
                                     "win_temp", "browser_cache", "recycle_bin", "dev_caches",
+                                    "win_crash_dumps", "win_thumbnails", "gpu_shader_cache", "old_installers",
                                     "akatikito_temp", "akatikito_old_logs", "akatikito_empty_dirs",
                                 ],
                             },

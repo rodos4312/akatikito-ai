@@ -91,8 +91,10 @@ sandbox.api = async (url, body) => {
     return {
       ok: true,
       total_cleanable_human: '12.5 MB',
+      drives: [{ drive: 'C:\\', pct: 80.5, free_human: '100 GB', total_human: '500 GB' }],
+      history: { runs: 2, total_freed_human: '2.1 GB' },
       categories: [
-        { id: 'win_temp', group: 'pc', title_el: 'Temp', title_en: 'Temp', desc_el: 'd', desc_en: 'd', files: 4, bytes: 10000, size_human: '9.8 KB', cleanable: true },
+        { id: 'win_temp', group: 'pc', title_el: 'Temp', title_en: 'Temp', desc_el: 'd', desc_en: 'd', files: 4, bytes: 10000, size_human: '9.8 KB', cleanable: true, preview: ['C:\\Temp\\a.tmp'] },
         { id: 'recycle_bin', group: 'pc', title_el: 'Bin', title_en: 'Bin', desc_el: 'd', desc_en: 'd', files: 2, bytes: 20000, size_human: '19.5 KB', cleanable: true, confirm_extra: true },
       ],
       large_files: [],
@@ -131,6 +133,15 @@ vm.runInNewContext(src, sandbox, { filename: 'disk_cleanup.js' });
   await sandbox.DiskCleanupUI.runScan('pc-clean');
   assert.strictEqual(calls[0].url, '/api/disk-cleanup/scan');
   assert.strictEqual(calls[0].body.scope, 'pc');
+  assert.ok(byId.get('dc-drives-grid'), 'Drive cards grid must render');
+  assert.ok(byId.get('dc-history-pc-clean'), 'History badge must render');
+  assert.strictEqual(sandbox.DiskCleanupUI._states['pc-clean'].selected.has('win_temp'), true);
+  assert.strictEqual(sandbox.DiskCleanupUI._states['pc-clean'].selected.has('recycle_bin'), false);
+
+  // Select none / select safe buttons
+  byId.get('dc-sel-none-pc-clean').onclick();
+  assert.strictEqual(sandbox.DiskCleanupUI._states['pc-clean'].selected.size, 0);
+  byId.get('dc-sel-all-pc-clean').onclick();
   assert.strictEqual(sandbox.DiskCleanupUI._states['pc-clean'].selected.has('win_temp'), true);
   assert.strictEqual(sandbox.DiskCleanupUI._states['pc-clean'].selected.has('recycle_bin'), false);
 

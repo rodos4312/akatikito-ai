@@ -11,7 +11,6 @@ Safety guarantees:
 from __future__ import annotations
 
 import contextlib
-import ctypes
 import json
 import os
 import stat
@@ -21,6 +20,25 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from .disk_cleanup_pc import (
+    EXTRA_PC_CATEGORY_META,
+    INSTALLER_SUFFIXES,
+    OLD_INSTALLER_AGE_DAYS,
+    THUMBNAIL_PREFIXES,
+    THUMBNAIL_SUFFIXES,
+    browser_cache_roots as _pc_browser_cache_roots,
+    crash_dump_roots,
+    dev_cache_roots as _pc_dev_cache_roots,
+    empty_recycle_bin as _empty_recycle_bin,
+    fmt_bytes as fmt_size,
+    gpu_shader_cache_roots,
+    list_drive_usage,
+    old_installer_roots,
+    query_recycle_bin as _query_recycle_bin,
+    read_cleanup_history,
+    thumbnail_cache_roots,
+)
 
 ACTIVE_FILE_GRACE_SECONDS = 600  # 10 minutes: never touch recently modified temp files
 AKATIKITO_TEMP_AGE_DAYS = 7
@@ -119,19 +137,11 @@ CATEGORY_META: dict[str, dict[str, Any]] = {
         "cleanable": True,
     },
 }
+CATEGORY_META.update(EXTRA_PC_CATEGORY_META)
 
 CLEANABLE_CATEGORIES: frozenset[str] = frozenset(
     cid for cid, meta in CATEGORY_META.items() if meta.get("cleanable")
 )
-
-
-def fmt_size(num_bytes: float) -> str:
-    n = max(0.0, float(num_bytes))
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024.0:
-            return f"{n:.1f} {unit}" if unit != "B" else f"{int(n)} B"
-        n /= 1024.0
-    return f"{n:.1f} PB"
 
 
 def is_link_or_junction(path: Path) -> bool:
@@ -205,115 +215,6 @@ def _pc_win_temp_roots(override_temp: Path | None = None) -> list[Path]:
     if not raw.exists() or is_link_or_junction(raw) or is_forbidden_path(raw):
         return []
     return [raw.resolve()]
-
-
-def _chromium_cache_dirs(base: Path) -> list[Path]:
-    if not base.exists() or is_link_or_junction(base):
-        return []
-    found: list[Path] = []
-    with contextlib.suppress(OSError):
-        for prof in base.iterdir():
-            if not prof.is_dir() or is_link_or_junction(prof):
-                continue
-            if prof.name != "Default" and not prof.name.startswith("Profile "):
-                continue
-            for sub in ("Cache", "Code Cache", "GPUCache"):
-                cand = prof / sub
-                if cand.is_dir() and not is_link_or_junction(cand):
-                    found.append(cand)
-    return found
-
-
-def _firefox_cache_dirs(local_app: Path) -> list[Path]:
-    ff_base = local_app / "Mozilla" / "Firefox" / "Profiles"
-    if not ff_base.is_dir() or is_link_or_junction(ff_base):
-        return []
-    found: list[Path] = []
-    with contextlib.suppress(OSError):
-        for prof in ff_base.iterdir():
-            cand = prof / "cache2" / "entries"
-            if cand.is_dir() and not is_link_or_junction(cand):
-                found.append(cand)
-    return found
-
-
-def _pc_browser_cache_roots(override_local: Path | None = None) -> list[Path]:
-    local_app = override_local if override_local is not None else Path(os.environ.get("LOCALAPPDATA", ""))
-    if not str(local_app) or not local_app.exists():
-        return []
-    chromium_bases = (
-        local_app / "Google" / "Chrome" / "User Data",
-        local_app / "Microsoft" / "Edge" / "User Data",
-        local_app / "BraveSoftware" / "Brave-Browser" / "User Data",
-    )
-    roots: list[Path] = []
-    for base in chromium_bases:
-        roots.extend(_chromium_cache_dirs(base))
-    roots.extend(_firefox_cache_dirs(local_app))
-    return roots
-
-
-def _pc_dev_cache_roots(project_root: Path | None = None, override_local: Path | None = None) -> list[Path]:
-    roots: list[Path] = []
-    local_app = override_local if override_local is not None else Path(os.environ.get("LOCALAPPDATA", ""))
-    if str(local_app) and local_app.exists():
-        for rel in (("pip", "Cache"), ("npm-cache",), ("uv", "cache")):
-            cand = local_app.joinpath(*rel)
-            if cand.is_dir() and not is_link_or_junction(cand):
-                roots.append(cand)
-    if project_root and project_root.is_dir() and not is_link_or_junction(project_root):
-        _collect_project_pycache_dirs(project_root, roots, max_depth=4)
-    return roots
-
-
-def _collect_project_pycache_dirs(root: Path, out: list[Path], max_depth: int) -> None:
-    target_names = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
-    stack: list[tuple[Path, int]] = [(root, 0)]
-    while stack:
-        cur, depth = stack.pop()
-        if depth > max_depth:
-            continue
-        with contextlib.suppress(OSError):
-            for entry in cur.iterdir():
-                if is_link_or_junction(entry) or not entry.is_dir():
-                    continue
-                if entry.name in _DEV_PRUNE_DIRS:
-                    continue
-                if entry.name in target_names:
-                    out.append(entry)
-                elif depth < max_depth:
-                    stack.append((entry, depth + 1))
-
-
-def _query_recycle_bin() -> tuple[int, int]:
-    """Return ``(file_count, total_bytes)`` in the Windows Recycle Bin (read-only)."""
-    if os.name != "nt":
-        return (0, 0)
-
-    class _SHQUERYRBINFO(ctypes.Structure):
-        _fields_ = [("cbSize", ctypes.c_ulong), ("i64Size", ctypes.c_longlong), ("i64NumItems", ctypes.c_longlong)]
-
-    info = _SHQUERYRBINFO()
-    info.cbSize = ctypes.sizeof(info)
-    with contextlib.suppress(OSError, AttributeError):
-        res = ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info))
-        if res == 0:
-            return (max(0, int(info.i64NumItems)), max(0, int(info.i64Size)))
-    return (0, 0)
-
-
-def _empty_recycle_bin() -> tuple[bool, str]:
-    if os.name != "nt":
-        return (False, "Recycle Bin cleanup is Windows-only.")
-    flags = 0x0001 | 0x0002 | 0x0004  # NOCONFIRMATION | NOPROGRESSUI | NOSOUND
-    try:
-        res = ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, flags)
-        # 0 = S_OK, -2147418113 (0x8000FFFF) = already empty on some Windows builds
-        if res in (0, -2147418113):
-            return (True, "")
-        return (False, f"Windows Recycle Bin error code {res}")
-    except (OSError, AttributeError) as exc:
-        return (False, str(exc))
 
 
 def _scandir_is_reparse(de: os.DirEntry) -> bool:
@@ -515,6 +416,42 @@ def _build_cat_row(cid: str, files: int, total_bytes: int, preview: list[str], e
     return meta
 
 
+def _scan_pc_rows(
+    *,
+    project_root: Path | None,
+    override_temp: Path | None,
+    override_local: Path | None,
+    override_downloads: Path | None,
+    ts: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    rows: list[dict[str, Any]] = []
+    wt_f, wt_sz, wt_rec = _scan_dir_files(_pc_win_temp_roots(override_temp), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
+    rows.append(_build_cat_row("win_temp", len(wt_f), wt_sz, [str(p) for p in wt_f], {"skipped_recent": wt_rec}))
+    bc_f, bc_sz, _ = _scan_dir_files(_pc_browser_cache_roots(override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
+    rows.append(_build_cat_row("browser_cache", len(bc_f), bc_sz, [str(p) for p in bc_f]))
+    rb_cnt, rb_sz = _query_recycle_bin()
+    rows.append(_build_cat_row("recycle_bin", rb_cnt, rb_sz, []))
+    dc_f, dc_sz, _ = _scan_dir_files(_pc_dev_cache_roots(project_root, override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
+    rows.append(_build_cat_row("dev_caches", len(dc_f), dc_sz, [str(p) for p in dc_f]))
+    cd_f, cd_sz, _ = _scan_dir_files(crash_dump_roots(override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
+    rows.append(_build_cat_row("win_crash_dumps", len(cd_f), cd_sz, [str(p) for p in cd_f]))
+    th_f, th_sz, _ = _scan_dir_files(
+        thumbnail_cache_roots(override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts,
+        allowed_suffixes=THUMBNAIL_SUFFIXES, name_prefixes=THUMBNAIL_PREFIXES,
+    )
+    rows.append(_build_cat_row("win_thumbnails", len(th_f), th_sz, [str(p) for p in th_f]))
+    gp_f, gp_sz, _ = _scan_dir_files(gpu_shader_cache_roots(override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts)
+    rows.append(_build_cat_row("gpu_shader_cache", len(gp_f), gp_sz, [str(p) for p in gp_f]))
+    in_f, in_sz, _ = _scan_dir_files(
+        old_installer_roots(override_downloads), min_age_seconds=OLD_INSTALLER_AGE_DAYS * 86400, now=ts,
+        allowed_suffixes=INSTALLER_SUFFIXES,
+    )
+    rows.append(_build_cat_row("old_installers", len(in_f), in_sz, [str(p) for p in in_f]))
+    large_files = _scan_large_files(project_root, override_downloads)
+    rows.append(_build_cat_row("large_files", len(large_files), sum(i["bytes"] for i in large_files), [i["path"] for i in large_files]))
+    return rows, large_files
+
+
 def scan_disk_cleanup(
     *,
     scope: str = "all",
@@ -527,40 +464,22 @@ def scan_disk_cleanup(
 ) -> dict[str, Any]:
     """Read-only scan of PC and/or Akatikito cleanup categories. Never modifies any file."""
     ts = time.time() if now is None else now
+    ddir = data_dir if data_dir is not None else _default_akatikito_data_dir()
     rows: list[dict[str, Any]] = []
     large_files: list[dict[str, Any]] = []
 
     if scope in ("all", "pc"):
-        wt_files, wt_sz, wt_recent = _scan_dir_files(
-            _pc_win_temp_roots(override_temp), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts
+        pc_rows, large_files = _scan_pc_rows(
+            project_root=project_root, override_temp=override_temp,
+            override_local=override_local, override_downloads=override_downloads, ts=ts,
         )
-        rows.append(_build_cat_row("win_temp", len(wt_files), wt_sz, [str(p) for p in wt_files], {"skipped_recent": wt_recent}))
-
-        bc_files, bc_sz, _ = _scan_dir_files(
-            _pc_browser_cache_roots(override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts
-        )
-        rows.append(_build_cat_row("browser_cache", len(bc_files), bc_sz, [str(p) for p in bc_files]))
-
-        rb_cnt, rb_sz = _query_recycle_bin()
-        rows.append(_build_cat_row("recycle_bin", rb_cnt, rb_sz, []))
-
-        dc_files, dc_sz, _ = _scan_dir_files(
-            _pc_dev_cache_roots(project_root, override_local), min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=ts
-        )
-        rows.append(_build_cat_row("dev_caches", len(dc_files), dc_sz, [str(p) for p in dc_files]))
-
-        large_files = _scan_large_files(project_root, override_downloads)
-        lf_sz = sum(item["bytes"] for item in large_files)
-        rows.append(_build_cat_row("large_files", len(large_files), lf_sz, [item["path"] for item in large_files]))
+        rows.extend(pc_rows)
 
     if scope in ("all", "akatikito"):
-        ddir = data_dir if data_dir is not None else _default_akatikito_data_dir()
         at_files, at_sz = _scan_akatikito_temp(ddir, ts)
         rows.append(_build_cat_row("akatikito_temp", len(at_files), at_sz, [str(p) for p in at_files]))
-
         al_files, al_sz = _scan_akatikito_old_logs(ddir, ts)
         rows.append(_build_cat_row("akatikito_old_logs", len(al_files), al_sz, [str(p) for p in al_files]))
-
         ae_dirs = _scan_akatikito_empty_dirs(ddir)
         rows.append(_build_cat_row("akatikito_empty_dirs", len(ae_dirs), 0, [str(p) for p in ae_dirs]))
 
@@ -570,6 +489,8 @@ def scan_disk_cleanup(
         "scope": scope,
         "categories": rows,
         "large_files": large_files,
+        "drives": list_drive_usage() if scope in ("all", "pc") else [],
+        "history": read_cleanup_history(ddir),
         "total_cleanable_bytes": cleanable_bytes,
         "total_cleanable_human": fmt_size(cleanable_bytes),
         "scanned_at": datetime.now(timezone.utc).isoformat(),
@@ -622,6 +543,61 @@ def _prune_empty_children(roots: list[Path]) -> int:
     return removed
 
 
+def _clean_roots(
+    cid: str,
+    roots: list[Path],
+    *,
+    now: float,
+    min_age: float = ACTIVE_FILE_GRACE_SECONDS,
+    prune: bool = False,
+    suffixes: tuple[str, ...] | None = None,
+    prefixes: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    files, _, _ = _scan_dir_files(
+        roots, min_age_seconds=min_age, now=now, allowed_suffixes=suffixes, name_prefixes=prefixes,
+    )
+    d, freed, skip = _safe_delete_files(files, roots)
+    if prune:
+        _prune_empty_children(roots)
+    return {"id": cid, "deleted": d, "freed_bytes": freed, "skipped": skip}
+
+
+def _clean_pc_category(
+    cid: str,
+    *,
+    project_root: Path | None,
+    override_temp: Path | None,
+    override_local: Path | None,
+    override_downloads: Path | None,
+    now: float,
+) -> dict[str, Any] | None:
+    if cid == "win_temp":
+        return _clean_roots(cid, _pc_win_temp_roots(override_temp), now=now, prune=True)
+    if cid == "browser_cache":
+        return _clean_roots(cid, _pc_browser_cache_roots(override_local), now=now)
+    if cid == "recycle_bin":
+        cnt, sz = _query_recycle_bin()
+        ok, err = _empty_recycle_bin()
+        return {"id": cid, "deleted": cnt if ok else 0, "freed_bytes": sz if ok else 0, "skipped": 0, "error": err}
+    if cid == "dev_caches":
+        return _clean_roots(cid, _pc_dev_cache_roots(project_root, override_local), now=now, prune=True)
+    if cid == "win_crash_dumps":
+        return _clean_roots(cid, crash_dump_roots(override_local), now=now, prune=True)
+    if cid == "win_thumbnails":
+        return _clean_roots(
+            cid, thumbnail_cache_roots(override_local), now=now,
+            suffixes=THUMBNAIL_SUFFIXES, prefixes=THUMBNAIL_PREFIXES,
+        )
+    if cid == "gpu_shader_cache":
+        return _clean_roots(cid, gpu_shader_cache_roots(override_local), now=now)
+    if cid == "old_installers":
+        return _clean_roots(
+            cid, old_installer_roots(override_downloads), now=now,
+            min_age=OLD_INSTALLER_AGE_DAYS * 86400, suffixes=INSTALLER_SUFFIXES,
+        )
+    return None
+
+
 def _clean_one_category(
     cid: str,
     *,
@@ -629,29 +605,15 @@ def _clean_one_category(
     data_dir: Path,
     override_temp: Path | None,
     override_local: Path | None,
+    override_downloads: Path | None,
     now: float,
 ) -> dict[str, Any]:
-    if cid == "win_temp":
-        roots = _pc_win_temp_roots(override_temp)
-        files, _, _ = _scan_dir_files(roots, min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=now)
-        d, freed, skip = _safe_delete_files(files, roots)
-        _prune_empty_children(roots)
-        return {"id": cid, "deleted": d, "freed_bytes": freed, "skipped": skip}
-    if cid == "browser_cache":
-        roots = _pc_browser_cache_roots(override_local)
-        files, _, _ = _scan_dir_files(roots, min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=now)
-        d, freed, skip = _safe_delete_files(files, roots)
-        return {"id": cid, "deleted": d, "freed_bytes": freed, "skipped": skip}
-    if cid == "recycle_bin":
-        cnt, sz = _query_recycle_bin()
-        ok, err = _empty_recycle_bin()
-        return {"id": cid, "deleted": cnt if ok else 0, "freed_bytes": sz if ok else 0, "skipped": 0, "error": err}
-    if cid == "dev_caches":
-        roots = _pc_dev_cache_roots(project_root, override_local)
-        files, _, _ = _scan_dir_files(roots, min_age_seconds=ACTIVE_FILE_GRACE_SECONDS, now=now)
-        d, freed, skip = _safe_delete_files(files, roots)
-        _prune_empty_children(roots)
-        return {"id": cid, "deleted": d, "freed_bytes": freed, "skipped": skip}
+    pc_res = _clean_pc_category(
+        cid, project_root=project_root, override_temp=override_temp,
+        override_local=override_local, override_downloads=override_downloads, now=now,
+    )
+    if pc_res is not None:
+        return pc_res
     if cid == "akatikito_temp":
         files, _ = _scan_akatikito_temp(data_dir, now)
         d, freed, skip = _safe_delete_files(files, [data_dir])
@@ -694,6 +656,7 @@ def run_disk_cleanup(
     data_dir: Path | None = None,
     override_temp: Path | None = None,
     override_local: Path | None = None,
+    override_downloads: Path | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Execute cleanup for explicitly allowlisted categories. Requires ``confirm=True``."""
@@ -718,6 +681,7 @@ def run_disk_cleanup(
             data_dir=ddir,
             override_temp=override_temp,
             override_local=override_local,
+            override_downloads=override_downloads,
             now=ts,
         )
         for cid in clean_ids

@@ -258,12 +258,64 @@
     }
   }
 
+  function renderDriveCards(pane, drives) {
+    if (!drives || !drives.length) return;
+    const grid = elNode('div', {
+      id: 'dc-drives-grid',
+      style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-top:8px',
+    });
+    for (const d of drives) {
+      const color = d.pct >= 90 ? 'var(--red,#e5534b)' : (d.pct >= 75 ? 'var(--warn,#e2a03f)' : 'var(--accent,#4f8cff)');
+      const card = elNode('div', {
+        style: 'padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);display:flex;flex-direction:column;gap:4px',
+      });
+      const top = elNode('div', { style: 'display:flex;justify-content:space-between;font-size:12px;font-weight:600' });
+      top.append(elNode('span', null, '💾 ' + d.drive), elNode('span', { style: 'color:' + color }, d.pct + '%'));
+      const barBg = elNode('div', { style: 'height:6px;border-radius:999px;background:var(--border);overflow:hidden' });
+      barBg.appendChild(elNode('div', { style: 'height:100%;width:' + Math.min(100, d.pct) + '%;background:' + color }));
+      const sub = elNode(
+        'span',
+        { class: 'hint', style: 'font-size:11px' },
+        d.free_human + t(' ελεύθερα από ', ' free of ') + d.total_human
+      );
+      card.append(top, barBg, sub);
+      grid.appendChild(card);
+    }
+    pane.appendChild(grid);
+  }
+
+  function renderHistoryBadge(pane, key, history) {
+    if (!history || !history.runs) return;
+    pane.appendChild(elNode(
+      'div',
+      { id: 'dc-history-' + key, class: 'hint', style: 'margin-top:6px;font-size:11.5px' },
+      t('📈 Σύνολο χώρου που ελευθερώθηκε μέχρι σήμερα: ', '📈 Lifetime space freed: ')
+        + history.total_freed_human + ' (' + history.runs + t(' καθαρισμοί)', ' runs)')
+    ));
+  }
+
+  function selectAllSafe(key, check) {
+    const st = toolStates[key];
+    if (!st || !st.report) return;
+    st.selected.clear();
+    if (check) {
+      for (const c of (st.report.categories || [])) {
+        if (c.cleanable && !c.confirm_extra && (c.files > 0 || c.bytes > 0)) {
+          st.selected.add(c.id);
+        }
+      }
+    }
+    st.pendingConfirm = false;
+    renderPane(key);
+  }
+
   function renderCategoryRow(key, cat) {
     const st = toolStates[key];
     const row = elNode('div', {
-      style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 10px;'
+      style: 'display:flex;flex-direction:column;gap:6px;padding:8px 10px;'
         + 'border:1px solid var(--border);border-radius:8px;background:var(--panel2)',
     });
+    const top = elNode('div', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px' });
     const left = elNode('label', {
       style: 'display:flex;align-items:flex-start;gap:8px;flex:1;min-width:0;cursor:'
         + (cat.cleanable ? 'pointer' : 'default'),
@@ -296,21 +348,54 @@
       { class: 'hint', style: 'white-space:nowrap;font-weight:600;font-size:12px' },
       cat.size_human + ' (' + cat.files + ')'
     );
-    row.append(left, badge);
+    top.append(left, badge);
+    row.appendChild(top);
+
+    if (cat.preview && cat.preview.length) {
+      const det = elNode('details', { style: 'margin-left:22px;font-size:11px' });
+      det.appendChild(elNode(
+        'summary',
+        { class: 'hint', style: 'cursor:pointer' },
+        t('👁️ Δείγμα αρχείων (' + cat.preview.length + ')', '👁️ Preview sample (' + cat.preview.length + ')')
+      ));
+      const pbox = elNode('div', { style: 'display:flex;flex-direction:column;gap:2px;margin-top:4px' });
+      for (const p of cat.preview) {
+        pbox.appendChild(elNode('div', { class: 'hint', style: 'word-break:break-all;font-family:Consolas,monospace' }, p));
+      }
+      det.appendChild(pbox);
+      row.appendChild(det);
+    }
     return row;
   }
 
-  function renderLargeFiles(pane, largeFiles) {
+  async function revealFile(filePath, key) {
+    const res = await postJson('/api/disk-cleanup/reveal', { path: filePath });
+    if (res && res.error) {
+      toolStates[key].lastResult = { error: res.error };
+      renderPane(key);
+    }
+  }
+
+  function renderLargeFiles(pane, key, largeFiles) {
     if (!largeFiles || !largeFiles.length) return;
-    const det = elNode('details', { style: 'margin-top:6px;padding:6px 8px;border:1px solid var(--border);border-radius:8px' });
+    const det = elNode('details', { style: 'margin-top:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px' });
     det.appendChild(elNode(
       'summary',
       { style: 'cursor:pointer;font-size:12px;font-weight:600' },
       t('🔎 Προβολή μεγάλων αρχείων (' + largeFiles.length + ')', '🔎 View large files (' + largeFiles.length + ')')
     ));
-    const box = elNode('div', { style: 'display:flex;flex-direction:column;gap:4px;margin-top:6px;font-size:11.5px' });
+    const box = elNode('div', { style: 'display:flex;flex-direction:column;gap:5px;margin-top:6px;font-size:11.5px' });
     for (const lf of largeFiles) {
-      box.appendChild(elNode('div', { class: 'hint', style: 'word-break:break-all' }, lf.size_human + ' — ' + lf.path));
+      const item = elNode('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px' });
+      item.appendChild(elNode('span', { class: 'hint', style: 'word-break:break-all;flex:1' }, lf.size_human + ' — ' + lf.path));
+      const revBtn = elNode('button', {
+        class: 'btn',
+        type: 'button',
+        style: 'width:auto;padding:2px 7px;font-size:11px;flex:0 0 auto',
+      }, t('📁 Φάκελος', '📁 Reveal'));
+      revBtn.onclick = () => revealFile(lf.path, key);
+      item.appendChild(revBtn);
+      box.appendChild(item);
     }
     det.appendChild(box);
     pane.appendChild(det);
@@ -413,11 +498,33 @@
 
     bar.append(scanBtn, cleanBtn);
     if (st.report) {
-      bar.appendChild(elNode(
-        'span',
-        { class: 'hint', id: 'dc-total-hint-' + key },
-        t('Καθαρίσιμος χώρος: ', 'Cleanable space: ') + st.report.total_cleanable_human
-      ));
+      const selAllBtn = elNode('button', {
+        class: 'btn',
+        id: 'dc-sel-all-' + key,
+        type: 'button',
+        style: 'width:auto;font-size:11.5px;padding:4px 8px',
+      }, t('☑ Επιλογή ασφαλών', '☑ Select safe'));
+      selAllBtn.disabled = st.busy;
+      selAllBtn.onclick = () => selectAllSafe(key, true);
+
+      const selNoneBtn = elNode('button', {
+        class: 'btn',
+        id: 'dc-sel-none-' + key,
+        type: 'button',
+        style: 'width:auto;font-size:11.5px;padding:4px 8px',
+      }, t('☐ Καμία', '☐ None'));
+      selNoneBtn.disabled = st.busy;
+      selNoneBtn.onclick = () => selectAllSafe(key, false);
+
+      bar.append(
+        selAllBtn,
+        selNoneBtn,
+        elNode(
+          'span',
+          { class: 'hint', id: 'dc-total-hint-' + key },
+          t('Καθαρίσιμος χώρος: ', 'Cleanable space: ') + st.report.total_cleanable_human
+        )
+      );
     }
     pane.appendChild(bar);
 
@@ -430,10 +537,13 @@
       return;
     }
 
+    if (cfg.scope === 'pc') renderDriveCards(pane, st.report.drives || []);
+    renderHistoryBadge(pane, key, st.report.history);
+
     const list = elNode('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:10px' });
     for (const c of (st.report.categories || [])) list.appendChild(renderCategoryRow(key, c));
     pane.appendChild(list);
-    if (cfg.scope === 'pc') renderLargeFiles(pane, st.report.large_files || []);
+    if (cfg.scope === 'pc') renderLargeFiles(pane, key, st.report.large_files || []);
   }
 
   function boot() {

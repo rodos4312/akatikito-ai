@@ -218,6 +218,13 @@ def _post_disk_cleanup_clean(state: AppState, d: dict) -> dict:
         return {"error": str(exc)}
 
 
+def _post_disk_cleanup_reveal(state: AppState, d: dict) -> dict:
+    from .disk_cleanup_pc import reveal_large_file
+
+    proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
+    return reveal_large_file(str(d.get("path") or ""), project_root=proj)
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -281,6 +288,7 @@ POST_ROUTES = {
     "/api/projects/open-folder": _post_projects_open_folder,
     "/api/disk-cleanup/scan": _post_disk_cleanup_scan,
     "/api/disk-cleanup/clean": _post_disk_cleanup_clean,
+    "/api/disk-cleanup/reveal": _post_disk_cleanup_reveal,
     "/api/files/open-os": lambda s, d: s.open_in_os(d.get("path", ""), d.get("reveal") is True),
     "/api/mobile-bridge/status": lambda s, _d: s.mobile_bridge_status(),
     "/api/mobile-bridge/start": lambda s, d: s.mobile_bridge_start(d.get("port", 0)),

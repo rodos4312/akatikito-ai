@@ -14,6 +14,7 @@ from akatikito.disk_cleanup import (
     scan_disk_cleanup,
     tool_disk_cleanup,
 )
+from akatikito.disk_cleanup_pc import reveal_large_file
 from akatikito.tool_plugins import ToolPlugins
 
 
@@ -180,3 +181,79 @@ def test_disk_cleanup_registered_in_tool_plugins(tmp_path: Path):
     ids = {row["id"] for row in tp.catalog()}
     assert "disk-cleanup" in ids
     assert tp.is_enabled("disk-cleanup") is True
+
+
+def test_extended_pc_categories_drives_history_and_reveal(tmp_path: Path):
+    now = time.time()
+    fake_local = tmp_path / "local"
+    (fake_local / "CrashDumps").mkdir(parents=True)
+    dmp = fake_local / "CrashDumps" / "app.dmp"
+    dmp.write_bytes(b"d" * 4096)
+    _age(dmp, 2.0)
+
+    exp_dir = fake_local / "Microsoft" / "Windows" / "Explorer"
+    exp_dir.mkdir(parents=True)
+    thumb = exp_dir / "thumbcache_256.db"
+    thumb.write_bytes(b"t" * 2048)
+    _age(thumb, 2.0)
+    keep_explorer = exp_dir / "other_config.ini"
+    keep_explorer.write_text("keep", encoding="utf-8")
+    _age(keep_explorer, 20.0)
+
+    gpu_dir = fake_local / "D3DSCache"
+    gpu_dir.mkdir(parents=True)
+    shader = gpu_dir / "shader.bin"
+    shader.write_bytes(b"g" * 1024)
+    _age(shader, 2.0)
+
+    dl_dir = tmp_path / "downloads"
+    dl_dir.mkdir()
+    old_exe = dl_dir / "old_setup.exe"
+    old_exe.write_bytes(b"e" * 3000)
+    _age(old_exe, 45.0)
+    recent_exe = dl_dir / "new_setup.exe"
+    recent_exe.write_bytes(b"e" * 3000)
+    _age(recent_exe, 5.0)  # < 30 days -> must NOT be touched
+
+    data_dir = tmp_path / "data"
+    scan = scan_disk_cleanup(
+        scope="pc",
+        project_root=tmp_path / "proj",
+        data_dir=data_dir,
+        override_temp=tmp_path / "empty_temp",
+        override_local=fake_local,
+        override_downloads=dl_dir,
+        now=now,
+    )
+    assert isinstance(scan["drives"], list) and len(scan["drives"]) >= 1
+    by_id = {c["id"]: c for c in scan["categories"]}
+    assert by_id["win_crash_dumps"]["files"] == 1
+    assert by_id["win_thumbnails"]["files"] == 1
+    assert by_id["gpu_shader_cache"]["files"] == 1
+    assert by_id["old_installers"]["files"] == 1
+
+    res = run_disk_cleanup(
+        ["win_crash_dumps", "win_thumbnails", "gpu_shader_cache", "old_installers"],
+        confirm=True,
+        data_dir=data_dir,
+        override_local=fake_local,
+        override_downloads=dl_dir,
+        now=now,
+    )
+    assert res["deleted_total"] == 4
+    assert not dmp.exists()
+    assert not thumb.exists()
+    assert keep_explorer.exists()  # non-thumbcache file untouched
+    assert not shader.exists()
+    assert not old_exe.exists()
+    assert recent_exe.exists()  # < 30d installer untouched
+
+    scan2 = scan_disk_cleanup(scope="pc", data_dir=data_dir, override_temp=tmp_path / "empty_temp", override_local=fake_local, override_downloads=dl_dir, now=now)
+    assert scan2["history"]["runs"] == 1
+    assert scan2["history"]["total_freed_bytes"] >= 10000
+
+    # Reveal guard rejects paths outside Downloads / active project
+    outside = tmp_path / "secret.txt"
+    outside.write_text("nope", encoding="utf-8")
+    blocked = reveal_large_file(str(outside), project_root=tmp_path / "proj", override_downloads=dl_dir)
+    assert "error" in blocked
