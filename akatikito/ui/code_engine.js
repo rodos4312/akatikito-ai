@@ -51,6 +51,10 @@
       fastMod: '⚡ Γρήγορο / Φθηνό Μοντέλο (Coding Workers)',
       sameProv: '(Ίδιος με ενεργό)',
       saveBtn: '💾 Αποθήκευση Code Engine',
+      loadBtn: '⟳ Φόρτωση μοντέλων',
+      loadingBtn: '⏳ Φόρτωση…',
+      pickPh: '— Διάλεξε μοντέλο από λίστα —',
+      loadedFmt: 'Βρέθηκαν {n} μοντέλα.',
       saved: 'Αποθηκεύτηκε το Code Engine.',
       pendingNote: 'Θα εφαρμοστεί αυτόματα από το επόμενο μήνυμα.',
       noFastWarn: 'Συμβουλή: όρισε Γρήγορο/Φθηνό μοντέλο για να τρέχουν οι βοηθοί με χαμηλότερο κόστος (αλλιώς τρέχουν με το βασικό).',
@@ -76,6 +80,10 @@
       fastMod: '⚡ Fast / Cheap Model (Coding Workers)',
       sameProv: '(Same as active)',
       saveBtn: '💾 Save Code Engine',
+      loadBtn: '⟳ Load models',
+      loadingBtn: '⏳ Loading…',
+      pickPh: '— Pick model from list —',
+      loadedFmt: 'Loaded {n} models.',
       saved: 'Code Engine settings saved.',
       pendingNote: 'Will apply automatically on the next message.',
       noFastWarn: 'Tip: pick a Fast/Cheap model so workers run at lower cost (otherwise they use your default model).',
@@ -101,6 +109,10 @@
       fastMod: '⚡ Быстрая / дешёвая модель (Воркеры)',
       sameProv: '(Как активный)',
       saveBtn: '💾 Сохранить Code Engine',
+      loadBtn: '⟳ Загрузить модели',
+      loadingBtn: '⏳ Загрузка…',
+      pickPh: '— Выберите модель из списка —',
+      loadedFmt: 'Найдено моделей: {n}.',
       saved: 'Настройки Code Engine сохранены.',
       pendingNote: 'Применится со следующего сообщения.',
       noFastWarn: 'Совет: выберите быструю модель для воркеров (иначе используется основная).',
@@ -126,6 +138,10 @@
       fastMod: '⚡ Schnelles / günstiges Modell (Worker)',
       sameProv: '(Wie aktiv)',
       saveBtn: '💾 Code Engine speichern',
+      loadBtn: '⟳ Modelle laden',
+      loadingBtn: '⏳ Lädt…',
+      pickPh: '— Modell aus Liste wählen —',
+      loadedFmt: '{n} Modelle geladen.',
       saved: 'Code Engine gespeichert.',
       pendingNote: 'Wird ab der nächsten Nachricht aktiv.',
       noFastWarn: 'Tipp: Wähle ein schnelles/günstiges Modell für Worker (sonst Standardmodell).',
@@ -151,6 +167,10 @@
       fastMod: '⚡ Modelo Rápido / Económico (Workers)',
       sameProv: '(Igual al activo)',
       saveBtn: '💾 Guardar Code Engine',
+      loadBtn: '⟳ Cargar modelos',
+      loadingBtn: '⏳ Cargando…',
+      pickPh: '— Elige un modelo —',
+      loadedFmt: 'Se cargaron {n} modelos.',
       saved: 'Code Engine guardado.',
       pendingNote: 'Se aplicará en el próximo mensaje.',
       noFastWarn: 'Consejo: elige un modelo rápido/económico para los workers (si no, usan el principal).',
@@ -176,6 +196,10 @@
       fastMod: '⚡ Modèle Rapide / Éco (Workers)',
       sameProv: '(Identique à l’actif)',
       saveBtn: '💾 Enregistrer Code Engine',
+      loadBtn: '⟳ Charger les modèles',
+      loadingBtn: '⏳ Chargement…',
+      pickPh: '— Choisir un modèle —',
+      loadedFmt: '{n} modèles chargés.',
       saved: 'Code Engine enregistré.',
       pendingNote: 'S’appliquera au prochain message.',
       noFastWarn: 'Astuce : choisissez un modèle rapide/éco pour les workers (sinon modèle principal).',
@@ -189,6 +213,7 @@
     mode: 'classic',
     workers: 2,
     pending_apply: false,
+    active_provider: '',
     architect_model: '',
     worker_model: '',
     has_fast_model: false,
@@ -197,6 +222,7 @@
     fast_provider: '',
     fast_model: '',
   };
+  const modelsCache = {};
 
   function getLang() {
     const sel = document.getElementById('ui-lang');
@@ -258,6 +284,101 @@
       }
     }
     return list;
+  }
+
+  function buildModelSelect(role, currentVal, fallbackList) {
+    const provSel = document.getElementById(`ce-${role}-provider`);
+    const prov = (provSel && provSel.value) || state[`${role}_provider`] || state.active_provider || '';
+    const cached = Array.isArray(modelsCache[prov]) ? modelsCache[prov] : [];
+    const options = [];
+    const seen = new Set();
+    const push = (m) => {
+      const clean = String(m || '').trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      options.push(clean);
+    };
+    if (currentVal) push(currentVal);
+    for (const m of cached) push(m);
+    for (const m of collectModelChoices(fallbackList)) push(m);
+
+    const sel = el('select', {
+      id: `ce-${role}-pick`,
+      onChange: (ev) => {
+        const inp = document.getElementById(`ce-${role}-model`);
+        if (inp && ev.target.value) inp.value = ev.target.value;
+      },
+    });
+    sel.appendChild(el('option', { value: '' }, [t('pickPh')]));
+    for (const m of options) {
+      const opt = el('option', { value: m }, [m]);
+      if (m === currentVal) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    return sel;
+  }
+
+  function notify(kind, msg) {
+    if (typeof window !== 'undefined' && typeof window.showNotice === 'function') window.showNotice(kind, msg);
+  }
+
+  function refreshRolePicker(role) {
+    const curInput = document.getElementById(`ce-${role}-model`);
+    const curVal = (curInput && curInput.value.trim()) || state[`${role}_model`] || '';
+    const oldPick = document.getElementById(`ce-${role}-pick`);
+    if (!oldPick || !oldPick.parentNode) return;
+    const fallback = role === 'smart' ? SUGGESTED_SMART : SUGGESTED_FAST;
+    oldPick.parentNode.replaceChild(buildModelSelect(role, curVal, fallback), oldPick);
+  }
+
+  async function loadModelsForRole(role) {
+    const apiFn = typeof window !== 'undefined' && typeof window.api === 'function' ? window.api : null;
+    if (!apiFn) return;
+    const provSel = document.getElementById(`ce-${role}-provider`);
+    const prov = pickStr(provSel && provSel.value, state[`${role}_provider`], state.active_provider);
+    const btn = document.getElementById(`ce-load-${role}`);
+    if (btn) { btn.disabled = true; btn.textContent = t('loadingBtn'); }
+    try {
+      const res = await apiFn('/api/models', { provider: prov, base_url: '', api_key: '' });
+      if (res && res.error) { notify('err', res.error); return; }
+      const list = Array.isArray(res && res.models) ? res.models : [];
+      modelsCache[prov] = list;
+      refreshRolePicker(role);
+      notify('ok', t('loadedFmt').replace('{n}', String(list.length)));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = t('loadBtn'); }
+    }
+  }
+
+  function buildRoleRow(role, provLabel, modLabel, provVal, modVal, placeholder, fallbackList) {
+    const provSel = buildProviderSelect(`ce-${role}-provider`, provVal);
+    provSel.addEventListener('change', () => {
+      state[`${role}_provider`] = provSel.value;
+    });
+    const loadBtn = el('button', {
+      type: 'button',
+      id: `ce-load-${role}`,
+      className: 'btn',
+      style: 'width:auto;white-space:nowrap;padding:6px 10px;font-size:12px',
+      onClick: () => loadModelsForRole(role),
+    }, [t('loadBtn')]);
+    const pickSel = buildModelSelect(role, modVal, fallbackList);
+    const modInput = el('input', {
+      id: `ce-${role}-model`,
+      value: modVal || '',
+      placeholder,
+    });
+    return el('div', { style: 'display:grid;grid-template-columns:1fr 1.3fr;gap:10px;align-items:start' }, [
+      el('div', { className: 'field' }, [
+        el('label', { for: `ce-${role}-provider` }, [provLabel]),
+        el('div', { style: 'display:flex;gap:6px;align-items:center' }, [provSel, loadBtn]),
+      ]),
+      el('div', { className: 'field' }, [
+        el('label', { for: `ce-${role}-pick` }, [modLabel]),
+        pickSel,
+        modInput,
+      ]),
+    ]);
   }
 
   function syncLegacyRoutingInputs() {
@@ -380,33 +501,26 @@
       [el('label', { for: 'ce-workers-select' }, [t('workersLbl')]), workersSelect]
     );
 
-    const smartProvSel = buildProviderSelect('ce-smart-provider', state.smart_provider);
-    const fastProvSel = buildProviderSelect('ce-fast-provider', state.fast_provider);
-    const smartInput = el('input', {
-      id: 'ce-smart-model',
-      list: 'ce-smart-datalist',
-      value: state.smart_model || '',
-      placeholder: 'deepseek-reasoner / gemini-2.5-pro / claude-sonnet-4-5',
-    });
-    const fastInput = el('input', {
-      id: 'ce-fast-model',
-      list: 'ce-fast-datalist',
-      value: state.fast_model || '',
-      placeholder: 'deepseek-chat / gemini-2.5-flash / gpt-4.1-mini',
-    });
-
     const modelsGrid = el('div', { style: 'display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border);padding-top:10px' }, [
       el('strong', { style: 'font-size:12.5px' }, [t('modelsTitle')]),
-      el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, [
-        el('div', { className: 'field' }, [el('label', { for: 'ce-smart-provider' }, [t('smartProv')]), smartProvSel]),
-        el('div', { className: 'field' }, [el('label', { for: 'ce-smart-model' }, [t('smartMod')]), smartInput]),
-      ]),
-      el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, [
-        el('div', { className: 'field' }, [el('label', { for: 'ce-fast-provider' }, [t('fastProv')]), fastProvSel]),
-        el('div', { className: 'field' }, [el('label', { for: 'ce-fast-model' }, [t('fastMod')]), fastInput]),
-      ]),
-      buildDatalist('ce-smart-datalist', collectModelChoices(SUGGESTED_SMART)),
-      buildDatalist('ce-fast-datalist', collectModelChoices(SUGGESTED_FAST)),
+      buildRoleRow(
+        'smart',
+        t('smartProv'),
+        t('smartMod'),
+        state.smart_provider,
+        state.smart_model,
+        'deepseek-reasoner / gemini-2.5-pro / claude-sonnet-4-5',
+        SUGGESTED_SMART
+      ),
+      buildRoleRow(
+        'fast',
+        t('fastProv'),
+        t('fastMod'),
+        state.fast_provider,
+        state.fast_model,
+        'deepseek-chat / gemini-2.5-flash / gpt-4.1-mini',
+        SUGGESTED_FAST
+      ),
     ]);
 
     const warn = !state.has_fast_model && isAdv
@@ -482,6 +596,7 @@
       mode: ce.mode === 'advanced' ? 'advanced' : 'classic',
       workers: Number(ce.workers) === 3 ? 3 : 2,
       pending_apply: Boolean(ce.pending_apply),
+      active_provider: pickStr(s.provider, state.active_provider, ''),
       architect_model: pickStr(ce.architect_model, s.smart_model, s.model),
       worker_model: pickStr(ce.worker_model, s.fast_model, s.model),
       has_fast_model: ce.has_fast_model !== undefined ? Boolean(ce.has_fast_model) : Boolean(s.fast_model),
@@ -533,7 +648,7 @@
     }
   }
 
-  const apiObj = { init, syncFromStatus, toggleQuickMode, saveFromPanel, getState: () => ({ ...state }) };
+  const apiObj = { init, syncFromStatus, toggleQuickMode, saveFromPanel, loadModelsForRole, getState: () => ({ ...state }) };
   if (typeof window !== 'undefined') {
     window.CodeEngineUI = apiObj;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

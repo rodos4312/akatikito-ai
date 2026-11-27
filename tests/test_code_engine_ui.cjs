@@ -57,6 +57,14 @@ function makeNode(tag, id) {
       node.children = [];
       items.forEach((c) => node.appendChild(c));
     },
+    replaceChild(newChild, oldChild) {
+      const i = node.children.indexOf(oldChild);
+      if (i >= 0) {
+        newChild.parentNode = node;
+        node.children[i] = newChild;
+      }
+      return oldChild;
+    },
     get nextSibling() {
       if (!node.parentNode) return null;
       const i = node.parentNode.children.indexOf(node);
@@ -109,6 +117,9 @@ const sandbox = {
 sandbox.window = sandbox;
 sandbox.api = async (url, payload) => {
   apiCalls.push({ url, payload });
+  if (url === '/api/models') {
+    return { models: ['live-fast-1', 'live-fast-2'] };
+  }
   return {
     code_engine: {
       mode: payload.code_engine_mode || 'classic',
@@ -145,15 +156,24 @@ vm.runInNewContext(SRC, sandbox);
   const studioSrc = fs.readFileSync(path.join(__dirname, '..', 'akatikito', 'ui', 'studio.js'), 'utf8');
   assert.ok(studioSrc.includes("'code-engine'"), "studio.js SETTINGS_PANES must include 'code-engine'");
 
-  // 4. Both smart (Architect) and fast (Workers) model inputs exist
+  // 4. Both smart (Architect) and fast (Workers) model pickers & load buttons exist
   assert.ok(findById(root, 'ce-smart-model'), 'Smart model input must exist');
   assert.ok(findById(root, 'ce-fast-model'), 'Fast model input must exist');
+  assert.ok(findById(root, 'ce-load-smart'), 'Smart load models button must exist');
+  assert.ok(findById(root, 'ce-load-fast'), 'Fast load models button must exist');
+
+  // 4b. Loading models for Workers populates #ce-fast-pick dropdown from /api/models
+  await sandbox.CodeEngineUI.loadModelsForRole('fast');
+  const fastPick = findById(root, 'ce-fast-pick');
+  assert.ok(fastPick, 'Fast model select must exist');
+  const fastOpts = fastPick.children.map((o) => o.value);
+  assert.ok(fastOpts.includes('live-fast-1') && fastOpts.includes('live-fast-2'), 'Loaded models must populate select');
 
   // 5. Clicking quick pill toggles Classic -> Advanced via /api/code_engine
   await sandbox.CodeEngineUI.toggleQuickMode();
-  assert.strictEqual(apiCalls.length, 1);
-  assert.strictEqual(apiCalls[0].url, '/api/code_engine');
-  assert.strictEqual(apiCalls[0].payload.code_engine_mode, 'advanced');
+  const ceCall = apiCalls.find((c) => c.url === '/api/code_engine');
+  assert.ok(ceCall, 'Must call /api/code_engine');
+  assert.strictEqual(ceCall.payload.code_engine_mode, 'advanced');
   assert.ok(findById(root, 'ce-chat-pill').textContent.includes('Advanced'));
 
   // 6. Dynamic i18n refresh across all 6 languages
