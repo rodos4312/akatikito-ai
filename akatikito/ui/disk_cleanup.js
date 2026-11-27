@@ -35,7 +35,54 @@
 
   const toolStates = {};
   for (const key of Object.keys(TOOLS)) {
-    toolStates[key] = { report: null, selected: new Set(), busy: false, pendingConfirm: false, lastResult: null };
+    toolStates[key] = {
+      report: null,
+      selected: new Set(),
+      busy: false,
+      busyMode: '',
+      startedAt: 0,
+      timerId: null,
+      pendingConfirm: false,
+      lastResult: null,
+    };
+  }
+
+  function ensureProgressStyle() {
+    if (document.getElementById('dc-progress-style') || !document.head) return;
+    const style = document.createElement('style');
+    style.id = 'dc-progress-style';
+    style.textContent = '@keyframes dcSlide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}'
+      + '.dc-prog-track{height:6px;border-radius:999px;background:var(--border);overflow:hidden;position:relative}'
+      + '.dc-prog-fill{height:100%;width:32%;border-radius:999px;background:var(--accent,#4f8cff);'
+      + 'animation:dcSlide 1.2s ease-in-out infinite}';
+    document.head.appendChild(style);
+  }
+
+  function startBusy(key, mode) {
+    const st = toolStates[key];
+    st.busy = true;
+    st.busyMode = mode;
+    st.startedAt = Date.now();
+    st.pendingConfirm = false;
+    if (st.timerId) clearInterval(st.timerId);
+    if (typeof setInterval === 'function') {
+      st.timerId = setInterval(() => {
+        const lbl = document.getElementById('dc-prog-elapsed-' + key);
+        if (lbl) lbl.textContent = Math.max(0, Math.floor((Date.now() - st.startedAt) / 1000)) + 's';
+      }, 500);
+    }
+    renderPane(key);
+  }
+
+  function stopBusy(key) {
+    const st = toolStates[key];
+    st.busy = false;
+    st.busyMode = '';
+    if (st.timerId) {
+      clearInterval(st.timerId);
+      st.timerId = null;
+    }
+    renderPane(key);
   }
 
   function isEn() {
@@ -170,9 +217,7 @@
     const cfg = TOOLS[key];
     const st = toolStates[key];
     if (!cfg || !st || st.busy) return;
-    st.busy = true;
-    st.pendingConfirm = false;
-    renderPane(key);
+    startBusy(key, 'scan');
     try {
       const res = await postJson('/api/disk-cleanup/scan', { scope: cfg.scope });
       if (res && res.ok) {
@@ -189,31 +234,27 @@
     } catch (err) {
       st.lastResult = { error: String(err && err.message ? err.message : err) };
     } finally {
-      st.busy = false;
-      renderPane(key);
+      stopBusy(key);
     }
   }
 
   async function executeClean(key) {
     const st = toolStates[key];
     if (!st || st.busy || st.selected.size === 0) return;
-    st.busy = true;
-    st.pendingConfirm = false;
-    renderPane(key);
+    startBusy(key, 'clean');
     try {
       const cats = Array.from(st.selected);
       const res = await postJson('/api/disk-cleanup/clean', { categories: cats, confirm: true });
       st.lastResult = res || { error: t('Άγνωστο σφάλμα.', 'Unknown error.') };
       if (res && res.ok) {
-        st.busy = false;
+        stopBusy(key);
         await runScan(key);
         return;
       }
     } catch (err) {
       st.lastResult = { error: String(err && err.message ? err.message : err) };
     } finally {
-      st.busy = false;
-      renderPane(key);
+      if (st.busy) stopBusy(key);
     }
   }
 
@@ -303,6 +344,35 @@
     pane.appendChild(bar);
   }
 
+  function renderProgressBar(pane, key) {
+    const st = toolStates[key];
+    if (!st.busy) return;
+    ensureProgressStyle();
+    const wrap = elNode('div', {
+      id: 'dc-progress-' + key,
+      style: 'margin-top:8px;padding:9px 10px;border:1px solid var(--accent,#4f8cff);border-radius:8px;'
+        + 'background:var(--panel2);display:flex;flex-direction:column;gap:6px',
+    });
+    const top = elNode('div', { style: 'display:flex;justify-content:space-between;align-items:center;font-size:12px' });
+    const label = st.busyMode === 'clean'
+      ? t('🧹 Γίνεται ασφαλής καθαρισμός επιλεγμένων κατηγοριών (τοπικά, χωρίς LLM)…',
+          '🧹 Safely cleaning selected categories (local, no LLM)…')
+      : (key === 'pc-clean'
+        ? t('🔍 Σάρωση PC: Temp, Browser Cache, Κάδος, Dev Caches & Μεγάλα αρχεία (τοπικά, 0 tokens)…',
+            '🔍 Scanning PC: Temp, Browser Cache, Recycle Bin, Dev Caches & Large files (local, 0 tokens)…')
+        : t('🔍 Σάρωση Akatikito: προσωρινά, παλιά logs & άδειοι φάκελοι (τοπικά, 0 tokens)…',
+            '🔍 Scanning Akatikito: temp, old logs & empty folders (local, 0 tokens)…'));
+    const secs = Math.max(0, Math.floor((Date.now() - st.startedAt) / 1000)) + 's';
+    top.append(
+      elNode('span', { style: 'font-weight:600' }, label),
+      elNode('span', { class: 'hint', id: 'dc-prog-elapsed-' + key }, secs)
+    );
+    const track = elNode('div', { class: 'dc-prog-track' });
+    track.appendChild(elNode('div', { class: 'dc-prog-fill' }));
+    wrap.append(top, track);
+    pane.appendChild(wrap);
+  }
+
   function renderStatusBanner(pane, key) {
     const res = toolStates[key].lastResult;
     if (!res) return;
@@ -351,6 +421,7 @@
     }
     pane.appendChild(bar);
 
+    renderProgressBar(pane, key);
     renderStatusBanner(pane, key);
     renderConfirmBar(pane, key);
 
