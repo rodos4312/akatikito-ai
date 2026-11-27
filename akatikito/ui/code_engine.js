@@ -223,6 +223,27 @@
     fast_model: '',
   };
   const modelsCache = {};
+  let lastPaneSig = '';
+
+  function computePaneSig() {
+    return JSON.stringify([
+      getLang(),
+      state.mode,
+      state.workers,
+      state.has_fast_model,
+      state.smart_provider,
+      state.smart_model,
+      state.fast_provider,
+      state.fast_model,
+    ]);
+  }
+
+  function isPaneFocused(pane) {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!active || !pane) return false;
+    if (typeof pane.contains === 'function') return pane.contains(active);
+    return false;
+  }
 
   function getLang() {
     const sel = document.getElementById('ui-lang');
@@ -417,7 +438,7 @@
       if (typeof window.showNotice === 'function') window.showNotice('err', res.error);
       return;
     }
-    syncFromStatus(res);
+    syncFromStatus(res, true);
     syncLegacyRoutingInputs();
     const msg = state.pending_apply ? `${t('saved')} ${t('pendingNote')}` : t('saved');
     if (typeof window.showNotice === 'function') window.showNotice('ok', msg);
@@ -458,9 +479,14 @@
     btn.title = tipParts.join(' · ');
   }
 
-  function renderSettingsPaneContent() {
+  function renderSettingsPaneContent(force) {
     const pane = document.getElementById('set-pane-code-engine');
     if (!pane) return;
+    const sig = computePaneSig();
+    if (!force && pane.children && pane.children.length > 0) {
+      if (sig === lastPaneSig || isPaneFocused(pane)) return;
+    }
+    lastPaneSig = sig;
     pane.replaceChildren();
 
     const isAdv = state.mode === 'advanced';
@@ -546,7 +572,7 @@
     );
   }
 
-  function ensureSettingsMount() {
+  function ensureSettingsMount(force) {
     const navList = document.getElementById('settings-md-list');
     const routingNav = document.getElementById('set-nav-routing');
     const routingPane = document.getElementById('set-pane-routing');
@@ -580,7 +606,7 @@
       pane = el('div', { className: 'menu-card', id: 'set-pane-code-engine', style: 'display:none' });
       detailWrap.appendChild(pane);
     }
-    renderSettingsPaneContent();
+    renderSettingsPaneContent(force);
   }
 
   function pickStr(a, b, c) {
@@ -589,7 +615,7 @@
     return c ? String(c) : '';
   }
 
-  function syncFromStatus(s) {
+  function syncFromStatus(s, force) {
     if (!s || typeof s !== 'object') return;
     const ce = s.code_engine || {};
     state = {
@@ -605,7 +631,7 @@
       fast_provider: s.fast_provider !== undefined ? String(s.fast_provider || '') : state.fast_provider,
       fast_model: s.fast_model !== undefined ? String(s.fast_model || '') : state.fast_model,
     };
-    ensureSettingsMount();
+    ensureSettingsMount(force);
     renderTopbarPill();
   }
 

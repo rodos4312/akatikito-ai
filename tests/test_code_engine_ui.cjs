@@ -176,6 +176,18 @@ vm.runInNewContext(SRC, sandbox);
   assert.strictEqual(ceCall.payload.code_engine_mode, 'advanced');
   assert.ok(findById(root, 'ce-chat-pill').textContent.includes('Advanced'));
 
+  // 5b. Polling updateBadges with unchanged status MUST NOT rebuild/destroy the <select> DOM
+  const fastPickBefore = findById(root, 'ce-fast-pick');
+  sandbox.updateBadges({
+    code_engine: { mode: 'advanced', workers: 2, pending_apply: false, has_fast_model: false },
+    smart_provider: '',
+    smart_model: '',
+    fast_provider: '',
+    fast_model: '',
+  });
+  const fastPickAfter = findById(root, 'ce-fast-pick');
+  assert.strictEqual(fastPickAfter, fastPickBefore, 'Polling status must not destroy open <select> dropdown');
+
   // 6. Dynamic i18n refresh across all 6 languages
   for (const lang of ['el', 'en', 'ru', 'de', 'es', 'fr']) {
     uiLang.value = lang;
