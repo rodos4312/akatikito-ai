@@ -196,6 +196,28 @@ def _post_projects_open_folder(state: AppState, d: dict) -> dict:
     return {"ok": True, "path": resolved}
 
 
+def _post_disk_cleanup_scan(state: AppState, d: dict) -> dict:
+    from .disk_cleanup import scan_disk_cleanup
+
+    scope = str(d.get("scope") or "all").strip().lower()
+    if scope not in ("all", "pc", "akatikito"):
+        scope = "all"
+    proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
+    return scan_disk_cleanup(scope=scope, project_root=proj)
+
+
+def _post_disk_cleanup_clean(state: AppState, d: dict) -> dict:
+    from .disk_cleanup import run_disk_cleanup
+
+    cats = d.get("categories")
+    confirm = d.get("confirm") is True
+    proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
+    try:
+        return run_disk_cleanup(cats if isinstance(cats, list) else [], confirm=confirm, project_root=proj)
+    except (OSError, ValueError) as exc:
+        return {"error": str(exc)}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -257,6 +279,8 @@ POST_ROUTES = {
     "/api/projects/set-root": _post_projects_set_root,
     "/api/projects/hide": _post_projects_hide,
     "/api/projects/open-folder": _post_projects_open_folder,
+    "/api/disk-cleanup/scan": _post_disk_cleanup_scan,
+    "/api/disk-cleanup/clean": _post_disk_cleanup_clean,
     "/api/files/open-os": lambda s, d: s.open_in_os(d.get("path", ""), d.get("reveal") is True),
     "/api/mobile-bridge/status": lambda s, _d: s.mobile_bridge_status(),
     "/api/mobile-bridge/start": lambda s, d: s.mobile_bridge_start(d.get("port", 0)),
@@ -315,6 +339,7 @@ UI_ASSETS = {
     '/ui/mcp_oauth.js': ('mcp_oauth.js', 'text/javascript; charset=utf-8'),
     '/ui/mcp_health.js': ('mcp_health.js', 'text/javascript; charset=utf-8'),
     '/ui/projects_hub.js': ('projects_hub.js', 'text/javascript; charset=utf-8'),
+    '/ui/disk_cleanup.js': ('disk_cleanup.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }

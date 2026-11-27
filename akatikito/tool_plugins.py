@@ -15,6 +15,7 @@ import stat
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from pathlib import Path
 
+from .disk_cleanup import tool_disk_cleanup
 from .local_store import LOCK, load_json, save_json
 
 PLUGIN_ID = re.compile(r"[a-z][a-z0-9-]{1,48}")
@@ -562,6 +563,43 @@ BUILTIN_TOOL_PLUGINS: dict[str, dict] = {
             },
         },
         "handler": tool_zip_manager,
+    },
+    "disk-cleanup": {
+        "id": "disk-cleanup",
+        "name": "🧹 Καθαρισμός Δίσκου (Disk Cleanup)",
+        "version": "1.0",
+        "kind": "tool",
+        "readonly": False,
+        "default_enabled": True,
+        "description": "Ασφαλής σάρωση & επιλεκτικός καθαρισμός Windows Temp, Browser Cache, Κάδου, Dev Caches & Akatikito Housekeeping.",
+        "tool_name": "disk_cleanup",
+        "spec": {
+            "type": "function",
+            "function": {
+                "name": "disk_cleanup",
+                "description": "Safely scan (read-only dry-run) or clean allowlisted PC & Akatikito cache categories (clean always requires owner approval).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["scan", "clean"]},
+                        "scope": {"type": "string", "enum": ["all", "pc", "akatikito"]},
+                        "categories": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "enum": [
+                                    "win_temp", "browser_cache", "recycle_bin", "dev_caches",
+                                    "akatikito_temp", "akatikito_old_logs", "akatikito_empty_dirs",
+                                ],
+                            },
+                        },
+                    },
+                    "required": ["action"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "handler": tool_disk_cleanup,
     },
 }
 

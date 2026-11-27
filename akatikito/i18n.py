@@ -592,6 +592,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "tp_desc_image-tools": "Resizes, compresses, and converts images between PNG, JPG, and WebP locally.",
         "tp_name_zip-manager": "📦 ZIP Archive Manager",
         "tp_desc_zip-manager": "Lists, creates, and safely extracts .zip archives with Zip-Slip protection.",
+        "tp_name_disk-cleanup": "🧹 Disk Cleanup (PC & Akatikito)",
+        "tp_desc_disk-cleanup": "Safe preview & selective cleanup for Windows Temp, Browser Cache, Recycle Bin, Dev Caches, and Akatikito Housekeeping.",
         "search_sessions_ph": "🔍 Search chats…",
         "search_plugins_ph": "🔍 Search…",
         "search_skills_ph": "🔍 Search skills…",
