@@ -142,7 +142,7 @@ def _post_projects_create(state: AppState, d: dict) -> dict:
 
 
 def _post_projects_set_root(state: AppState, d: dict) -> dict:
-    from .projects_hub import is_app_install_path, list_projects
+    from .projects_hub import hide_recent_project, is_app_install_path, list_projects
 
     if state.busy:
         return {"error": "Περίμενε να ολοκληρωθεί η εργασία."}
@@ -154,6 +154,7 @@ def _post_projects_set_root(state: AppState, d: dict) -> dict:
         if is_app_install_path(cand, APP_ROOT):
             return {"error": "Δεν επιτρέπεται ο φάκελος εγκατάστασης του Akatikito ως Χώρος Έργων."}
         state.settings.projects_root = str(cand)
+        hide_recent_project(state.settings, str(cand))
     else:
         state.settings.projects_root = ""
     state._save_settings()

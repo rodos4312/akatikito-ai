@@ -103,14 +103,17 @@
     const list = document.getElementById('projects-hub-list');
     const rootLbl = document.getElementById('projects-hub-root');
     if (rootLbl && data && data.projects_root) {
-      rootLbl.textContent = 'Χώρος: ' + data.projects_root;
+      rootLbl.textContent = 'Home: ' + data.projects_root;
       rootLbl.setAttribute('title', data.projects_root);
     }
     if (!list || !data) return;
     list.replaceChildren();
-    const rows = Array.isArray(data.projects) ? data.projects : [];
+    const hubKey = String(data.projects_root || '').toLowerCase();
+    const rows = (Array.isArray(data.projects) ? data.projects : []).filter(
+      r => r && String(r.path || '').toLowerCase() !== hubKey,
+    );
     if (!rows.length) {
-      list.appendChild(el('div', { className: 'hint', style: 'font-size:11.5px' }, 'Πάτησε «＋ Νέο» για να φτιάξεις το πρώτο ξεχωριστό έργο σου.'));
+      list.appendChild(el('div', { className: 'hint', style: 'font-size:11.5px' }, 'Κανένα έργο ακόμα στο Home. Πάτησε «＋ Νέο» για να φτιάξεις το πρώτο.'));
       return;
     }
     for (const row of rows) list.appendChild(buildProjectRow(row));
@@ -124,19 +127,24 @@
     renderProjectsList(r);
   }
 
-  function buildSidebarCard() {
-    const card = el('div', { id: 'projects-hub-card', className: 'menu-card' });
+  function buildProjectsCard() {
+    const card = el('div', {
+      id: 'projects-hub-card',
+      style: 'display:flex;flex-direction:column;gap:6px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px',
+    });
     const hdr = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:6px' });
-    hdr.appendChild(el('h4', { style: 'margin:0' }, '📁 Έργα (Projects)'));
+    hdr.appendChild(el('strong', { style: 'font-size:12.5px' }, '📁 Έργα (Projects)'));
     const actions = el('div', { style: 'display:flex;gap:4px' });
     const newBtn = el('button', { id: 'btn-sidebar-new-proj', className: 'btn primary', style: 'width:auto;padding:3px 8px;font-size:11.5px' }, '＋ Νέο');
     newBtn.onclick = () => toggleNewProjectForm();
-    const cfgBtn = el('button', { id: 'btn-projects-root', className: 'btn', style: 'width:auto;padding:3px 7px;font-size:11.5px', title: 'Αλλαγή βασικού Χώρου Έργων' }, '⚙️');
+    const openHomeBtn = el('button', { id: 'btn-projects-open-home', className: 'btn', style: 'width:auto;padding:3px 6px;font-size:11.5px', title: 'Άνοιγμα Home έργων στον Explorer' }, '📂');
+    openHomeBtn.onclick = () => { if (cachedListing && cachedListing.projects_root) openProjectFolder(cachedListing.projects_root); };
+    const cfgBtn = el('button', { id: 'btn-projects-root', className: 'btn', style: 'width:auto;padding:3px 7px;font-size:11.5px', title: 'Αλλαγή βασικού Home φακέλου έργων' }, '⚙️');
     cfgBtn.onclick = changeProjectsRoot;
-    actions.append(newBtn, cfgBtn);
+    actions.append(newBtn, openHomeBtn, cfgBtn);
     hdr.appendChild(actions);
 
-    const rootLbl = el('div', { id: 'projects-hub-root', className: 'hint', style: 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, 'Χώρος: …');
+    const rootLbl = el('div', { id: 'projects-hub-root', className: 'hint', style: 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, 'Home: …');
     const form = el('div', {
       id: 'new-project-box',
       style: 'display:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--accent);border-radius:7px;background:var(--bg)',
@@ -166,18 +174,20 @@
       title: 'Δημιουργία νέου ξεχωριστού φακέλου έργου',
     }, '＋ Νέο Έργο');
     btn.onclick = () => {
-      if (typeof window.showTab === 'function') window.showTab('sess');
+      if (typeof window.toggleFiles === 'function') window.toggleFiles(true);
       toggleNewProjectForm(true);
     };
     changeBtn.parentNode.insertBefore(btn, changeBtn.nextSibling);
   }
 
-  function injectSidebarCard() {
+  function injectRightPanelCard() {
     if (document.getElementById('projects-hub-card')) return;
-    const sessionsEl = document.getElementById('sessions');
-    const sessCard = sessionsEl ? sessionsEl.parentNode : null;
-    if (sessCard && sessCard.parentNode) {
-      sessCard.parentNode.insertBefore(buildSidebarCard(), sessCard);
+    const filesPanel = document.getElementById('files-panel');
+    const filesRoot = document.getElementById('files-root');
+    if (filesPanel && filesRoot && filesRoot.parentNode === filesPanel) {
+      filesPanel.insertBefore(buildProjectsCard(), filesRoot);
+    } else if (filesPanel) {
+      filesPanel.appendChild(buildProjectsCard());
     }
   }
 
@@ -197,7 +207,7 @@
 
   function boot() {
     injectTopbarButton();
-    injectSidebarCard();
+    injectRightPanelCard();
     hookUpdates();
     refreshProjects();
   }

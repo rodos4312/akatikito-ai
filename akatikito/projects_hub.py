@@ -150,6 +150,7 @@ def list_projects(settings=None, active_project: str = "") -> dict[str, Any]:
             active_path = None
 
     seen: set[str] = set()
+    hub_key = str(hub_root).casefold()
     rows: list[dict[str, Any]] = []
 
     def _add(p: Path, in_hub: bool) -> None:
@@ -162,20 +163,21 @@ def list_projects(settings=None, active_project: str = "") -> dict[str, Any]:
         if not res.is_dir():
             return
         k = str(res).casefold()
-        if k in seen:
+        # The Projects Home root itself is NEVER listed as an individual project item.
+        if k == hub_key or k in seen:
             return
         seen.add(k)
         rows.append(_project_row(res, active_key=active_key, in_hub=in_hub))
 
     hub_children = _iter_hub_dirs(hub_root)
     hub_keys = {str(p.resolve()).casefold() for p in hub_children}
-    if active_path is not None and active_path.is_dir() and active_key != str(hub_root).casefold():
+    if active_path is not None and active_path.is_dir():
         _add(active_path, active_key in hub_keys)
     for raw in list(getattr(settings, "recent_projects", []) or []):
         if isinstance(raw, str) and raw.strip():
             cand = Path(raw.strip())
-            ck = str(cand.expanduser().resolve()).casefold() if cand.exists() else ""
-            if ck and ck != str(hub_root).casefold():
+            if cand.exists():
+                ck = str(cand.expanduser().resolve()).casefold()
                 _add(cand, ck in hub_keys)
     for child in hub_children:
         _add(child, True)

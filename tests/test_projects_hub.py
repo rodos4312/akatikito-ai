@@ -64,12 +64,14 @@ def test_list_projects_counts_sessions_ignores_hidden_and_safe_hide_keeps_files(
     marker = ext / "keep.txt"
     marker.write_text("do not delete", encoding="utf-8")
 
-    st = Settings(projects_root=str(hub), recent_projects=[str(ext), str(app1)])
-    res = list_projects(st, active_project=str(app1))
+    st = Settings(projects_root=str(hub), recent_projects=[str(hub), str(ext), str(app1)])
+    res = list_projects(st, active_project=str(hub))
     names = [r["name"] for r in res["projects"]]
+    assert hub.name not in names, "Home projects_root itself must never appear as a project item"
     assert ".agent" not in names and "__pycache__" not in names
     assert {"app-one", "app-two", "external-proj"} == set(names)
-    by_name = {r["name"]: r for r in res["projects"]}
+    res2 = list_projects(st, active_project=str(app1))
+    by_name = {r["name"]: r for r in res2["projects"]}
     assert by_name["app-one"]["active"] is True
     assert by_name["app-one"]["sessions_count"] == 2
     assert by_name["app-one"]["in_hub"] is True
