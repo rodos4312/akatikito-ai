@@ -180,11 +180,17 @@ def _post_projects_open_folder(state: AppState, d: dict) -> dict:
     target = str(d.get("project") or "").strip()
     active = str(state.agent.ws.root) if state.agent is not None else state.settings.project
     listing = list_projects(state.settings, active)
+    hub_root = listing["projects_root"]
     allowed = {row["path"].casefold(): row["path"] for row in listing["projects"]}
-    allowed[listing["projects_root"].casefold()] = listing["projects_root"]
+    allowed[hub_root.casefold()] = hub_root
     resolved = allowed.get(str(Path(target).expanduser().resolve()).casefold()) if target else None
-    if not resolved or not Path(resolved).is_dir():
+    if not resolved:
         return {"error": "Ο φάκελος έργου δεν βρέθηκε στη λίστα έργων."}
+    resolved_path = Path(resolved)
+    if resolved.casefold() == hub_root.casefold() and not resolved_path.exists():
+        resolved_path.mkdir(parents=True, exist_ok=True)
+    if not resolved_path.is_dir():
+        return {"error": "Ο φάκελος έργου δεν υπάρχει στον δίσκο."}
     if os.name == "nt":
         subprocess.Popen(["explorer.exe", resolved])  # quality: allow FG-DETACHED — launches Windows Explorer UI
     return {"ok": True, "path": resolved}

@@ -67,22 +67,31 @@
     renderProjectsList(r);
   }
 
+  function isEl() {
+    const lang = String(window.currentUiLang || document.getElementById('ui-lang')?.value || 'el').toLowerCase();
+    return lang.startsWith('el');
+  }
+
+  function tr(elText, enText) {
+    return isEl() ? elText : enText;
+  }
+
   function buildProjectRow(row) {
     const wrap = el('div', {
       className: 'proj-hub-row',
-      style: 'display:flex;align-items:center;gap:4px',
+      style: 'display:flex;align-items:center;gap:4px;min-width:0;width:100%',
     });
     const switchBtn = el('button', {
       className: row.active ? 'btn primary' : 'btn',
-      style: 'flex:1;text-align:left;padding:5px 8px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
+      style: 'flex:1;min-width:0;text-align:left;padding:4px 7px;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
       title: row.path,
     }, (row.active ? '🟢 ' : '📁 ') + row.name + (row.sessions_count ? ' (' + row.sessions_count + ')' : ''));
     switchBtn.onclick = () => { if (!row.active && typeof window.switchProjectTo === 'function') window.switchProjectTo(row.path); };
 
     const openBtn = el('button', {
       className: 'btn',
-      style: 'width:auto;padding:4px 6px;font-size:11px',
-      title: 'Άνοιγμα φακέλου στον Explorer',
+      style: 'flex:0 0 auto;width:auto;padding:3px 6px;font-size:11px',
+      title: tr('Άνοιγμα φακέλου στον Explorer', 'Open folder in Explorer'),
     }, '📂');
     openBtn.onclick = () => openProjectFolder(row.path);
 
@@ -90,8 +99,8 @@
     if (!row.active && !row.in_hub) {
       const hideBtn = el('button', {
         className: 'btn',
-        style: 'width:auto;padding:4px 6px;font-size:11px',
-        title: 'Αφαίρεση από τη λίστα (δεν διαγράφει αρχεία)',
+        style: 'flex:0 0 auto;width:auto;padding:3px 6px;font-size:11px',
+        title: tr('Αφαίρεση από τη λίστα (δεν διαγράφει αρχεία)', 'Hide from list (never deletes files)'),
       }, '✕');
       hideBtn.onclick = () => hideProjectFromSidebar(row.path);
       wrap.appendChild(hideBtn);
@@ -113,7 +122,13 @@
       r => r && String(r.path || '').toLowerCase() !== hubKey,
     );
     if (!rows.length) {
-      list.appendChild(el('div', { className: 'hint', style: 'font-size:11.5px' }, 'Κανένα έργο ακόμα στο Home. Πάτησε «＋ Νέο» για να φτιάξεις το πρώτο.'));
+      list.appendChild(
+        el(
+          'div',
+          { className: 'hint', style: 'font-size:11.5px' },
+          tr('Κανένα έργο ακόμα στο Home. Πάτησε «＋ Νέο» για να φτιάξεις το πρώτο.', 'No projects in Home yet. Click “＋ New” to create one.'),
+        ),
+      );
       return;
     }
     for (const row of rows) list.appendChild(buildProjectRow(row));
@@ -130,36 +145,36 @@
   function buildProjectsCard() {
     const card = el('div', {
       id: 'projects-hub-card',
-      style: 'display:flex;flex-direction:column;gap:6px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px',
+      style: 'display:flex;flex-direction:column;gap:6px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px;min-width:0;box-sizing:border-box;overflow:hidden',
     });
-    const hdr = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:6px' });
-    hdr.appendChild(el('strong', { style: 'font-size:12.5px' }, '📁 Έργα (Projects)'));
-    const actions = el('div', { style: 'display:flex;gap:4px' });
-    const newBtn = el('button', { id: 'btn-sidebar-new-proj', className: 'btn primary', style: 'width:auto;padding:3px 8px;font-size:11.5px' }, '＋ Νέο');
+    const hdr = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;min-width:0' });
+    hdr.appendChild(el('strong', { style: 'font-size:12px;white-space:nowrap' }, tr('📁 Έργα', '📁 Projects')));
+    const actions = el('div', { style: 'display:flex;gap:3px;flex:0 0 auto' });
+    const newBtn = el('button', { id: 'btn-sidebar-new-proj', className: 'btn primary', style: 'width:auto;padding:2px 7px;font-size:11px' }, tr('＋ Νέο', '＋ New'));
     newBtn.onclick = () => toggleNewProjectForm();
-    const openHomeBtn = el('button', { id: 'btn-projects-open-home', className: 'btn', style: 'width:auto;padding:3px 6px;font-size:11.5px', title: 'Άνοιγμα Home έργων στον Explorer' }, '📂');
+    const openHomeBtn = el('button', { id: 'btn-projects-open-home', className: 'btn', style: 'width:auto;padding:2px 6px;font-size:11px', title: tr('Άνοιγμα Home έργων στον Explorer', 'Open Projects Home in Explorer') }, '📂');
     openHomeBtn.onclick = () => { if (cachedListing && cachedListing.projects_root) openProjectFolder(cachedListing.projects_root); };
-    const cfgBtn = el('button', { id: 'btn-projects-root', className: 'btn', style: 'width:auto;padding:3px 7px;font-size:11.5px', title: 'Αλλαγή βασικού Home φακέλου έργων' }, '⚙️');
+    const cfgBtn = el('button', { id: 'btn-projects-root', className: 'btn', style: 'width:auto;padding:2px 6px;font-size:11px', title: tr('Αλλαγή βασικού Home φακέλου έργων', 'Change Projects Home folder') }, '⚙️');
     cfgBtn.onclick = changeProjectsRoot;
     actions.append(newBtn, openHomeBtn, cfgBtn);
     hdr.appendChild(actions);
 
-    const rootLbl = el('div', { id: 'projects-hub-root', className: 'hint', style: 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, 'Home: …');
+    const rootLbl = el('div', { id: 'projects-hub-root', className: 'hint', style: 'font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0' }, 'Home: …');
     const form = el('div', {
       id: 'new-project-box',
-      style: 'display:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--accent);border-radius:7px;background:var(--bg)',
+      style: 'display:none;flex-direction:column;gap:5px;padding:7px;border:1px solid var(--accent);border-radius:7px;background:var(--bg);min-width:0',
     });
     const inp = el('input', {
       id: 'new-project-name',
-      placeholder: 'Όνομα νέου έργου (π.χ. invoice-app)',
-      style: 'background:var(--panel2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 8px;font-size:12px',
+      placeholder: tr('Όνομα νέου έργου (π.χ. invoice-app)', 'New project name (e.g. invoice-app)'),
+      style: 'width:100%;box-sizing:border-box;background:var(--panel2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 7px;font-size:12px',
     });
     inp.onkeydown = (e) => { if (e && e.key === 'Enter') submitNewProject(); };
-    const createBtn = el('button', { id: 'btn-create-project', className: 'btn primary', style: 'padding:5px;font-size:12px' }, '📁 Δημιουργία & Άνοιγμα');
+    const createBtn = el('button', { id: 'btn-create-project', className: 'btn primary', style: 'padding:5px;font-size:11.5px' }, tr('📁 Δημιουργία & Άνοιγμα', '📁 Create & Open'));
     createBtn.onclick = submitNewProject;
     form.append(inp, createBtn);
 
-    const list = el('div', { id: 'projects-hub-list', style: 'display:flex;flex-direction:column;gap:4px;max-height:170px;overflow-y:auto' });
+    const list = el('div', { id: 'projects-hub-list', style: 'display:flex;flex-direction:column;gap:4px;max-height:170px;overflow-y:auto;overflow-x:hidden;min-width:0' });
     card.append(hdr, rootLbl, form, list);
     return card;
   }
@@ -171,8 +186,8 @@
       id: 'proj-new-btn',
       className: 'btn primary',
       style: 'width:auto;padding:4px 9px;font-size:12px',
-      title: 'Δημιουργία νέου ξεχωριστού φακέλου έργου',
-    }, '＋ Νέο Έργο');
+      title: tr('Δημιουργία νέου ξεχωριστού φακέλου έργου', 'Create a new isolated project folder'),
+    }, tr('＋ Νέο Έργο', '＋ New Project'));
     btn.onclick = () => {
       if (typeof window.toggleFiles === 'function') window.toggleFiles(true);
       toggleNewProjectForm(true);
