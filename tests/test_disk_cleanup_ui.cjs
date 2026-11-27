@@ -12,7 +12,7 @@ const src = fs.readFileSync(srcPath, 'utf8');
 assert.strictEqual(/\binnerHTML\b/.test(src), false, 'disk_cleanup.js must not use innerHTML');
 
 function makeNode(tag) {
-  const n = {
+  return {
     tagName: String(tag || 'div').toUpperCase(),
     id: '',
     className: '',
@@ -53,7 +53,6 @@ function makeNode(tag) {
       for (const it of items) this.appendChild(it);
     },
   };
-  return n;
 }
 
 const byId = new Map();
@@ -88,20 +87,29 @@ sandbox.selectPluginPane = () => {};
 sandbox.filterPluginsMasterList = () => {};
 sandbox.api = async (url, body) => {
   calls.push({ url, body: JSON.parse(JSON.stringify(body || {})) });
-  if (url === '/api/disk-cleanup/scan') {
+  if (url === '/api/disk-cleanup/scan' && body.scope === 'pc') {
     return {
       ok: true,
       total_cleanable_human: '12.5 MB',
       categories: [
         { id: 'win_temp', group: 'pc', title_el: 'Temp', title_en: 'Temp', desc_el: 'd', desc_en: 'd', files: 4, bytes: 10000, size_human: '9.8 KB', cleanable: true },
         { id: 'recycle_bin', group: 'pc', title_el: 'Bin', title_en: 'Bin', desc_el: 'd', desc_en: 'd', files: 2, bytes: 20000, size_human: '19.5 KB', cleanable: true, confirm_extra: true },
+      ],
+      large_files: [],
+    };
+  }
+  if (url === '/api/disk-cleanup/scan' && body.scope === 'akatikito') {
+    return {
+      ok: true,
+      total_cleanable_human: '500 B',
+      categories: [
         { id: 'akatikito_temp', group: 'akatikito', title_el: 'ATemp', title_en: 'ATemp', desc_el: 'd', desc_en: 'd', files: 1, bytes: 500, size_human: '500 B', cleanable: true },
       ],
       large_files: [],
     };
   }
   if (url === '/api/disk-cleanup/clean') {
-    return { ok: true, deleted_total: 5, freed_human: '10.3 KB', skipped_total: 0 };
+    return { ok: true, deleted_total: 4, freed_human: '9.8 KB', skipped_total: 0 };
   }
   return { ok: false };
 };
@@ -110,32 +118,38 @@ vm.runInNewContext(src, sandbox, { filename: 'disk_cleanup.js' });
 
 (async () => {
   assert.ok(byId.get('plg-sec-plugin-tools'), 'Plugin Tools section must mount');
-  assert.ok(byId.get('plg-nav-disk-cleanup'), 'Disk Cleanup nav button must mount');
-  assert.ok(byId.get('plg-pane-disk-cleanup'), 'Disk Cleanup detail pane must mount');
+  assert.ok(byId.get('plg-nav-pc-clean'), 'PC Disk Clean nav button must mount');
+  assert.ok(byId.get('plg-nav-akatikito-clean'), 'Akatikito Clean nav button must mount');
+  assert.ok(byId.get('plg-pane-pc-clean'), 'PC Disk Clean pane must mount');
+  assert.ok(byId.get('plg-pane-akatikito-clean'), 'Akatikito Clean pane must mount');
 
-  // Clean button disabled before scan
-  assert.strictEqual(byId.get('dc-clean-btn').disabled, true);
+  // Clean buttons disabled before scan
+  assert.strictEqual(byId.get('dc-clean-btn-pc-clean').disabled, true);
+  assert.strictEqual(byId.get('dc-clean-btn-akatikito-clean').disabled, true);
 
-  // Trigger scan
-  await sandbox.DiskCleanupUI.runScan();
+  // Scan PC only
+  await sandbox.DiskCleanupUI.runScan('pc-clean');
   assert.strictEqual(calls[0].url, '/api/disk-cleanup/scan');
-  // win_temp & akatikito_temp auto-selected, recycle_bin NOT auto-selected (confirm_extra)
-  assert.strictEqual(sandbox.DiskCleanupUI._state.selected.has('win_temp'), true);
-  assert.strictEqual(sandbox.DiskCleanupUI._state.selected.has('akatikito_temp'), true);
-  assert.strictEqual(sandbox.DiskCleanupUI._state.selected.has('recycle_bin'), false);
+  assert.strictEqual(calls[0].body.scope, 'pc');
+  assert.strictEqual(sandbox.DiskCleanupUI._states['pc-clean'].selected.has('win_temp'), true);
+  assert.strictEqual(sandbox.DiskCleanupUI._states['pc-clean'].selected.has('recycle_bin'), false);
 
-  // Clicking Clean opens 2-step confirmation bar (does NOT call clean API yet)
-  byId.get('dc-clean-btn').onclick();
+  // 2-step confirmation for PC clean
+  byId.get('dc-clean-btn-pc-clean').onclick();
   assert.strictEqual(calls.length, 1);
-  assert.ok(byId.get('dc-confirm-bar'), '2-step confirmation bar must appear');
-
-  // Confirming executes clean with confirm: true and re-scans
-  await byId.get('dc-confirm-go').onclick();
+  assert.ok(byId.get('dc-confirm-bar-pc-clean'), '2-step confirmation bar must appear');
+  await byId.get('dc-confirm-go-pc-clean').onclick();
   assert.strictEqual(calls[1].url, '/api/disk-cleanup/clean');
   assert.strictEqual(calls[1].body.confirm, true);
-  assert.deepStrictEqual(calls[1].body.categories.sort(), ['akatikito_temp', 'win_temp']);
-  assert.strictEqual(calls[2].url, '/api/disk-cleanup/scan');
-  console.log('OK: disk_cleanup UI tests passed');
+  assert.deepStrictEqual(calls[1].body.categories, ['win_temp']);
+
+  // Scan Akatikito independently
+  await sandbox.DiskCleanupUI.runScan('akatikito-clean');
+  assert.strictEqual(calls[3].url, '/api/disk-cleanup/scan');
+  assert.strictEqual(calls[3].body.scope, 'akatikito');
+  assert.strictEqual(sandbox.DiskCleanupUI._states['akatikito-clean'].selected.has('akatikito_temp'), true);
+
+  console.log('OK: separate PC Disk Clean & Akatikito Clean UI tests passed');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -1,12 +1,42 @@
-/* Plugin Tools category + Safe Two-Phase Disk Cleanup UI (strict DOM creation, no raw HTML strings). */
+/* Plugin Tools category: two separate safe tools — 💻 PC Disk Clean & 🤖 Akatikito Clean. */
 (function () {
-  const state = {
-    report: null,
-    selected: new Set(),
-    busy: false,
-    pendingConfirm: false,
-    lastResult: null,
+  const TOOLS = {
+    'pc-clean': {
+      paneId: 'plg-pane-pc-clean',
+      navId: 'plg-nav-pc-clean',
+      dotId: 'dot-pc-clean',
+      scope: 'pc',
+      navLabel: '💻 PC Disk Clean',
+      titleEl: '💻 PC Disk Clean (Υπολογιστής & Windows)',
+      titleEn: '💻 PC Disk Clean (Windows & Caches)',
+      hintEl: '🛡️ Πάντα πρώτα σάρωση (προεπισκόπηση). Καθαρίζει μόνο ασφαλείς cache (Temp, Browser Cache, Κάδο, Dev Caches) — ποτέ cookies, κωδικούς ή προσωπικά αρχεία.',
+      hintEn: '🛡️ Always scan (preview) first. Cleans only safe caches (Temp, Browser Cache, Recycle Bin, Dev Caches) — never cookies, passwords, or personal files.',
+      emptyEl: 'Πάτησε «🔍 Σάρωση PC» για να δεις με ασφάλεια τι πιάνει χώρο στον υπολογιστή σου.',
+      emptyEn: 'Click "🔍 Scan PC" to safely preview what uses space on your PC.',
+      scanBtnEl: '🔍 Σάρωση PC',
+      scanBtnEn: '🔍 Scan PC',
+    },
+    'akatikito-clean': {
+      paneId: 'plg-pane-akatikito-clean',
+      navId: 'plg-nav-akatikito-clean',
+      dotId: 'dot-akatikito-clean',
+      scope: 'akatikito',
+      navLabel: '🤖 Akatikito Clean',
+      titleEl: '🤖 Akatikito Clean (Καθαρισμός Δεδομένων Agent)',
+      titleEn: '🤖 Akatikito Clean (Agent Housekeeping)',
+      hintEl: '🛡️ Καθαρίζει μόνο παλιά προσωρινά/cache, logs (>14 ημερών) και άδειους φακέλους του Akatikito — ποτέ projects, sessions, memories, skills ή Git.',
+      hintEn: '🛡️ Cleans only stale temp/cache, old logs (>14 days), and empty scratch folders in Akatikito — never projects, sessions, memories, skills, or Git.',
+      emptyEl: 'Πάτησε «🔍 Σάρωση Akatikito» για να δεις παλιά προσωρινά αρχεία και cache του Akatikito.',
+      emptyEn: 'Click "🔍 Scan Akatikito" to preview stale temp files and cache inside Akatikito.',
+      scanBtnEl: '🔍 Σάρωση Akatikito',
+      scanBtnEn: '🔍 Scan Akatikito',
+    },
   };
+
+  const toolStates = {};
+  for (const key of Object.keys(TOOLS)) {
+    toolStates[key] = { report: null, selected: new Set(), busy: false, pendingConfirm: false, lastResult: null };
+  }
 
   function isEn() {
     const lang = (document.documentElement && document.documentElement.lang) || 'el';
@@ -40,23 +70,27 @@
     return res.json();
   }
 
-  function mountNavAndPane() {
+  function mountNavAndPanes() {
     const list = document.getElementById('plugins-md-list');
     const detail = document.querySelector('#view-plugins .md-detail');
-    if (!list || !detail || document.getElementById('plg-nav-disk-cleanup')) return;
+    if (!list || !detail || document.getElementById('plg-sec-plugin-tools')) return;
 
     const mcpAnchor = document.getElementById('md-mcp-list');
     const insertBeforeEl = mcpAnchor ? mcpAnchor.previousElementSibling : null;
 
     const sec = elNode('div', { class: 'md-list-sec', id: 'plg-sec-plugin-tools' }, 'Plugin Tools');
     const box = elNode('div', { id: 'md-plugin-tools-list', style: 'display:flex;flex-direction:column;gap:3px' });
-    const btn = elNode('button', { class: 'md-item', id: 'plg-nav-disk-cleanup', type: 'button' });
-    btn.append(
-      elNode('span', null, '🧹 Disk Cleanup'),
-      elNode('span', { class: 'md-dot on', id: 'dot-disk-cleanup' })
-    );
-    btn.onclick = () => selectDiskCleanupPane();
-    box.appendChild(btn);
+
+    for (const [key, cfg] of Object.entries(TOOLS)) {
+      const btn = elNode('button', { class: 'md-item', id: cfg.navId, type: 'button' });
+      btn.append(elNode('span', null, cfg.navLabel), elNode('span', { class: 'md-dot on', id: cfg.dotId }));
+      btn.onclick = () => selectToolPane(key);
+      box.appendChild(btn);
+
+      const pane = elNode('div', { class: 'menu-card', id: cfg.paneId, style: 'display:none' });
+      detail.appendChild(pane);
+      renderPane(key);
+    }
 
     if (insertBeforeEl && insertBeforeEl.parentNode === list) {
       list.insertBefore(sec, insertBeforeEl);
@@ -64,38 +98,42 @@
     } else {
       list.append(sec, box);
     }
-
-    const pane = elNode('div', { class: 'menu-card', id: 'plg-pane-disk-cleanup', style: 'display:none' });
-    detail.appendChild(pane);
-    renderPane();
   }
 
-  function activateDiskCleanupOnly() {
+  function hideAllPluginToolPanes() {
+    for (const cfg of Object.values(TOOLS)) {
+      const p = document.getElementById(cfg.paneId);
+      const n = document.getElementById(cfg.navId);
+      if (p) p.style.display = 'none';
+      if (n && n.classList) n.classList.remove('active');
+    }
+  }
+
+  function activateToolPaneOnly(key) {
     for (const name of ['channels', 'gateway', 'python', 'mcp']) {
       const p = document.getElementById('plg-pane-' + name);
       const n = document.getElementById('plg-nav-' + name);
       if (p) p.style.display = 'none';
       if (n && n.classList) n.classList.remove('active');
     }
-    const pane = document.getElementById('plg-pane-disk-cleanup');
-    const nav = document.getElementById('plg-nav-disk-cleanup');
+    hideAllPluginToolPanes();
+    const cfg = TOOLS[key];
+    const pane = document.getElementById(cfg.paneId);
+    const nav = document.getElementById(cfg.navId);
     if (pane) pane.style.display = '';
     if (nav && nav.classList) nav.classList.add('active');
-    renderPane();
+    renderPane(key);
   }
 
   function hookSelectPluginPane() {
     const orig = window.selectPluginPane;
     if (typeof orig !== 'function' || orig._diskCleanupWrapped) return;
     const wrapped = function (which) {
-      if (which === 'disk-cleanup') {
-        activateDiskCleanupOnly();
+      if (TOOLS[which]) {
+        activateToolPaneOnly(which);
         return;
       }
-      const pane = document.getElementById('plg-pane-disk-cleanup');
-      const nav = document.getElementById('plg-nav-disk-cleanup');
-      if (pane) pane.style.display = 'none';
-      if (nav && nav.classList) nav.classList.remove('active');
+      hideAllPluginToolPanes();
       return orig.apply(this, arguments);
     };
     wrapped._diskCleanupWrapped = true;
@@ -119,65 +157,68 @@
     window.filterPluginsMasterList = wf;
   }
 
-  function selectDiskCleanupPane() {
+  function selectToolPane(key) {
+    if (!TOOLS[key]) return;
     if (typeof window.selectPluginPane === 'function') {
-      window.selectPluginPane('disk-cleanup');
+      window.selectPluginPane(key);
     } else {
-      const pane = document.getElementById('plg-pane-disk-cleanup');
-      if (pane) pane.style.display = '';
-      renderPane();
+      activateToolPaneOnly(key);
     }
   }
 
-  async function runScan() {
-    if (state.busy) return;
-    state.busy = true;
-    state.pendingConfirm = false;
-    renderPane();
+  async function runScan(key) {
+    const cfg = TOOLS[key];
+    const st = toolStates[key];
+    if (!cfg || !st || st.busy) return;
+    st.busy = true;
+    st.pendingConfirm = false;
+    renderPane(key);
     try {
-      const res = await postJson('/api/disk-cleanup/scan', { scope: 'all' });
+      const res = await postJson('/api/disk-cleanup/scan', { scope: cfg.scope });
       if (res && res.ok) {
-        state.report = res;
-        state.selected.clear();
+        st.report = res;
+        st.selected.clear();
         for (const c of (res.categories || [])) {
           if (c.cleanable && !c.confirm_extra && (c.files > 0 || c.bytes > 0)) {
-            state.selected.add(c.id);
+            st.selected.add(c.id);
           }
         }
       } else {
-        state.lastResult = { error: (res && res.error) || t('Η σάρωση απέτυχε.', 'Scan failed.') };
+        st.lastResult = { error: (res && res.error) || t('Η σάρωση απέτυχε.', 'Scan failed.') };
       }
     } catch (err) {
-      state.lastResult = { error: String(err && err.message ? err.message : err) };
+      st.lastResult = { error: String(err && err.message ? err.message : err) };
     } finally {
-      state.busy = false;
-      renderPane();
+      st.busy = false;
+      renderPane(key);
     }
   }
 
-  async function executeClean() {
-    if (state.busy || state.selected.size === 0) return;
-    state.busy = true;
-    state.pendingConfirm = false;
-    renderPane();
+  async function executeClean(key) {
+    const st = toolStates[key];
+    if (!st || st.busy || st.selected.size === 0) return;
+    st.busy = true;
+    st.pendingConfirm = false;
+    renderPane(key);
     try {
-      const cats = Array.from(state.selected);
+      const cats = Array.from(st.selected);
       const res = await postJson('/api/disk-cleanup/clean', { categories: cats, confirm: true });
-      state.lastResult = res || { error: t('Άγνωστο σφάλμα.', 'Unknown error.') };
+      st.lastResult = res || { error: t('Άγνωστο σφάλμα.', 'Unknown error.') };
       if (res && res.ok) {
-        state.busy = false;
-        await runScan();
+        st.busy = false;
+        await runScan(key);
         return;
       }
     } catch (err) {
-      state.lastResult = { error: String(err && err.message ? err.message : err) };
+      st.lastResult = { error: String(err && err.message ? err.message : err) };
     } finally {
-      state.busy = false;
-      renderPane();
+      st.busy = false;
+      renderPane(key);
     }
   }
 
-  function renderCategoryRow(cat) {
+  function renderCategoryRow(key, cat) {
+    const st = toolStates[key];
     const row = elNode('div', {
       style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 10px;'
         + 'border:1px solid var(--border);border-radius:8px;background:var(--panel2)',
@@ -187,18 +228,14 @@
         + (cat.cleanable ? 'pointer' : 'default'),
     });
     if (cat.cleanable) {
-      const chk = elNode('input', {
-        type: 'checkbox',
-        id: 'dc-chk-' + cat.id,
-        style: 'width:auto;margin-top:3px',
-      });
-      chk.checked = state.selected.has(cat.id);
-      chk.disabled = state.busy || (cat.files === 0 && cat.bytes === 0);
+      const chk = elNode('input', { type: 'checkbox', id: 'dc-chk-' + cat.id, style: 'width:auto;margin-top:3px' });
+      chk.checked = st.selected.has(cat.id);
+      chk.disabled = st.busy || (cat.files === 0 && cat.bytes === 0);
       chk.onchange = () => {
-        if (chk.checked) state.selected.add(cat.id);
-        else state.selected.delete(cat.id);
-        state.pendingConfirm = false;
-        renderPane();
+        if (chk.checked) st.selected.add(cat.id);
+        else st.selected.delete(cat.id);
+        st.pendingConfirm = false;
+        renderPane(key);
       };
       left.appendChild(chk);
     }
@@ -213,7 +250,6 @@
       ));
     }
     left.appendChild(info);
-
     const badge = elNode(
       'span',
       { class: 'hint', style: 'white-space:nowrap;font-weight:600;font-size:12px' },
@@ -221,14 +257,6 @@
     );
     row.append(left, badge);
     return row;
-  }
-
-  function renderGroup(pane, title, categories) {
-    if (!categories.length) return;
-    pane.appendChild(elNode('h5', { style: 'margin:10px 0 4px;font-size:12.5px;opacity:0.9' }, title));
-    const list = elNode('div', { style: 'display:flex;flex-direction:column;gap:6px' });
-    for (const c of categories) list.appendChild(renderCategoryRow(c));
-    pane.appendChild(list);
   }
 
   function renderLargeFiles(pane, largeFiles) {
@@ -247,12 +275,13 @@
     pane.appendChild(det);
   }
 
-  function renderConfirmBar(pane) {
-    if (!state.pendingConfirm || state.selected.size === 0) return;
-    const cats = (state.report && state.report.categories) || [];
-    const chosen = cats.filter((c) => state.selected.has(c.id));
+  function renderConfirmBar(pane, key) {
+    const st = toolStates[key];
+    if (!st.pendingConfirm || st.selected.size === 0) return;
+    const cats = (st.report && st.report.categories) || [];
+    const chosen = cats.filter((c) => st.selected.has(c.id));
     const bar = elNode('div', {
-      id: 'dc-confirm-bar',
+      id: 'dc-confirm-bar-' + key,
       style: 'margin-top:8px;padding:10px;border:1px solid var(--red, #e5534b);border-radius:8px;'
         + 'background:rgba(229,83,75,0.08);display:flex;flex-direction:column;gap:8px',
     });
@@ -263,95 +292,86 @@
       t('Επιβεβαίωση καθαρισμού για: ', 'Confirm cleanup for: ') + names
     ));
     const btns = elNode('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' });
-    const okBtn = elNode('button', { class: 'btn danger', id: 'dc-confirm-go', type: 'button', style: 'width:auto' },
+    const okBtn = elNode('button', { class: 'btn danger', id: 'dc-confirm-go-' + key, type: 'button', style: 'width:auto' },
       t('✅ Επιβεβαίωση Καθαρισμού', '✅ Confirm Cleanup'));
-    okBtn.onclick = () => executeClean();
-    const cancelBtn = elNode('button', { class: 'btn', id: 'dc-confirm-cancel', type: 'button', style: 'width:auto' },
+    okBtn.onclick = () => executeClean(key);
+    const cancelBtn = elNode('button', { class: 'btn', id: 'dc-confirm-cancel-' + key, type: 'button', style: 'width:auto' },
       t('Ακύρωση', 'Cancel'));
-    cancelBtn.onclick = () => { state.pendingConfirm = false; renderPane(); };
+    cancelBtn.onclick = () => { st.pendingConfirm = false; renderPane(key); };
     btns.append(okBtn, cancelBtn);
     bar.appendChild(btns);
     pane.appendChild(bar);
   }
 
-  function renderPane() {
-    const pane = document.getElementById('plg-pane-disk-cleanup');
+  function renderStatusBanner(pane, key) {
+    const res = toolStates[key].lastResult;
+    if (!res) return;
+    const msg = res.error
+      ? ('❌ ' + res.error)
+      : t(
+          '✅ Ολοκληρώθηκε: διαγράφηκαν ' + res.deleted_total + ' στοιχεία, ελευθερώθηκαν '
+            + res.freed_human + ' (παραλείφθηκαν ' + res.skipped_total + ').',
+          '✅ Done: deleted ' + res.deleted_total + ' items, freed '
+            + res.freed_human + ' (skipped ' + res.skipped_total + ').'
+        );
+    pane.appendChild(elNode('div', {
+      id: 'dc-status-' + key,
+      style: 'margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);font-size:12px',
+    }, msg));
+  }
+
+  function renderPane(key) {
+    const cfg = TOOLS[key];
+    const st = toolStates[key];
+    const pane = cfg && document.getElementById(cfg.paneId);
     if (!pane) return;
     pane.replaceChildren();
 
-    pane.appendChild(elNode('h4', null, t('🧹 Καθαρισμός Δίσκου (Disk Cleanup)', '🧹 Disk Cleanup (PC & Akatikito)')));
-    pane.appendChild(elNode(
-      'p',
-      { class: 'hint' },
-      t(
-        '🛡️ Πάντα πρώτα σάρωση (προεπισκόπηση). Καμία διαγραφή χωρίς δική σου επιλογή & επιβεβαίωση. Ποτέ cookies, κωδικοί, προσωπικά αρχεία ή projects.',
-        '🛡️ Always scan (preview) first. Nothing is deleted without your selection & confirmation. Never touches cookies, passwords, personal files, or projects.'
-      )
-    ));
+    pane.appendChild(elNode('h4', null, t(cfg.titleEl, cfg.titleEn)));
+    pane.appendChild(elNode('p', { class: 'hint' }, t(cfg.hintEl, cfg.hintEn)));
 
     const bar = elNode('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' });
-    const scanBtn = elNode('button', { class: 'btn primary', id: 'dc-scan-btn', type: 'button', style: 'width:auto' },
-      state.busy ? t('⏳ Σάρωση…', '⏳ Scanning…') : t('🔍 Σάρωση (Προεπισκόπηση)', '🔍 Scan (Preview)'));
-    scanBtn.disabled = state.busy;
-    scanBtn.onclick = () => runScan();
+    const scanBtn = elNode('button', { class: 'btn primary', id: 'dc-scan-btn-' + key, type: 'button', style: 'width:auto' },
+      st.busy ? t('⏳ Σάρωση…', '⏳ Scanning…') : t(cfg.scanBtnEl, cfg.scanBtnEn));
+    scanBtn.disabled = st.busy;
+    scanBtn.onclick = () => runScan(key);
 
-    const cleanBtn = elNode('button', { class: 'btn danger', id: 'dc-clean-btn', type: 'button', style: 'width:auto' },
+    const cleanBtn = elNode('button', { class: 'btn danger', id: 'dc-clean-btn-' + key, type: 'button', style: 'width:auto' },
       t('🧹 Καθαρισμός Επιλεγμένων', '🧹 Clean Selected'));
-    cleanBtn.disabled = state.busy || !state.report || state.selected.size === 0;
-    cleanBtn.onclick = () => { state.pendingConfirm = true; renderPane(); };
+    cleanBtn.disabled = st.busy || !st.report || st.selected.size === 0;
+    cleanBtn.onclick = () => { st.pendingConfirm = true; renderPane(key); };
 
     bar.append(scanBtn, cleanBtn);
-    if (state.report) {
+    if (st.report) {
       bar.appendChild(elNode(
         'span',
-        { class: 'hint', id: 'dc-total-hint' },
-        t('Καθαρίσιμος χώρος: ', 'Cleanable space: ') + state.report.total_cleanable_human
+        { class: 'hint', id: 'dc-total-hint-' + key },
+        t('Καθαρίσιμος χώρος: ', 'Cleanable space: ') + st.report.total_cleanable_human
       ));
     }
     pane.appendChild(bar);
 
-    if (state.lastResult) {
-      const msg = state.lastResult.error
-        ? ('❌ ' + state.lastResult.error)
-        : t(
-            '✅ Ολοκληρώθηκε: διαγράφηκαν ' + state.lastResult.deleted_total + ' στοιχεία, ελευθερώθηκαν '
-              + state.lastResult.freed_human + ' (παραλείφθηκαν ' + state.lastResult.skipped_total + ').',
-            '✅ Done: deleted ' + state.lastResult.deleted_total + ' items, freed '
-              + state.lastResult.freed_human + ' (skipped ' + state.lastResult.skipped_total + ').'
-          );
-      pane.appendChild(elNode('div', {
-        id: 'dc-status-banner',
-        style: 'margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);font-size:12px',
-      }, msg));
-    }
+    renderStatusBanner(pane, key);
+    renderConfirmBar(pane, key);
 
-    renderConfirmBar(pane);
-
-    if (!state.report) {
-      pane.appendChild(elNode(
-        'p',
-        { class: 'hint', style: 'margin-top:10px' },
-        t('Πάτησε «🔍 Σάρωση» για να δεις με ασφάλεια τι πιάνει χώρο στον υπολογιστή και στο Akatikito.',
-          'Click "🔍 Scan" to safely preview what uses space on your PC and in Akatikito.')
-      ));
+    if (!st.report) {
+      pane.appendChild(elNode('p', { class: 'hint', style: 'margin-top:10px' }, t(cfg.emptyEl, cfg.emptyEn)));
       return;
     }
 
-    const cats = state.report.categories || [];
-    renderGroup(pane, t('💻 1. Καθαρισμός Υπολογιστή (Windows & Caches)', '💻 1. PC Cleanup (Windows & Caches)'),
-      cats.filter((c) => c.group === 'pc'));
-    renderLargeFiles(pane, state.report.large_files || []);
-    renderGroup(pane, t('🤖 2. Καθαρισμός Akatikito (Housekeeping)', '🤖 2. Akatikito Housekeeping'),
-      cats.filter((c) => c.group === 'akatikito'));
+    const list = elNode('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:10px' });
+    for (const c of (st.report.categories || [])) list.appendChild(renderCategoryRow(key, c));
+    pane.appendChild(list);
+    if (cfg.scope === 'pc') renderLargeFiles(pane, st.report.large_files || []);
   }
 
   function boot() {
-    mountNavAndPane();
+    mountNavAndPanes();
     hookSelectPluginPane();
     hookFilterPlugins();
   }
 
-  window.DiskCleanupUI = { boot, runScan, executeClean, selectDiskCleanupPane, _state: state };
+  window.DiskCleanupUI = { boot, runScan, executeClean, selectToolPane, _states: toolStates };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
   } else {
