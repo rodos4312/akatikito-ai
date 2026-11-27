@@ -417,6 +417,11 @@ def commit(ws, target: Path, original: bytes | None, updated: bytes):
     relative = target.relative_to(ws.root)
     if '.git' in relative.parts or relative.parts[:2] in (('.agent','checkpoints'),('.agent','context')):
         raise EditError('Τα εσωτερικά δεδομένα Git/checkpoint/context δεν αλλάζουν με εργαλεία αρχείων.')
+    from .projects_hub import check_hub_root_new_file
+    try:
+        check_hub_root_new_file(ws, target, original)
+    except ValueError as exc:
+        raise EditError(f"{relative}: {exc}") from exc
     review = getattr(ws,'review_write',None)
     if review is not None and not review(target,original,updated):
         raise EditError('[OWNER_DENIED] Ο χρήστης δεν ενέκρινε την αλλαγή αρχείου.')
@@ -466,6 +471,9 @@ def _validate_batch_changes(ws, changes, checked) -> None:
             raise EditError(f"{relative}: απαιτούνται ακριβή bytes. Δεν εφαρμόστηκε τίποτα.")
         try:
             check_syntax(target, updated)
+            from .projects_hub import check_hub_root_new_file
+
+            check_hub_root_new_file(ws, target, original)
             guard = getattr(ws, "write_guard", None)
             if guard:
                 guard(target, _decode_guard_text(target, original), _decode_guard_text(target, updated))

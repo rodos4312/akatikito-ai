@@ -129,3 +129,38 @@ def test_open_folder_endpoint_rejects_unlisted_arbitrary_paths(tmp_path):
     state = SimpleNamespace(agent=None, settings=Settings(projects_root=str(hub)))
     res = _post_projects_open_folder(state, {"project": str(secret_dir)})
     assert "error" in res and "δεν βρέθηκε" in res["error"]
+
+
+def test_hub_root_guard_blocks_new_loose_files_but_allows_subfolders_and_existing(tmp_path):
+    import pytest
+    from akatikito.editing import EditError, commit
+    from akatikito.workspace import Workspace
+
+    hub = tmp_path / "hub"
+    hub.mkdir()
+    existing = hub / "legacy.txt"
+    existing.write_text("old", encoding="utf-8")
+
+    st = Settings(projects_root=str(hub))
+    ws = Workspace(hub)
+    ws.advanced_settings = st
+
+    # 1. Brand-new loose file in Hub root -> blocked
+    with pytest.raises(EditError, match="Projects Hub"):
+        commit(ws, hub / "loose_app.html", None, b"<h1>hi</h1>")
+    assert not (hub / "loose_app.html").exists()
+
+    # 2. Brand-new file inside a project subfolder -> allowed
+    commit(ws, hub / "my-app" / "index.html", None, b"<h1>hi</h1>")
+    assert (hub / "my-app" / "index.html").is_file()
+
+    # 3. Updating an already-existing file in Hub root -> allowed
+    commit(ws, existing, b"old", b"updated")
+    assert existing.read_text(encoding="utf-8") == "updated"
+
+    # 4. Inside a normal project folder (not Hub root) -> loose root files allowed
+    child = create_project(hub, "normal-proj")
+    ws_child = Workspace(child)
+    ws_child.advanced_settings = st
+    commit(ws_child, child / "main.py", None, b"print(1)\n")
+    assert (child / "main.py").is_file()

@@ -204,6 +204,31 @@ def hide_recent_project(settings, target: str) -> bool:
     return True
 
 
+_HUB_ROOT_ALLOWED_FILES = frozenset({"AGENTS.md", "RULES.md", "MEMORY.md", "PLAN.md", ".gitignore"})
+
+
+def check_hub_root_new_file(ws, target: Path, original: bytes | None) -> None:
+    """Reject creating brand-new loose files directly in the Projects Hub root."""
+    if original is not None:
+        return
+    settings = getattr(ws, "advanced_settings", None)
+    if settings is None or not is_projects_hub_root(ws.root, settings):
+        return
+    try:
+        resolved = target.resolve()
+        root = Path(ws.root).resolve()
+    except OSError:
+        return
+    if resolved.parent != root:
+        return
+    if resolved.name in _HUB_ROOT_ALLOWED_FILES:
+        return
+    raise ValueError(
+        "Βρίσκεσαι στον κοινό φάκελο έργων (Projects Hub). "
+        f"Δημιούργησε ξεχωριστό υποφάκελο `<όνομα-έργου>/{resolved.name}`, ποτέ χύμα στο root."
+    )
+
+
 def is_projects_hub_root(project_path: Path | str, settings=None) -> bool:
     """Return True if `project_path` is the shared Projects Hub folder (not an individual project)."""
     try:
