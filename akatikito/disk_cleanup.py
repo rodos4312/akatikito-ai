@@ -316,8 +316,18 @@ def _empty_recycle_bin() -> tuple[bool, str]:
         return (False, str(exc))
 
 
-def _check_scan_file(
-    entry: Path,
+def _scandir_is_reparse(de: os.DirEntry) -> bool:
+    if de.is_symlink():
+        return True
+    try:
+        st = de.stat(follow_symlinks=False)
+    except OSError:
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & 0x0400)
+
+
+def _check_scandir_file(
+    de: os.DirEntry,
     *,
     min_age_seconds: float,
     now: float,
@@ -325,30 +335,23 @@ def _check_scan_file(
     name_prefixes: tuple[str, ...] | None,
     skip_git_tracked: bool,
 ) -> tuple[str, int]:
-    """Return ``('match', size)``, ``('recent', 0)``, or ``('skip', 0)``."""
-    if not entry.is_file():
+    """Fast O(1)-syscall file check using ``os.DirEntry``."""
+    low = de.name.lower()
+    if low in _FORBIDDEN_NAME_PARTS:
         return "skip", 0
-    low = entry.name.lower()
     if allowed_suffixes and not low.endswith(allowed_suffixes):
         return "skip", 0
     if name_prefixes and not low.startswith(name_prefixes):
         return "skip", 0
     try:
-        st = entry.stat()
+        st = de.stat(follow_symlinks=False)
     except OSError:
         return "skip", 0
     if (now - st.st_mtime) < min_age_seconds:
         return "recent", 0
-    if skip_git_tracked and _is_git_tracked(entry):
+    if skip_git_tracked and _is_git_tracked(Path(de.path)):
         return "skip", 0
     return "match", st.st_size
-
-
-def _iter_safe_entries(dirpath: Path) -> list[Path]:
-    try:
-        return list(dirpath.iterdir())
-    except OSError:
-        return []
 
 
 def _scan_dir_files(
@@ -360,57 +363,61 @@ def _scan_dir_files(
     name_prefixes: tuple[str, ...] | None = None,
     skip_git_tracked: bool = False,
 ) -> tuple[list[Path], int, int]:
-    """Walk *roots* without following symlinks/junctions; return ``(files, total_bytes, skipped_recent)``."""
+    """Fast ``os.scandir`` walk without following symlinks/junctions."""
     matched: list[Path] = []
     total_bytes = skipped_recent = seen_entries = 0
-    stack = [r for r in roots if r.is_dir() and not is_link_or_junction(r) and not is_forbidden_path(r)]
+    stack = [str(r) for r in roots if r.is_dir() and not is_link_or_junction(r) and not is_forbidden_path(r)]
     while stack and seen_entries < MAX_SCAN_ENTRIES:
         cur = stack.pop()
-        for entry in _iter_safe_entries(cur):
-            seen_entries += 1
-            if seen_entries > MAX_SCAN_ENTRIES:
-                break
-            if is_link_or_junction(entry) or is_forbidden_path(entry):
-                continue
-            if entry.is_dir():
-                stack.append(entry)
-                continue
-            status, sz = _check_scan_file(
-                entry,
-                min_age_seconds=min_age_seconds,
-                now=now,
-                allowed_suffixes=allowed_suffixes,
-                name_prefixes=name_prefixes,
-                skip_git_tracked=skip_git_tracked,
-            )
-            if status == "recent":
-                skipped_recent += 1
-            elif status == "match":
-                matched.append(entry)
-                total_bytes += sz
+        with contextlib.suppress(OSError), os.scandir(cur) as it:
+            for de in it:
+                seen_entries += 1
+                if seen_entries > MAX_SCAN_ENTRIES:
+                    break
+                if de.name.lower() in _FORBIDDEN_NAME_PARTS or _scandir_is_reparse(de):
+                    continue
+                if de.is_dir(follow_symlinks=False):
+                    stack.append(de.path)
+                    continue
+                if not de.is_file(follow_symlinks=False):
+                    continue
+                status, sz = _check_scandir_file(
+                    de,
+                    min_age_seconds=min_age_seconds,
+                    now=now,
+                    allowed_suffixes=allowed_suffixes,
+                    name_prefixes=name_prefixes,
+                    skip_git_tracked=skip_git_tracked,
+                )
+                if status == "recent":
+                    skipped_recent += 1
+                elif status == "match":
+                    matched.append(Path(de.path))
+                    total_bytes += sz
     return matched, total_bytes, skipped_recent
 
 
 def _scan_large_in_roots(roots: list[Path]) -> list[tuple[int, Path]]:
     found: list[tuple[int, Path]] = []
     seen = 0
-    stack = list(roots)
+    stack = [str(r) for r in roots]
     while stack and seen < MAX_SCAN_ENTRIES:
         cur = stack.pop()
-        for entry in _iter_safe_entries(cur):
-            seen += 1
-            if seen > MAX_SCAN_ENTRIES or is_link_or_junction(entry):
-                continue
-            if entry.is_dir():
-                if entry.name not in _DEV_PRUNE_DIRS:
-                    stack.append(entry)
-                continue
-            if not entry.is_file():
-                continue
-            with contextlib.suppress(OSError):
-                sz = entry.stat().st_size
-                if sz >= LARGE_FILE_MIN_BYTES:
-                    found.append((sz, entry))
+        with contextlib.suppress(OSError), os.scandir(cur) as it:
+            for de in it:
+                seen += 1
+                if seen > MAX_SCAN_ENTRIES or _scandir_is_reparse(de):
+                    continue
+                if de.is_dir(follow_symlinks=False):
+                    if de.name not in _DEV_PRUNE_DIRS:
+                        stack.append(de.path)
+                    continue
+                if not de.is_file(follow_symlinks=False):
+                    continue
+                with contextlib.suppress(OSError):
+                    sz = de.stat(follow_symlinks=False).st_size
+                    if sz >= LARGE_FILE_MIN_BYTES:
+                        found.append((sz, Path(de.path)))
     return found
 
 
