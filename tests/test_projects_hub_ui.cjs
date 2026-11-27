@@ -79,7 +79,9 @@ filesPanel.append(filesHeading, filesRoot, openRow, filePreview);
 const apiCalls = [];
 const openedFiles = [];
 const switched = [];
+const notices = [];
 let filesOpened = 0;
+let customTreeHandler = null;
 
 const sandbox = {
   console,
@@ -94,7 +96,7 @@ const sandbox = {
     addEventListener: () => {},
   },
   toggleFiles: open => { if (open) filesOpened += 1; },
-  showNotice: () => {},
+  showNotice: (kind, msg) => notices.push({ kind, msg }),
   switchProjectTo: p => switched.push(p),
   openProjectFile: async p => openedFiles.push(p),
   openFileInOs: () => {},
@@ -103,6 +105,9 @@ const sandbox = {
   loadSessions: async () => {},
   api: async (ep, bodyArg) => {
     apiCalls.push({ ep, body: bodyArg });
+    if (ep === '/api/files/tree' && customTreeHandler) {
+      return customTreeHandler(bodyArg);
+    }
     if (ep === '/api/projects/list') {
       return { ok: true, projects_root: 'D:\\AKATIKITO FAKELOS ERGON2', projects: [] };
     }
@@ -152,14 +157,27 @@ vm.runInContext(src, sandbox, { filename: 'projects_hub.js' });
   assert.equal(tree.children[0].children[2].textContent, 'vat-calc');
   assert.equal(tree.children[1].innerHTML, undefined, 'XSS filename uses textContent only');
 
-  // Click folder -> lazy-loads child 'vat-calc/main.py'
+  // Click folder -> lazy-loads child 'vat-calc/main.py' inside ARIA role="group"
   await tree.children[0].onclick();
-  assert.equal(tree.children.length, 3, 'Expanded folder renders nested child row');
+  assert.equal(tree.children[0].getAttribute('role'), 'treeitem');
+  assert.equal(tree.children[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(tree.children[1].getAttribute('role'), 'group');
   assert.equal(tree.children[0].children[0].textContent, '▾');
-  assert.equal(tree.children[1].children[2].textContent, 'main.py');
+  const childRow = tree.children[1].children[0];
+  assert.equal(childRow.children[2].textContent, 'main.py');
+  assert.equal(childRow.getAttribute('aria-level'), '2');
+
+  // Keyboard navigation: ArrowDown from root folder -> childRow, ArrowLeft -> parent
+  let focusedNode = null;
+  tree.children[0].focus = () => { focusedNode = tree.children[0]; };
+  childRow.focus = () => { focusedNode = childRow; };
+  tree.children[0].onkeydown({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(focusedNode, childRow);
+  childRow.onkeydown({ key: 'ArrowLeft', preventDefault() {} });
+  assert.equal(focusedNode, tree.children[0]);
 
   // Click nested file -> opens preview
-  await tree.children[1].onclick();
+  await childRow.onclick();
   assert.equal(openedFiles[0], 'vat-calc/main.py');
 
   // Collapse all -> back to 2 root rows
@@ -173,5 +191,49 @@ vm.runInContext(src, sandbox, { filename: 'projects_hub.js' });
   await byId.get('btn-create-project').onclick();
   assert.ok(apiCalls.some(c => c.ep === '/api/projects/create' && c.body.name === 'billing'));
 
-  console.log('OK: test_projects_hub_ui.cjs passed');
+  // Regression #1: Pagination (next / version / partial) renders Load More and appends page 2
+  customTreeHandler = async (b) => {
+    if (b.offset === 0) {
+      return { project: 'D:\\AKATIKITO FAKELOS ERGON2\\billing', path: '.', version: 'v1', next: 200, partial: true, entries: [{ name: 'a.py', path: 'a.py', type: 'file' }] };
+    }
+    return { project: 'D:\\AKATIKITO FAKELOS ERGON2\\billing', path: '.', version: 'v1', next: null, partial: false, entries: [{ name: 'b.py', path: 'b.py', type: 'file' }] };
+  };
+  await sandbox.AkatikitoProjectsHub.refreshTree();
+  const moreBtn = tree.children.find(n => (n.className || '').includes('pro-tree-more'));
+  assert.ok(moreBtn, 'Load more button must render when next != null');
+  await moreBtn.onclick();
+  const itemNames = tree.children.filter(n => n.getAttribute('role') === 'treeitem').map(n => n.getAttribute('data-path'));
+  assert.deepEqual(itemNames, ['a.py', 'b.py']);
+
+  // Regression #2: Stale response from ProjectA after switching to ProjectB is rejected
+  let resolveA;
+  customTreeHandler = (b) => {
+    if (b.project && b.project.endsWith('ProjectA')) {
+      return new Promise(res => { resolveA = res; });
+    }
+    return Promise.resolve({ project: 'D:\\ProjectB', path: '.', entries: [{ name: 'B.txt', path: 'B.txt', type: 'file' }] });
+  };
+  sandbox.updateBadges({ project: 'D:\\ProjectA', busy: false, files: [] });
+  sandbox.updateBadges({ project: 'D:\\ProjectB', busy: false, files: [] });
+  await new Promise(r => setImmediate(r));
+  if (resolveA) resolveA({ project: 'D:\\ProjectA', path: '.', entries: [{ name: 'A.txt', path: 'A.txt', type: 'file' }] });
+  await new Promise(r => setImmediate(r));
+  assert.equal(byId.get('pro-explorer-title').textContent, 'ProjectB', 'Stale ProjectA response must not overwrite ProjectB title');
+  assert.equal(tree.children[0].getAttribute('data-path'), 'B.txt');
+
+  // Regression #3: Russian locale (6-language i18n + dynamic refreshLabels)
+  sandbox.currentUiLang = 'ru';
+  customTreeHandler = async () => ({ project: 'D:\\ProjectB', path: '.', entries: [] });
+  await sandbox.AkatikitoProjectsHub.refreshTree();
+  sandbox.AkatikitoProjectsHub.refreshLabels();
+  assert.ok(tree.children[0].textContent.includes('Пустая папка'), 'Russian empty-folder message must render');
+
+  // Regression #4: Folder read error surfaces visibly with Retry + showNotice
+  notices.length = 0;
+  customTreeHandler = async () => ({ error: 'Folder unavailable' });
+  await sandbox.AkatikitoProjectsHub.loadDir('.');
+  assert.ok(notices.some(n => n.kind === 'err' && n.msg === 'Folder unavailable'), 'Error notice must fire');
+  assert.ok(tree.children.some(n => (n.className || '').includes('pro-tree-error')), 'Inline error row must render');
+
+  console.log('OK: test_projects_hub_ui.cjs passed (including all 5 Codex review regressions)');
 })().catch(err => { console.error(err); process.exit(1); });
