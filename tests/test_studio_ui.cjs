@@ -201,6 +201,8 @@ vm.runInContext(studioCode, context);
   assert(dump.includes('Εμφάνιση περισσότερων (+1)'), 'Show more button must render for >5 chats');
   const css = fs.readFileSync(path.join(__dirname, '../akatikito/ui/studio.css'), 'utf8');
   assert(css.includes('grid-template-columns: 50px minmax(0, 1fr)'), '50px MEU/Codex icon rail grid must exist');
+  const filesJs = fs.readFileSync(path.join(__dirname, '../akatikito/ui/files.js'), 'utf8');
+  assert(filesJs.includes('stBtn.style.display = "inline-flex"'), '#stopbtn must use inline-flex so CSS display:none is overridden');
 
   console.log('STUDIO UI OK');
 })().catch((err) => { console.error(err); process.exitCode = 1; });

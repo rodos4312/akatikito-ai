@@ -1,4 +1,8 @@
-async function stopAgent() { await api("/api/stop", {}); }
+async function stopAgent() {
+  const b = document.getElementById("stopbtn");
+  if (b) { b.disabled = true; b.textContent = "⏳ Διακοπή…"; }
+  try { await api("/api/stop", {}); } finally { if (b && !busy) { b.disabled = false; b.textContent = i18nText('btn_stop', '■ Σταμάτα'); } }
+}
 
 async function newSession() {
   const s = await api("/api/session/new", {});
@@ -71,19 +75,11 @@ async function loadSessions() {
       await newSession();
     },
   };
-  if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderGroupedSessions === 'function') {
-    StudioUI.renderGroupedSessions(box, visible, ctx);
-    return;
-  }
+  if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderGroupedSessions === 'function') { StudioUI.renderGroupedSessions(box, visible, ctx); return; }
   for (const s of visible) {
-    const row = document.createElement("div");
-    row.className = "sess";
-    const open = document.createElement("button");
-    open.className = "btn"; open.textContent = s.title;
-    open.onclick = () => ctx.onOpen(s, s.source?.platform || 'desktop');
-    const del = document.createElement("button");
-    del.className = "btn del"; del.textContent = "🗑";
-    del.onclick = () => ctx.onDelete(s);
+    const row = document.createElement("div"); row.className = "sess";
+    const open = document.createElement("button"); open.className = "btn"; open.textContent = s.title; open.onclick = () => ctx.onOpen(s, s.source?.platform || 'desktop');
+    const del = document.createElement("button"); del.className = "btn del"; del.textContent = "🗑"; del.onclick = () => ctx.onDelete(s);
     row.append(open, del); box.appendChild(row);
   }
 }
