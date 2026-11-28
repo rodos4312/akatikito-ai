@@ -35,17 +35,14 @@ async function loadSessions() {
     box.innerHTML = '<span class="hint">' + esc(i18nText('empty_sessions', 'Καμία αποθηκευμένη συνομιλία ακόμα.')) + '</span>';
     return;
   }
-  for (const s of r.sessions) {
-    const source=s.source?.platform||'desktop',filter=document.getElementById('session-source').value;
-    if(filter&&filter!==source)continue;
-    const row = document.createElement("div");
-    row.className = "sess" + (s.id === currentSession && s.project === currentProject ? " active" : "");
-    const open = document.createElement("button");
-    open.className = "btn"; open.textContent = (s.pinned ? "📌 " : "") + (source==='desktop'?'':'['+source+'] ')+s.title + " · " + (s.project_name || "");
-    open.title = s.project || "";
-    open.onclick = async () => {
-      if(source!=='desktop'){await viewChannelSession(s);return;}
-      const st = await api("/api/session/open", {id: s.id, project:s.project});
+  const filter = document.getElementById('session-source').value;
+  const visible = r.sessions.filter((s) => !filter || filter === (s.source?.platform || 'desktop'));
+  const ctx = {
+    currentSession,
+    currentProject,
+    onOpen: async (s, source) => {
+      if (source !== 'desktop') { await viewChannelSession(s); return; }
+      const st = await api("/api/session/open", {id: s.id, project: s.project});
       if (st.error) { showNotice("err", st.error); return; }
       connected = st.connected;
       clearStream(); clearFileView(); chat.innerHTML = "";
@@ -53,26 +50,41 @@ async function loadSessions() {
       lastSeq = st.last_seq || lastSeq;
       updateBadges(st);
       await loadSessions();
-    };
-    const pin = document.createElement("button");
-    pin.className = "btn"; pin.style.cssText = "width:32px;min-width:32px;padding:6px 0";
-    pin.textContent = s.pinned ? "📌" : "📍"; pin.title = s.pinned ? "Ξεκαρφίτσωμα" : "Καρφίτσωμα στην κορυφή";
-    pin.onclick = async () => {
+    },
+    onPin: async (s) => {
       const st = await api("/api/session/pin", {id: s.id, project: s.project, pinned: !s.pinned});
       if (st.error) showNotice("err", st.error); else await loadSessions();
-    };
-    const del = document.createElement("button");
-    del.className = "btn del"; del.textContent = "🗑";
-    if(source!=='desktop'){del.disabled=true;del.title='Νέα συνομιλία με /new στο κανάλι';}
-    del.onclick = async () => {
+    },
+    onDelete: async (s) => {
       if (!confirm("Να διαγραφεί η συνομιλία «" + s.title + "»;")) return;
-      const st = await api("/api/session/delete", {id:s.id, project:s.project});
+      const st = await api("/api/session/delete", {id: s.id, project: s.project});
       if (st.error) { showNotice("err", st.error); return; }
       if (s.id === currentSession && s.project === currentProject) { clearStream(); chat.replaceChildren(); }
       await loadSessions();
-    };
-    row.append(open, pin, del);
-    box.appendChild(row);
+    },
+    onNewInProject: async (projPath) => {
+      if (projPath && projPath !== currentProject) {
+        const sw = await api("/api/project/switch", {project: projPath});
+        if (sw && sw.error) { showNotice("err", sw.error); return; }
+        if (sw) updateBadges(sw);
+      }
+      await newSession();
+    },
+  };
+  if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderGroupedSessions === 'function') {
+    StudioUI.renderGroupedSessions(box, visible, ctx);
+    return;
+  }
+  for (const s of visible) {
+    const row = document.createElement("div");
+    row.className = "sess";
+    const open = document.createElement("button");
+    open.className = "btn"; open.textContent = s.title;
+    open.onclick = () => ctx.onOpen(s, s.source?.platform || 'desktop');
+    const del = document.createElement("button");
+    del.className = "btn del"; del.textContent = "🗑";
+    del.onclick = () => ctx.onDelete(s);
+    row.append(open, del); box.appendChild(row);
   }
 }
 

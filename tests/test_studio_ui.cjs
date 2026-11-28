@@ -175,5 +175,32 @@ vm.runInContext(studioCode, context);
   assert(html.includes('id="settings-md-list"'));
   assert(html.includes('id="fallback-provider"'));
 
+  // 7. MEU/Codex grouped sessions by project + pinned + show-more + 50px icon rail CSS
+  const sessBox = document.createElement('div');
+  const sampleSessions = [
+    { id: 's1', title: 'Chat A1', project: '/p/alpha', project_name: 'alpha', pinned: false },
+    { id: 's2', title: 'Chat B1', project: '/p/beta', project_name: 'beta', pinned: true },
+    { id: 's3', title: 'Chat B2', project: '/p/beta', project_name: 'beta', pinned: false },
+    { id: 's4', title: 'Chat B3', project: '/p/beta', project_name: 'beta', pinned: false },
+    { id: 's5', title: 'Chat B4', project: '/p/beta', project_name: 'beta', pinned: false },
+    { id: 's6', title: 'Chat B5', project: '/p/beta', project_name: 'beta', pinned: false },
+    { id: 's7', title: 'Chat B6', project: '/p/beta', project_name: 'beta', pinned: false },
+  ];
+  context.StudioUI.renderGroupedSessions(sessBox, sampleSessions, {
+    currentSession: 's2',
+    currentProject: '/p/beta',
+    onOpen: () => {},
+    onPin: () => {},
+    onDelete: () => {},
+    onNewInProject: () => {},
+  });
+  const textDump = (n) => (n.textContent || '') + (n.children || []).map(textDump).join('|');
+  const dump = textDump(sessBox);
+  assert(dump.includes('Καρφιτσωμένα'), 'Pinned section must render');
+  assert(dump.includes('Έργα'), 'Projects section must render');
+  assert(dump.includes('Εμφάνιση περισσότερων (+1)'), 'Show more button must render for >5 chats');
+  const css = fs.readFileSync(path.join(__dirname, '../akatikito/ui/studio.css'), 'utf8');
+  assert(css.includes('grid-template-columns: 50px minmax(0, 1fr)'), '50px MEU/Codex icon rail grid must exist');
+
   console.log('STUDIO UI OK');
 })().catch((err) => { console.error(err); process.exitCode = 1; });

@@ -17,56 +17,62 @@ body[data-theme="light"] {
 /* Clean, serene chat home screen — zero pre-baked template clutter. */
 #quick-cards { display: none !important; }
 
-/* ---------- Sidebar & Collapsible Rail ---------- */
+/* ---------- MEU / Codex 2-Column Sidebar (50px Icon Rail + Projects/Chats) ---------- */
 #sidebar {
-  width: 274px;
-  min-width: 274px;
-  padding: 14px 11px;
-  gap: 10px;
-  transition: width 0.16s ease, min-width 0.16s ease, padding 0.16s ease;
+  width: 308px;
+  min-width: 308px;
+  padding: 0;
+  gap: 0;
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  transition: width 0.16s ease, min-width 0.16s ease;
 }
 #logo-row {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 3px 6px;
+  padding: 10px 11px 8px;
   border-bottom: 1px solid var(--border);
 }
 #logo {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 17px;
+  gap: 8px;
+  font-size: 15.5px;
   font-weight: 700;
   letter-spacing: -0.35px;
   padding: 0;
   min-width: 0;
 }
 #brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: linear-gradient(135deg, var(--accent), var(--brand-cyan));
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
 }
-#brand-mark svg { width: 17px; height: 17px; }
+#brand-mark svg { width: 15px; height: 15px; }
 #logo-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #sidebar-toggle {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 13px;
   flex: none;
   background: transparent;
   border: 1px solid transparent;
@@ -78,28 +84,38 @@ body[data-theme="light"] {
   color: var(--text);
 }
 
-/* Vector Navigation Tabs */
+/* Left 50px Vertical Icon Rail */
 .tabs {
+  grid-column: 1;
+  grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
+  align-items: center;
+  gap: 4px;
+  padding: 10px 5px;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  border-bottom: none;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .tabs button {
   position: relative;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
   min-height: 38px;
-  padding: 8px 11px;
+  padding: 0;
   border-radius: 9px;
   border: 1px solid transparent;
-  font-size: 0.95em;
   color: var(--dim);
   background: transparent;
   transition: background 0.12s ease, color 0.12s ease;
 }
+.tabs button#tab-set { margin-top: auto; }
 .tabs button:hover {
   background: var(--accent-soft);
   color: var(--text);
@@ -113,7 +129,7 @@ body[data-theme="light"] {
 .tabs button.active::after {
   content: "";
   position: absolute;
-  left: 0;
+  left: -5px;
   top: 8px;
   bottom: 8px;
   width: 3px;
@@ -129,13 +145,7 @@ body[data-theme="light"] {
   justify-content: center;
 }
 .studio-nav-icon svg { width: 19px; height: 19px; }
-.studio-nav-label {
-  min-width: 0;
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.studio-nav-label { display: none !important; }
 .tabs button:focus-visible,
 .md-item:focus-visible,
 .btn:focus-visible {
@@ -143,30 +153,130 @@ body[data-theme="light"] {
   outline-offset: 2px;
 }
 
-/* Collapsed Icon Rail */
-body.sidebar-collapsed #sidebar {
-  width: 68px;
-  min-width: 68px;
-  padding: 14px 8px;
+/* Right Sidebar Column: Clean Projects & Chats */
+#view-sess {
+  grid-column: 2;
+  grid-row: 2;
+  overflow-y: auto;
   overflow-x: hidden;
-}
-body.sidebar-collapsed #logo-row {
-  flex-direction: column;
+  padding: 8px 9px 12px;
   gap: 8px;
-  padding-bottom: 10px;
+  min-height: 0;
 }
-body.sidebar-collapsed #logo-text,
-body.sidebar-collapsed #ver,
-body.sidebar-collapsed .studio-nav-label,
+#sidebar .sessions-shell {
+  background: transparent;
+  border: none;
+  padding: 0;
+  gap: 6px;
+}
+#sidebar .sessions-shell h4 { display: none; }
+.sess-sec-hdr {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+  padding: 8px 6px 2px;
+  letter-spacing: 0.02em;
+}
+.proj-group { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; }
+.proj-hdr {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.proj-hdr:hover { background: var(--surface-elev); }
+.proj-hdr-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.proj-hdr-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proj-new-btn {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  opacity: 0.55;
+  font-size: 13px;
+}
+.proj-hdr:hover .proj-new-btn { opacity: 1; background: var(--panel2); color: var(--text); }
+.proj-items { display: flex; flex-direction: column; gap: 1px; padding-left: 12px; }
+#sessions .sess {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  padding: 1px 2px;
+}
+#sessions .sess:hover { background: var(--surface-elev); }
+#sessions .sess.active { background: var(--accent-soft); }
+#sessions .sess > .btn:first-child {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  text-align: left;
+  padding: 5px 6px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#sessions .sess.active > .btn:first-child { color: var(--accent); font-weight: 600; }
+#sessions .sess .sess-act {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  opacity: 0;
+  font-size: 11.5px;
+}
+#sessions .sess:hover .sess-act,
+#sessions .sess.active .sess-act,
+#sessions .sess .sess-act:focus-visible { opacity: 0.85; }
+.proj-more-btn {
+  background: transparent;
+  border: none;
+  color: var(--dim);
+  font-size: 11.5px;
+  text-align: left;
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.proj-more-btn:hover { color: var(--text); background: var(--surface-elev); }
+
+/* Collapsed: Icon Rail Only (50px) */
+body.sidebar-collapsed #sidebar {
+  width: 50px;
+  min-width: 50px;
+  grid-template-columns: 50px;
+}
+body.sidebar-collapsed #logo-row,
 body.sidebar-collapsed #view-sess {
   display: none !important;
-}
-body.sidebar-collapsed .tabs button {
-  justify-content: center;
-  padding: 9px 0;
-}
-body.sidebar-collapsed .tabs button.active::after {
-  left: 2px;
 }
 
 /* ---------- Management Master-Detail Studio Polish ---------- */

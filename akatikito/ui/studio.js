@@ -492,8 +492,160 @@
     dlg.style.display = 'flex';
   }
 
+  const collapsedProjects = {};
+  const expandedProjects = {};
+
+  function wrapWorkspaceControls(viewSess, firstCard) {
+    if (byId('workspace-ctl-group')) return;
+    const det = document.createElement('details');
+    det.className = 'set-group';
+    det.id = 'workspace-ctl-group';
+    const sum = document.createElement('summary');
+    sum.textContent = '🎯 Τρόπος Εργασίας & Μοντέλο';
+    const body = document.createElement('div');
+    body.className = 'set-body';
+    const heading = firstCard.querySelector?.('h4');
+    if (heading) heading.style.display = 'none';
+    firstCard.style.border = 'none';
+    firstCard.style.padding = '0';
+    firstCard.style.background = 'transparent';
+    det.append(sum, body);
+    if (typeof viewSess.insertBefore === 'function') viewSess.insertBefore(det, firstCard);
+    body.appendChild(firstCard);
+  }
+
+  function organizeSidebarLayout() {
+    const viewSess = byId('view-sess');
+    const sessList = byId('sessions');
+    if (!viewSess || !sessList) return;
+    const sessCard = sessList.parentElement;
+    if (sessCard && sessCard.classList) sessCard.classList.add('sessions-shell');
+    const firstCard = viewSess.firstElementChild;
+    const isMenuCard = firstCard && firstCard !== sessCard && firstCard.classList?.contains('menu-card');
+    if (isMenuCard) {
+      const newBtn = firstCard.querySelector?.('button[onclick*="newSession"]');
+      if (newBtn && typeof viewSess.insertBefore === 'function') {
+        newBtn.style.marginBottom = '2px';
+        viewSess.insertBefore(newBtn, viewSess.firstElementChild);
+      }
+      if (sessCard && typeof viewSess.insertBefore === 'function') viewSess.insertBefore(sessCard, firstCard);
+      wrapWorkspaceControls(viewSess, firstCard);
+    }
+    const tabSess = byId('tab-sess');
+    if (tabSess && !tabSess._railExpandBound && typeof tabSess.addEventListener === 'function') {
+      tabSess._railExpandBound = true;
+      tabSess.addEventListener('click', () => { if (sidebarCollapsed) toggleSidebar(false); });
+    }
+  }
+
+  function makeSessionRow(s, ctx) {
+    const source = (s.source && s.source.platform) || 'desktop';
+    const isActive = s.id === ctx.currentSession && s.project === ctx.currentProject;
+    const row = document.createElement('div');
+    row.className = 'sess' + (isActive ? ' active' : '');
+    const open = document.createElement('button');
+    open.className = 'btn';
+    open.textContent = (source === 'desktop' ? '' : `[${source}] `) + (s.title || 'Συνομιλία');
+    open.title = s.project ? `${s.title || ''}\n${s.project}` : (s.title || '');
+    open.onclick = () => ctx.onOpen(s, source);
+    const pin = document.createElement('button');
+    pin.className = 'btn sess-act';
+    pin.textContent = s.pinned ? '📌' : '📍';
+    pin.title = s.pinned ? 'Ξεκαρφίτσωμα' : 'Καρφίτσωμα στην κορυφή';
+    pin.onclick = () => ctx.onPin(s);
+    const del = document.createElement('button');
+    del.className = 'btn del sess-act';
+    del.textContent = '🗑';
+    if (source !== 'desktop') {
+      del.disabled = true;
+      del.title = 'Νέα συνομιλία με /new στο κανάλι';
+    }
+    del.onclick = () => ctx.onDelete(s);
+    row.append(open, pin, del);
+    return row;
+  }
+
+  function renderProjectGroup(box, key, group, ctx) {
+    const wrap = document.createElement('div');
+    wrap.className = 'proj-group';
+    const hdr = document.createElement('div');
+    hdr.className = 'proj-hdr';
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'proj-hdr-btn';
+    const isCollapsed = collapsedProjects[key] === true;
+    const icon = document.createElement('span');
+    icon.textContent = isCollapsed ? '▸ 📁' : '▾ 📁';
+    const name = document.createElement('span');
+    name.className = 'proj-hdr-name';
+    name.textContent = group.name;
+    toggleBtn.title = group.project || group.name;
+    toggleBtn.append(icon, name);
+    toggleBtn.onclick = () => {
+      collapsedProjects[key] = !isCollapsed;
+      if (typeof root.loadSessions === 'function') root.loadSessions();
+    };
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'proj-new-btn';
+    addBtn.textContent = '＋';
+    addBtn.title = `Νέα συνομιλία στο ${group.name}`;
+    addBtn.onclick = () => ctx.onNewInProject?.(group.project);
+    hdr.append(toggleBtn, addBtn);
+    wrap.appendChild(hdr);
+    if (!isCollapsed) {
+      const itemsWrap = document.createElement('div');
+      itemsWrap.className = 'proj-items';
+      const showAll = expandedProjects[key] === true;
+      const limit = showAll ? group.items.length : 5;
+      for (const s of group.items.slice(0, limit)) itemsWrap.appendChild(makeSessionRow(s, ctx));
+      if (group.items.length > limit) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'proj-more-btn';
+        more.textContent = `Εμφάνιση περισσότερων (+${group.items.length - limit})`;
+        more.onclick = () => {
+          expandedProjects[key] = true;
+          if (typeof root.loadSessions === 'function') root.loadSessions();
+        };
+        itemsWrap.appendChild(more);
+      }
+      wrap.appendChild(itemsWrap);
+    }
+    box.appendChild(wrap);
+  }
+
+  function renderGroupedSessions(box, sessions, ctx) {
+    box.replaceChildren();
+    const pinned = [];
+    const groups = new Map();
+    for (const s of sessions) {
+      if (s.pinned) pinned.push(s);
+      const pKey = String(s.project || s.project_name || 'general').toLowerCase();
+      if (!groups.has(pKey)) {
+        groups.set(pKey, { name: s.project_name || 'Γενικά', project: s.project || '', items: [] });
+      }
+      groups.get(pKey).items.push(s);
+    }
+    if (pinned.length) {
+      const ph = document.createElement('div');
+      ph.className = 'sess-sec-hdr';
+      ph.textContent = 'Καρφιτσωμένα';
+      box.appendChild(ph);
+      for (const s of pinned) box.appendChild(makeSessionRow(s, ctx));
+    }
+    const eh = document.createElement('div');
+    eh.className = 'sess-sec-hdr';
+    eh.textContent = 'Έργα';
+    box.appendChild(eh);
+    const activeKey = String(ctx.currentProject || '').toLowerCase();
+    const ordered = Array.from(groups.entries()).sort(([ka], [kb]) => (ka === activeKey ? -1 : kb === activeKey ? 1 : 0));
+    for (const [key, grp] of ordered) renderProjectGroup(box, key, grp, ctx);
+  }
+
   function boot() {
     initNavIcons();
+    organizeSidebarLayout();
     selectSettingsPane(activeSettingsPane);
     bindGlobalShortcuts();
   }
@@ -520,6 +672,8 @@
     toggleBackgroundService,
     stopBackgroundService,
     openIssueReport,
+    organizeSidebarLayout,
+    renderGroupedSessions,
     isSidebarCollapsed: () => sidebarCollapsed,
     activeSettingsPane: () => activeSettingsPane,
   };
