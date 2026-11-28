@@ -65,6 +65,11 @@ def fixed_prompt_parts(agent, about_user: str, include_task: bool = True) -> lis
     from .code_engine_orchestrator import architect_prompt_block, engine_identity_line
 
     parts.append("\n" + engine_identity_line(agent.config))
+    parts.append(
+        "\nΡοή συνομιλίας: Σε απλό χαιρετισμό ή σύντομη ερώτηση απάντησε φυσικά και φιλικά σε 1–2 γραμμές. "
+        "Όταν ο χρήστης ζητάει κάτι ανοιχτό που χρειάζεται επιλογή κατεύθυνσης/θέματος, κάλεσε clarify_user με 2–4 "
+        "ξεκάθαρες επιλογές (την καλύτερη πρώτη) ώστε να διαλέξει με 1 κλικ αντί για μακροσκελή ερωτηματολόγια."
+    )
     ce_prompt = architect_prompt_block(agent.config, agent.mode, getattr(agent, "_child_depth", 0))
     if ce_prompt:
         parts.append(ce_prompt)

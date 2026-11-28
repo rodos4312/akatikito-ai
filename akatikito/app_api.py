@@ -66,8 +66,10 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         from .voice import VoiceService
         self.usage_ledger, self.mcp, self.voice = UsageLedger(DEFAULT_PATH.parent/'usage.json'), MCPHub(DEFAULT_PATH.parent/'mcp.json'), VoiceService(DEFAULT_PATH.parent/'voice')
         from .approvals import ApprovalBroker
+        from .clarify import ClarifyBroker
         self.approvals = ApprovalBroker(lambda:self.push('approval_changed'), self._remember_commands,
                                         self.settings.allowed_commands)
+        self.clarify = ClarifyBroker(lambda: self.push('clarify_changed'))
         self._learning_tick = 0
         self._pending_auto_tasks: list[tuple[str, str]] = []
         self._auto_drain_lock = threading.Lock()
@@ -125,6 +127,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         agent.mcp=self.mcp
         _sid=lambda:getattr(agent,'_session_id','')
         agent.ws.external_guard=lambda kind,details:self.approvals.request(agent.ws.root,kind,details,stopped=lambda:agent._stop,session_id=_sid())
+        agent.ws.clarify_callback=lambda qs:self.clarify.request(qs,session_id=_sid(),stopped=lambda:agent._stop)
         price_key=lambda:self.settings.provider+'|'+agent.config.base_url+'|'+agent.config.model
         agent.before_model=lambda:self.usage_ledger.check(self.settings.daily_budget,agent.cache_id,self.settings.model_prices.get(price_key()))
         agent.usage_hook=lambda usage:self.usage_ledger.record(
@@ -509,6 +512,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             'reminders':self.reminders(),
             'agenda':self.agenda_list().get('tasks',[]),
             'approvals':self.approvals.pending()+remote_approvals,
+            'clarify':self.clarify.pending_for(self.session_id),
             'learning':self.learning_summary(),
             'preferences': {
                 'autonomous': self.settings.autonomous,
@@ -616,6 +620,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
     def stop(self) -> dict:
         self.stop_flag = True
         self.approvals.cancel(session_id=self.session_id or None)
+        self.clarify.cancel(session_id=self.session_id or None)
         scheduled = getattr(self, "_scheduled_active", None)
         if scheduled is not None:
             try:

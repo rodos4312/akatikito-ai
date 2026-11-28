@@ -430,9 +430,11 @@ def create_pdf_document(ws, path, title='', paragraphs=None, table=None, expecte
 from .repo_map import RepoMap
 from .tool_plugins import BUILTIN_TOOL_PLUGINS
 from .organization_tools import SPECS as ORG_SPECS, HANDLERS as ORG_HANDLERS
+from .clarify import CLARIFY_SPECS, CLARIFY_HANDLERS
 
 SPECS.extend(p["spec"] for p in BUILTIN_TOOL_PLUGINS.values())
 SPECS.extend(ORG_SPECS)
+SPECS.extend(CLARIFY_SPECS)
 
 
 def git_status_diff(ws, path='', staged=False):
@@ -448,3 +450,4 @@ def search_documents(ws, query='', limit=8):
 HANDLERS={n:globals()[n] for n in ('update_todos','read_document','list_reminders','add_reminder','done_reminder','use_skill','list_memory','list_skills','propose_memory','propose_skill','patch_skill','search_past_sessions','create_word_document','create_excel_sheet','create_pdf_document','git_status_diff','search_documents')}
 HANDLERS.update({p["tool_name"]: p["handler"] for p in BUILTIN_TOOL_PLUGINS.values()})
 HANDLERS.update(ORG_HANDLERS)
+HANDLERS.update(CLARIFY_HANDLERS)

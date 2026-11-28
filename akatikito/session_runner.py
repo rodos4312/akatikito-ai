@@ -290,9 +290,13 @@ def annotate_session_rows(state: Any, rows: list[dict]) -> list[dict]:
     runs = ensure_bg_store(state)
     unread = ensure_unread_set(state)
     approvals = getattr(state, "approvals", None)
+    clarify = getattr(state, "clarify", None)
     waiting_sids = {
         str(p.get("session_id") or "")
-        for p in (approvals.pending() if approvals is not None else [])
+        for p in (
+            (approvals.pending() if approvals is not None else [])
+            + (clarify.pending() if clarify is not None else [])
+        )
         if p.get("session_id")
     }
     fg_key = (

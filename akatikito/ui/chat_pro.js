@@ -520,12 +520,15 @@
 
   function syncStreamReasoning(ls) {
     if (!ls || !ls.reasoningBody) return;
+    if (ls.reasoning && !ls.reasoningStartedAt) ls.reasoningStartedAt = Date.now();
     if (ls.reasoning && ls.text && !ls.reasoningCollapsed) {
       ls.reasoningCollapsed = true;
       collapseStreamReasoning(ls);
     }
     if (!ls.reasoningBody.classList?.contains('collapsed')) {
-      ls.reasoningBody.textContent = ls.reasoning;
+      const secs = ls.reasoningStartedAt ? Math.max(1, Math.round((Date.now() - ls.reasoningStartedAt) / 1000)) : 0;
+      const head = secs ? `Σκέψη ⌄ ${secs}s\n` : '';
+      ls.reasoningBody.textContent = head + ls.reasoning;
       ls.reasoningBody.scrollTop = ls.reasoningBody.scrollHeight;
     }
   }
@@ -533,12 +536,14 @@
   function collapseStreamReasoning(ls) {
     if (!ls || !ls.reasoningBody) return;
     const approx = Math.max(1, Math.round(String(ls.reasoning || '').length / 4));
+    const secs = ls.reasoningStartedAt ? Math.max(1, Math.round((Date.now() - ls.reasoningStartedAt) / 1000)) : 0;
+    const timeBit = secs ? `${secs}s · ` : '';
     const el = ls.reasoningBody;
     el.classList.add('collapsed');
-    el.textContent = `▸ Σκέψη μοντέλου (~${approx} tok) — κλικ για προβολή`;
+    el.textContent = `▸ Σκέψη μοντέλου (${timeBit}~${approx} tok) — κλικ για προβολή`;
     el.onclick = () => {
       const isCol = el.classList.toggle('collapsed');
-      el.textContent = isCol ? `▸ Σκέψη μοντέλου (~${approx} tok) — κλικ για προβολή` : ls.reasoning;
+      el.textContent = isCol ? `▸ Σκέψη μοντέλου (${timeBit}~${approx} tok) — κλικ για προβολή` : ls.reasoning;
     };
   }
 

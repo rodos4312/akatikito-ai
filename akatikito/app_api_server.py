@@ -278,6 +278,7 @@ POST_ROUTES = {
     "/api/channel/session": lambda s, d: s.channel_session(d.get("id", ""), d.get("project", "")),
     "/api/send": lambda s, d: s.send(d.get("text", ""), d.get("attachments")),
     "/api/steer": lambda s, d: s.steer(d.get("text", "")),
+    "/api/clarify/respond": lambda s, d: {"ok": s.clarify.respond(d.get("id", ""), d.get("answers"), str(d.get("outcome") or "submitted"))},
     "/api/stop": lambda s, _d: s.stop(),
     "/api/poll": lambda s, d: s.poll(int(d.get("since", 0))),
     "/api/mode": lambda s, d: s.set_mode(d.get("mode", "")),
@@ -405,6 +406,7 @@ UI_ASSETS = {
     '/ui/security_auditor.js': ('security_auditor.js', 'text/javascript; charset=utf-8'),
     '/ui/code_engine.js': ('code_engine.js', 'text/javascript; charset=utf-8'),
     '/ui/session_tabs.js': ('session_tabs.js', 'text/javascript; charset=utf-8'),
+    '/ui/clarify_card.js': ('clarify_card.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }
