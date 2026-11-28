@@ -171,3 +171,21 @@ def test_advanced_mode_routes_architect_to_smart_tier():
     )
     apply_model_routing(agent, "hello", fresh=True, is_direct_skill=False)
     assert agent.config.model == "smart-m"
+
+
+def test_doctor_reports_code_engine_mode_and_missing_fast_model(tmp_path):
+    import json
+    from akatikito.doctor_checks_v26 import check_subagents_runtime
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "settings.json").write_text(
+        json.dumps({"code_engine_mode": "advanced", "code_engine_workers": 3, "fast_model": ""}),
+        encoding="utf-8",
+    )
+    doc = SimpleNamespace(data_dir=data_dir)
+    mk = lambda cid, title, status, msg, **kw: {"id": cid, "title": title, "status": status, "message": msg, **kw}
+    res = check_subagents_runtime(doc, mk)
+    assert res["status"] == "warn"
+    assert "Advanced" in res["message"]
+    assert res["meta"]["workers"] == 3

@@ -292,6 +292,17 @@ def _route_missing_key(raw: dict[str, Any], prefix: str) -> str:
     return "" if has_key else f"{prefix}_model ({prov}: {model})"
 
 
+def _read_code_engine_cfg(raw: dict[str, Any], default_workers: int) -> tuple[str, int]:
+    mode = str(raw.get("code_engine_mode", "classic") or "classic").strip().casefold()
+    if mode not in ("classic", "advanced"):
+        mode = "classic"
+    try:
+        ce_w = max(1, min(3, int(raw.get("code_engine_workers", default_workers) or default_workers)))
+    except (TypeError, ValueError):
+        ce_w = default_workers
+    return mode, (ce_w if mode == "advanced" else default_workers)
+
+
 def check_subagents_runtime(doc, make_item) -> dict[str, Any]:
     """Verify subtask token limits, bg_processes/context_pin readiness, and fast/smart model API keys."""
     from .bg_processes import MAX_RUNNING_PROCESSES
@@ -315,26 +326,37 @@ def check_subagents_runtime(doc, make_item) -> dict[str, Any]:
             raw = {}
     missing_keys = [m for p in ("fast", "smart") if (m := _route_missing_key(raw, p))]
     fast_ask = str(raw.get("fast_model", "") or "").strip()
+    ce_mode, eff_workers = _read_code_engine_cfg(raw, workers)
     if missing_keys:
         return make_item(
             "subagents_runtime",
-            "Βοηθοί agent & δρομολόγηση μοντέλων",
+            "Βοηθοί agent & Code Engine",
             "warn",
             f"Έχει οριστεί δευτερεύον μοντέλο χωρίς αποθηκευμένο API key: {', '.join(missing_keys)}.",
             fixable=False,
-            meta={"token_limit": per_tok, "total_token_limit": tot_tok, "workers": workers, "missing_keys": missing_keys},
+            meta={"token_limit": per_tok, "total_token_limit": tot_tok, "workers": eff_workers, "code_engine_mode": ce_mode, "missing_keys": missing_keys},
         )
-    fast_note = f" · fast ask: {fast_ask}" if fast_ask else ""
+    if ce_mode == "advanced" and not fast_ask:
+        return make_item(
+            "subagents_runtime",
+            "Βοηθοί agent & Code Engine",
+            "warn",
+            f"Code Engine: Advanced (έως {eff_workers} βοηθοί), αλλά δεν έχει οριστεί Γρήγορο/Φθηνό μοντέλο — οι βοηθοί θα τρέχουν με το βασικό.",
+            fixable=False,
+            meta={"token_limit": per_tok, "total_token_limit": tot_tok, "workers": eff_workers, "code_engine_mode": ce_mode, "fast_model": ""},
+        )
+    fast_note = f" · fast: {fast_ask}" if fast_ask else ""
+    ce_label = "Advanced" if ce_mode == "advanced" else "Classic"
     return make_item(
         "subagents_runtime",
-        "Βοηθοί agent & δρομολόγηση μοντέλων",
+        "Βοηθοί agent & Code Engine",
         "ok",
         (
-            f"Βοηθοί έτοιμοι (έως {workers} παράλληλοι, {per_tok // 1000}k/{tot_tok // 1000}k tokens{fast_note}"
+            f"Code Engine: {ce_label} · βοηθοί έτοιμοι (έως {eff_workers} παράλληλοι, {per_tok // 1000}k/{tot_tok // 1000}k tokens{fast_note}"
             f" · bg max {MAX_RUNNING_PROCESSES} · pins max {MAX_PINNED_FILES} · dev tools {dev_cnt})."
         ),
         meta={
-            "token_limit": per_tok, "total_token_limit": tot_tok, "workers": workers,
+            "token_limit": per_tok, "total_token_limit": tot_tok, "workers": eff_workers, "code_engine_mode": ce_mode,
             "fast_model": fast_ask, "bg_max": MAX_RUNNING_PROCESSES, "pin_max": MAX_PINNED_FILES, "dev_tools": dev_cnt,
         },
     )
