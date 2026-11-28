@@ -179,7 +179,7 @@ vm.runInNewContext(SRC, sandbox);
   // 5b. Polling updateBadges with unchanged status MUST NOT rebuild/destroy the <select> DOM
   const fastPickBefore = findById(root, 'ce-fast-pick');
   sandbox.updateBadges({
-    code_engine: { mode: 'advanced', workers: 2, pending_apply: false, has_fast_model: false },
+    code_engine: { mode: 'advanced', workers: 2, pending_apply: false, has_fast_model: false, configured_providers: [] },
     smart_provider: '',
     smart_model: '',
     fast_provider: '',
@@ -187,6 +187,18 @@ vm.runInNewContext(SRC, sandbox);
   });
   const fastPickAfter = findById(root, 'ce-fast-pick');
   assert.strictEqual(fastPickAfter, fastPickBefore, 'Polling status must not destroy open <select> dropdown');
+
+  // 5c. Provider select shows only providers with saved API keys (+ Same as active & Ollama)
+  sandbox.updateBadges({
+    code_engine: { mode: 'advanced', workers: 2, configured_providers: ['DeepSeek', 'OpenRouter'] },
+    provider: 'OpenRouter',
+    smart_provider: '',
+    smart_model: '',
+    fast_provider: '',
+    fast_model: '',
+  });
+  const smartProvOpts = findById(root, 'ce-smart-provider').children.map((o) => o.value);
+  assert.deepStrictEqual(smartProvOpts, ['', 'DeepSeek', 'OpenRouter', 'Ollama (τοπικό)']);
 
   // 6. Dynamic i18n refresh across all 6 languages
   for (const lang of ['el', 'en', 'ru', 'de', 'es', 'fr']) {

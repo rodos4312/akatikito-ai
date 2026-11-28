@@ -221,6 +221,7 @@
     has_fast_model: false,
     smart_missing_key: false,
     fast_missing_key: false,
+    configured_providers: [],
     smart_provider: '',
     smart_model: '',
     fast_provider: '',
@@ -235,6 +236,9 @@
       state.mode,
       state.workers,
       state.has_fast_model,
+      state.smart_missing_key,
+      state.fast_missing_key,
+      state.configured_providers,
       state.smart_provider,
       state.smart_model,
       state.fast_provider,
@@ -281,8 +285,21 @@
 
   function buildProviderSelect(id, value) {
     const sel = el('select', { id });
-    for (const p of PROVIDERS) {
-      const opt = el('option', { value: p }, [p || t('sameProv')]);
+    const list = [''];
+    const seen = new Set(['']);
+    const configured = Array.isArray(state.configured_providers) && state.configured_providers.length
+      ? [...state.configured_providers, 'Ollama (τοπικό)']
+      : (state.active_provider ? [state.active_provider, 'Ollama (τοπικό)'] : PROVIDERS.slice(1));
+    for (const p of configured) {
+      if (!p || seen.has(p)) continue;
+      seen.add(p);
+      list.push(p);
+    }
+    const missingVal = Boolean(value && !seen.has(value));
+    if (missingVal) list.push(value);
+    for (const p of list) {
+      const lbl = !p ? t('sameProv') : (missingVal && p === value ? `⚠ ${p}` : p);
+      const opt = el('option', { value: p }, [lbl]);
       if (p === value) opt.selected = true;
       sel.appendChild(opt);
     }
@@ -643,6 +660,7 @@
       has_fast_model: ce.has_fast_model !== undefined ? Boolean(ce.has_fast_model) : Boolean(s.fast_model),
       smart_missing_key: Boolean(ce.smart_missing_key),
       fast_missing_key: Boolean(ce.fast_missing_key),
+      configured_providers: Array.isArray(ce.configured_providers) ? ce.configured_providers.slice() : state.configured_providers,
       smart_provider: s.smart_provider !== undefined ? String(s.smart_provider || '') : state.smart_provider,
       smart_model: s.smart_model !== undefined ? String(s.smart_model || '') : state.smart_model,
       fast_provider: s.fast_provider !== undefined ? String(s.fast_provider || '') : state.fast_provider,

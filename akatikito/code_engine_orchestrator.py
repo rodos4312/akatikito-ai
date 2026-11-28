@@ -251,6 +251,8 @@ def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
     fast_provider = fast_provider_raw or getattr(settings, "provider", "")
     architect_model = smart_model or base_model
     worker_model = fast_model or base_model
+    known = settings.known_providers() if callable(getattr(settings, "known_providers", None)) else []
+    configured_providers = [p for p in known if callable(getattr(settings, "has_key", None)) and settings.has_key(p)]
     return {
         "mode": mode,
         "workers": workers,
@@ -263,4 +265,5 @@ def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
         "has_fast_model": bool(fast_model),
         "smart_missing_key": _provider_missing_key(settings, smart_provider),
         "fast_missing_key": _provider_missing_key(settings, fast_provider_raw),
+        "configured_providers": configured_providers,
     }
