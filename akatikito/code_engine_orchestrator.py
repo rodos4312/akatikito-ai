@@ -184,7 +184,7 @@ def set_code_engine(state: Any, data: dict) -> dict:
     err = apply_code_engine_settings(state, payload)
     if err:
         return {"error": err}
-    for prefix in ("fast", "smart"):
+    for prefix in ("fast", "smart", "fallback"):
         pk, mk = f"{prefix}_provider", f"{prefix}_model"
         if pk in payload:
             val = str(payload.get(pk) or "").strip()
@@ -216,7 +216,7 @@ def sync_pending_to_agent(state: Any) -> None:
     agent.config.code_engine_workers = normalize_engine_workers(getattr(state.settings, "code_engine_workers", DEFAULT_WORKERS))
     if prev_mode != new_mode:
         agent._session_route_tier = ""
-    for prefix in ("fast", "smart"):
+    for prefix in ("fast", "smart", "fallback"):
         pv = str(getattr(state.settings, f"{prefix}_provider", "") or "").strip()
         mv = str(getattr(state.settings, f"{prefix}_model", "") or "").strip()
         if getattr(agent.config, f"{prefix}_provider", "") != pv or getattr(agent.config, f"{prefix}_model", "") != mv:
@@ -248,6 +248,8 @@ def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
     smart_model = str(getattr(settings, "smart_model", "") or "").strip()
     fast_model = str(getattr(settings, "fast_model", "") or "").strip()
     fast_provider_raw = str(getattr(settings, "fast_provider", "") or "").strip()
+    fallback_provider_raw = str(getattr(settings, "fallback_provider", "") or "").strip()
+    fallback_model = str(getattr(settings, "fallback_model", "") or "").strip()
     fast_provider = fast_provider_raw or getattr(settings, "provider", "")
     architect_model = smart_model or base_model
     worker_model = fast_model or base_model
@@ -265,5 +267,8 @@ def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
         "has_fast_model": bool(fast_model),
         "smart_missing_key": _provider_missing_key(settings, smart_provider),
         "fast_missing_key": _provider_missing_key(settings, fast_provider_raw),
+        "fallback_missing_key": _provider_missing_key(settings, fallback_provider_raw),
+        "fallback_provider": fallback_provider_raw,
+        "fallback_model": fallback_model,
         "configured_providers": configured_providers,
     }

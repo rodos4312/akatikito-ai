@@ -95,11 +95,13 @@ topbar.appendChild(uiLang);
 const navList = makeNode('DIV', 'settings-md-list');
 const routingNav = makeNode('BUTTON', 'set-nav-routing');
 navList.appendChild(routingNav);
-const detailWrap = makeNode('DIV', 'md-detail');
-const routingPane = makeNode('DIV', 'set-pane-routing');
-detailWrap.appendChild(routingPane);
+const viewProviders = makeNode('DIV', 'view-providers');
+const provDetail = makeNode('DIV', 'prov-detail');
+provDetail.className = 'md-detail';
+viewProviders.appendChild(provDetail);
+viewProviders.querySelector = (sel) => (sel === '.md-detail' ? provDetail : null);
 
-root.append(topbar, navList, detailWrap);
+root.append(topbar, navList, viewProviders);
 
 const apiCalls = [];
 const notices = [];
@@ -143,18 +145,18 @@ sandbox.applyI18n = () => {};
 vm.runInNewContext(SRC, sandbox);
 
 (async () => {
-  // 2. Mounted settings tab, pane, and topbar pill
-  const navBtn = findById(root, 'set-nav-code-engine');
+  // 2. Mounted unified Code Engine & Routing card inside #view-providers, and duplicate #set-nav-routing hidden
   const pane = findById(root, 'set-pane-code-engine');
   const pill = findById(root, 'ce-chat-pill');
-  assert.ok(navBtn, 'Settings nav tab for Code Engine must be mounted');
-  assert.ok(pane, 'Settings pane for Code Engine must be mounted');
+  assert.ok(pane, 'Unified Code Engine card must be mounted inside #view-providers');
+  assert.strictEqual(pane.parentNode, provDetail, 'Code Engine card must live inside LLM Providers & Models');
+  assert.strictEqual(routingNav.style.display, 'none', 'Duplicate Settings Routing tab must be hidden');
   assert.ok(pill, 'Topbar quick toggle pill must be mounted');
   assert.ok(pill.textContent.includes('Classic'));
 
-  // 3. Verify studio.js includes 'code-engine' in SETTINGS_PANES so 'general' is NOT co-selected
-  const studioSrc = fs.readFileSync(path.join(__dirname, '..', 'akatikito', 'ui', 'studio.js'), 'utf8');
-  assert.ok(studioSrc.includes("'code-engine'"), "studio.js SETTINGS_PANES must include 'code-engine'");
+  // 3. Architect, Workers, and Fallback model pickers & load buttons all exist in the unified panel
+  assert.ok(findById(root, 'ce-fallback-model'), 'Fallback model input must exist in unified panel');
+  assert.ok(findById(root, 'ce-load-fallback'), 'Fallback load models button must exist');
 
   // 4. Both smart (Architect) and fast (Workers) model pickers & load buttons exist
   assert.ok(findById(root, 'ce-smart-model'), 'Smart model input must exist');

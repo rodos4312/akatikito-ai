@@ -287,6 +287,17 @@ def _finalize_foreground_turn(state: Any) -> None:
             return
 
 
+def _resolve_actual_model_and_provider(run_agent: Any, settings: Any, fallback_model: str, fallback_provider: str) -> tuple[str, str]:
+    actual_model = str(getattr(run_agent.config, "model", "") or fallback_model)
+    tier = str(getattr(run_agent, "_session_route_tier", "") or "")
+    actual_prov = fallback_provider
+    if tier == "smart" and getattr(settings, "smart_provider", "") and actual_model == getattr(settings, "smart_model", ""):
+        actual_prov = str(settings.smart_provider)
+    elif tier == "fast" and getattr(settings, "fast_provider", "") and actual_model == getattr(settings, "fast_model", ""):
+        actual_prov = str(settings.fast_provider)
+    return actual_model, actual_prov
+
+
 def run_chat_turn(
     state: Any,
     run_agent: Any,
@@ -304,14 +315,15 @@ def run_chat_turn(
     try:
         with project_lock(run_agent.ws.root):
             answer = run_agent.chat(text, attachments=attachment_blocks) if attachment_blocks else run_agent.chat(text)
+        actual_model, actual_prov = _resolve_actual_model_and_provider(run_agent, state.settings, model_name, provider)
         meta = {
-            "model": model_name,
-            "provider": provider,
+            "model": actual_model,
+            "provider": actual_prov,
             "checkpoint": run_agent.last_checkpoint,
             "usage": summarize_turn_delta(
                 tok_before,
                 run_agent.tokens,
-                (state.settings.model_prices or {}).get(model_name),
+                (state.settings.model_prices or {}).get(actual_model),
             ),
         }
         finish_run_for_agent(state, run_agent, answer=answer, err=None, meta=meta)

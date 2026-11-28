@@ -189,3 +189,12 @@ def test_doctor_reports_code_engine_mode_and_missing_fast_model(tmp_path):
     assert res["status"] == "warn"
     assert "Advanced" in res["message"]
     assert res["meta"]["workers"] == 3
+
+
+def test_session_runner_reports_actual_routed_model_and_provider():
+    from akatikito.session_runner import _resolve_actual_model_and_provider
+
+    st = Settings(provider="OpenRouter", model="fast-m", smart_provider="DeepSeek", smart_model="deepseek-reasoner")
+    ag = SimpleNamespace(config=Config(model="deepseek-reasoner"), _session_route_tier="smart")
+    m, p = _resolve_actual_model_and_provider(ag, st, "fast-m", "OpenRouter")
+    assert (m, p) == ("deepseek-reasoner", "DeepSeek")

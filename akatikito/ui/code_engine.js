@@ -49,6 +49,9 @@
       smartMod: '🧠 Μεγάλο Μοντέλο (Σχεδιασμός & Επίβλεψη)',
       fastProv: '⚡ Πάροχος Φθηνού / Γρήγορου (Workers)',
       fastMod: '⚡ Γρήγορο / Φθηνό Μοντέλο (Coding Workers)',
+      fbProv: '🛟 Εφεδρικός Πάροχος (Fallback, προαιρετικό)',
+      fbMod: '🛟 Εφεδρικό Μοντέλο (σε 429/5xx)',
+      noFb: '(Χωρίς εφεδρικό)',
       sameProv: '(Ίδιος με ενεργό)',
       saveBtn: '💾 Αποθήκευση Code Engine',
       loadBtn: '⟳ Φόρτωση μοντέλων',
@@ -79,6 +82,9 @@
       smartMod: '🧠 Smart Model (Planning & Review)',
       fastProv: '⚡ Fast / Cheap Provider (Workers)',
       fastMod: '⚡ Fast / Cheap Model (Coding Workers)',
+      fbProv: '🛟 Fallback Provider (Optional)',
+      fbMod: '🛟 Fallback Model (on 429/5xx)',
+      noFb: '(No fallback)',
       sameProv: '(Same as active)',
       saveBtn: '💾 Save Code Engine',
       loadBtn: '⟳ Load models',
@@ -221,11 +227,14 @@
     has_fast_model: false,
     smart_missing_key: false,
     fast_missing_key: false,
+    fallback_missing_key: false,
     configured_providers: [],
     smart_provider: '',
     smart_model: '',
     fast_provider: '',
     fast_model: '',
+    fallback_provider: '',
+    fallback_model: '',
   };
   const modelsCache = {};
   let lastPaneSig = '';
@@ -238,11 +247,14 @@
       state.has_fast_model,
       state.smart_missing_key,
       state.fast_missing_key,
+      state.fallback_missing_key,
       state.configured_providers,
       state.smart_provider,
       state.smart_model,
       state.fast_provider,
       state.fast_model,
+      state.fallback_provider,
+      state.fallback_model,
     ]);
   }
 
@@ -283,7 +295,7 @@
     return node;
   }
 
-  function buildProviderSelect(id, value) {
+  function buildProviderSelect(id, value, emptyLabel) {
     const sel = el('select', { id });
     const list = [''];
     const seen = new Set(['']);
@@ -298,7 +310,7 @@
     const missingVal = Boolean(value && !seen.has(value));
     if (missingVal) list.push(value);
     for (const p of list) {
-      const lbl = !p ? t('sameProv') : (missingVal && p === value ? `⚠ ${p}` : p);
+      const lbl = !p ? (emptyLabel || t('sameProv')) : (missingVal && p === value ? `⚠ ${p}` : p);
       const opt = el('option', { value: p }, [lbl]);
       if (p === value) opt.selected = true;
       sel.appendChild(opt);
@@ -392,8 +404,8 @@
     }
   }
 
-  function buildRoleRow(role, provLabel, modLabel, provVal, modVal, placeholder, fallbackList) {
-    const provSel = buildProviderSelect(`ce-${role}-provider`, provVal);
+  function buildRoleRow(role, provLabel, modLabel, provVal, modVal, placeholder, fallbackList, emptyProvLbl) {
+    const provSel = buildProviderSelect(`ce-${role}-provider`, provVal, emptyProvLbl);
     provSel.addEventListener('change', () => {
       state[`${role}_provider`] = provSel.value;
     });
@@ -429,6 +441,8 @@
       ['smart-model', state.smart_model],
       ['fast-provider', state.fast_provider],
       ['fast-model', state.fast_model],
+      ['fallback-provider', state.fallback_provider],
+      ['fallback-model', state.fallback_model],
     ];
     for (const [id, val] of pairs) {
       const node = document.getElementById(id);
@@ -436,22 +450,22 @@
     }
   }
 
+  function collectRolePayload() {
+    const out = {};
+    for (const role of ['smart', 'fast', 'fallback']) {
+      const p = document.getElementById(`ce-${role}-provider`);
+      const m = document.getElementById(`ce-${role}-model`);
+      if (p) out[`${role}_provider`] = p.value;
+      if (m) out[`${role}_model`] = m.value.trim();
+    }
+    return out;
+  }
+
   async function saveFromPanel(overrides) {
     const mode = (overrides && overrides.code_engine_mode) || state.mode;
     const workersSel = document.getElementById('ce-workers-select');
     const workers = (overrides && overrides.code_engine_workers) || Number((workersSel && workersSel.value) || state.workers || 2);
-    const sp = document.getElementById('ce-smart-provider');
-    const sm = document.getElementById('ce-smart-model');
-    const fp = document.getElementById('ce-fast-provider');
-    const fm = document.getElementById('ce-fast-model');
-    const payload = {
-      code_engine_mode: mode,
-      code_engine_workers: workers,
-      ...(sp ? { smart_provider: sp.value } : {}),
-      ...(sm ? { smart_model: sm.value.trim() } : {}),
-      ...(fp ? { fast_provider: fp.value } : {}),
-      ...(fm ? { fast_model: fm.value.trim() } : {}),
-    };
+    const payload = { code_engine_mode: mode, code_engine_workers: workers, ...collectRolePayload() };
     const apiFn = typeof window !== 'undefined' && typeof window.api === 'function' ? window.api : null;
     if (!apiFn) return;
     const res = await apiFn('/api/code_engine', payload);
@@ -568,11 +582,22 @@
         'deepseek-chat / gemini-2.5-flash / gpt-4.1-mini',
         SUGGESTED_FAST
       ),
+      buildRoleRow(
+        'fallback',
+        t('fbProv'),
+        t('fbMod'),
+        state.fallback_provider,
+        state.fallback_model,
+        'deepseek-chat / gemini-2.5-flash',
+        SUGGESTED_FAST,
+        t('noFb')
+      ),
     ]);
 
     const missingProvs = [
       state.smart_missing_key ? state.smart_provider : '',
       state.fast_missing_key ? state.fast_provider : '',
+      state.fallback_missing_key ? state.fallback_provider : '',
     ].filter(Boolean);
     const keyWarn = missingProvs.length
       ? el('div', { className: 'hint', style: 'color:var(--red, #e05555);font-weight:600' }, [
@@ -605,39 +630,24 @@
   }
 
   function ensureSettingsMount(force) {
-    const navList = document.getElementById('settings-md-list');
-    const routingNav = document.getElementById('set-nav-routing');
-    const routingPane = document.getElementById('set-pane-routing');
-    const detailWrap = routingPane && routingPane.parentNode;
-    if (!navList || !detailWrap) return;
+    // Keep all LLM/Provider/Model/Code Engine controls unified inside #view-providers, not duplicated in Settings.
+    const oldRoutingNav = document.getElementById('set-nav-routing');
+    if (oldRoutingNav && oldRoutingNav.style) oldRoutingNav.style.display = 'none';
+    const oldCeNav = document.getElementById('set-nav-code-engine');
+    if (oldCeNav && oldCeNav.parentNode) oldCeNav.parentNode.removeChild(oldCeNav);
 
-    let navBtn = document.getElementById('set-nav-code-engine');
-    if (!navBtn) {
-      navBtn = el(
-        'button',
-        {
-          className: 'md-item',
-          id: 'set-nav-code-engine',
-          role: 'tab',
-          'aria-selected': 'false',
-          onClick: () => {
-            if (typeof window.selectSettingsPane === 'function') window.selectSettingsPane('code-engine');
-          },
-        },
-        [el('span', { id: 'set-nav-code-engine-lbl' }, [t('tab')])]
-      );
-      if (routingNav && routingNav.nextSibling) navList.insertBefore(navBtn, routingNav.nextSibling);
-      else navList.appendChild(navBtn);
-    } else {
-      const lbl = document.getElementById('set-nav-code-engine-lbl');
-      if (lbl) lbl.textContent = t('tab');
-    }
+    const viewProv = document.getElementById('view-providers');
+    const detailWrap = (viewProv && typeof viewProv.querySelector === 'function' && viewProv.querySelector('.md-detail')) || viewProv;
+    if (!detailWrap) return;
 
     let pane = document.getElementById('set-pane-code-engine');
     if (!pane) {
-      pane = el('div', { className: 'menu-card', id: 'set-pane-code-engine', style: 'display:none' });
+      pane = el('div', { className: 'menu-card', id: 'set-pane-code-engine', style: 'margin-top:12px' });
+      detailWrap.appendChild(pane);
+    } else if (pane.parentNode !== detailWrap) {
       detailWrap.appendChild(pane);
     }
+    pane.style.display = 'flex';
     renderSettingsPaneContent(force);
   }
 
@@ -660,11 +670,14 @@
       has_fast_model: ce.has_fast_model !== undefined ? Boolean(ce.has_fast_model) : Boolean(s.fast_model),
       smart_missing_key: Boolean(ce.smart_missing_key),
       fast_missing_key: Boolean(ce.fast_missing_key),
+      fallback_missing_key: Boolean(ce.fallback_missing_key),
       configured_providers: Array.isArray(ce.configured_providers) ? ce.configured_providers.slice() : state.configured_providers,
       smart_provider: s.smart_provider !== undefined ? String(s.smart_provider || '') : state.smart_provider,
       smart_model: s.smart_model !== undefined ? String(s.smart_model || '') : state.smart_model,
       fast_provider: s.fast_provider !== undefined ? String(s.fast_provider || '') : state.fast_provider,
       fast_model: s.fast_model !== undefined ? String(s.fast_model || '') : state.fast_model,
+      fallback_provider: s.fallback_provider !== undefined ? String(s.fallback_provider || '') : state.fallback_provider,
+      fallback_model: s.fallback_model !== undefined ? String(s.fallback_model || '') : state.fallback_model,
     };
     ensureSettingsMount(force);
     renderTopbarPill();
