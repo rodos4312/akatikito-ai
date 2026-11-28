@@ -26,13 +26,13 @@ class ApprovalBroker:
         with self._lock:
             return [dict(v['view']) for v in self._pending.values() if not v['event'].is_set()]
 
-    def request(self,root,kind,details,risk='normal',autonomous=False,stopped=lambda:False):
+    def request(self,root,kind,details,risk='normal',autonomous=False,stopped=lambda:False,session_id=''):
         if stopped():return False
         key = self.key(root,kind,details)
         if risk=='safe' or risk!='dangerous' and (autonomous or key in self.allowed):
             return True
         ticket = uuid.uuid4().hex
-        view = {'id':ticket,'kind':kind,'details':details,'risk':risk,'project':str(root)}
+        view = {'id':ticket,'kind':kind,'details':details,'risk':risk,'project':str(root),'session_id':str(session_id or '')}
         item = {'event':threading.Event(),'allowed':False,'view':view,'key':key}
         with self._lock:self._pending[ticket]=item
         self.notify()
@@ -55,6 +55,10 @@ class ApprovalBroker:
             item['event'].set()
         return True
 
-    def cancel(self):
+    def cancel(self, session_id: str | None = None):
+        sid = str(session_id or '').strip() if session_id is not None else ''
         with self._lock:
-            for item in self._pending.values():item['allowed']=False;item['event'].set()
+            for item in self._pending.values():
+                if sid and item['view'].get('session_id') != sid:
+                    continue
+                item['allowed']=False;item['event'].set()

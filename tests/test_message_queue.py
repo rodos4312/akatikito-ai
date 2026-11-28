@@ -81,3 +81,17 @@ def test_multiclient_poll_does_not_steal_events():
     dummy.push("done")
     assert [e["kind"] for e in dummy.poll(2)["events"]] == ["done"]
     assert [e["kind"] for e in dummy.poll(2)["events"]] == ["done"]
+
+
+def test_per_session_queue_isolation():
+    q = ChatMessageQueue()
+    q.enqueue("tab1 msg", session_key="proj::s1")
+    q.enqueue("tab2 msg", session_key="proj::s2")
+
+    assert [it["text"] for it in q.list_items("proj::s1")] == ["tab1 msg"]
+    assert [it["text"] for it in q.list_items("proj::s2")] == ["tab2 msg"]
+
+    popped = q.pop_next("proj::s2")
+    assert popped is not None and popped["text"] == "tab2 msg"
+    assert q.list_items("proj::s2") == []
+    assert [it["text"] for it in q.list_items("proj::s1")] == ["tab1 msg"]

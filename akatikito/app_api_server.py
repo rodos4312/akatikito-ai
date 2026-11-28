@@ -232,18 +232,26 @@ def _post_disk_cleanup_reveal(state: AppState, d: dict) -> dict:
 
 
 def _post_queue_list(state: AppState, _d: dict) -> dict:
-    return {"ok": True, "queued_messages": state.msg_queue.list_items()}
+    from .message_queue import active_queue_key
+
+    return {"ok": True, "queued_messages": state.msg_queue.list_items(active_queue_key(state))}
 
 
 def _post_queue_remove(state: AppState, d: dict) -> dict:
-    removed = state.msg_queue.remove(str(d.get("id") or ""))
-    items = state.msg_queue.list_items()
+    from .message_queue import active_queue_key
+
+    skey = active_queue_key(state)
+    removed = state.msg_queue.remove(str(d.get("id") or ""), session_key=skey)
+    items = state.msg_queue.list_items(skey)
     state.push("queue_changed", items=items)
     return {"ok": True, "removed": removed, "queued_messages": items}
 
 
 def _post_queue_clear(state: AppState, _d: dict) -> dict:
-    cleared = state.msg_queue.clear()
+    from .message_queue import active_queue_key
+
+    skey = active_queue_key(state)
+    cleared = state.msg_queue.clear(session_key=skey)
     state.push("queue_changed", items=[])
     return {"ok": True, "cleared": cleared, "queued_messages": []}
 

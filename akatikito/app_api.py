@@ -123,7 +123,8 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
 
     def _bind_permissions(self, agent):
         agent.mcp=self.mcp
-        agent.ws.external_guard=lambda kind,details:self.approvals.request(agent.ws.root,kind,details,stopped=lambda:agent._stop)
+        _sid=lambda:getattr(agent,'_session_id','')
+        agent.ws.external_guard=lambda kind,details:self.approvals.request(agent.ws.root,kind,details,stopped=lambda:agent._stop,session_id=_sid())
         price_key=lambda:self.settings.provider+'|'+agent.config.base_url+'|'+agent.config.model
         agent.before_model=lambda:self.usage_ledger.check(self.settings.daily_budget,agent.cache_id,self.settings.model_prices.get(price_key()))
         agent.usage_hook=lambda usage:self.usage_ledger.record(
@@ -134,7 +135,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         def cmd_guard(command, risk):
             ok, reason = self.check_profile_access(tool_name='run_command', project_path=agent.ws.root)
             if not ok: raise PermissionError(reason)
-            return self.approvals.request(agent.ws.root,'command',{'command':command},risk,autonomous=self.settings.autonomous,stopped=lambda:agent._stop)
+            return self.approvals.request(agent.ws.root,'command',{'command':command},risk,autonomous=self.settings.autonomous,stopped=lambda:agent._stop,session_id=_sid())
         agent.ws.command_guard = cmd_guard
         def review(target,original,updated):
             ok, reason = self.check_profile_access(tool_name='write_file', project_path=target)
@@ -152,7 +153,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                     updated.decode('utf-8-sig',errors='replace').splitlines(True),fromfile=str(target),tofile=str(target)))
                 if len(text)>120000:raise PermissionError('Η διαφορά ξεπερνά το όριο πλήρους προεπισκόπησης 120000 χαρακτήρων. Κάνε μικρότερη αλλαγή.')
             return self.approvals.request(agent.ws.root,'write',{'path':agent.ws.relative(target),
-                'sha256':sha,'diff':text[:120000]},stopped=lambda:agent._stop)
+                'sha256':sha,'diff':text[:120000]},stopped=lambda:agent._stop,session_id=_sid())
         agent.ws.review_write = review
 
     def answer_approval(self, ticket, allow=False, always=False, autonomous=False):
@@ -465,7 +466,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         gateway=self.gateway.status()
         remote_approvals=[{**row,"id":"gateway:"+row["id"],"channel":True} for row in gateway.get("approvals",[])]
         return {
-            "gateway": gateway, "queued_messages": self.msg_queue.list_items(),
+            "gateway": gateway, "queued_messages": self.msg_queue.list_items(__import__('akatikito.message_queue', fromlist=['active_queue_key']).active_queue_key(self)),
             "app_root": str(APP_ROOT),
             "connected": agent is not None,
             "fast_provider": self.settings.fast_provider,
@@ -586,6 +587,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         provider = self.settings.provider
         self.transcript.append({"role": "user", "text": text, "attachments":attachment_names})
         self._save_session()
+        self.agent._session_id = str(self.session_id or "")
         self.push("user", text=text)
 
         run_agent = self.agent
@@ -613,7 +615,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
 
     def stop(self) -> dict:
         self.stop_flag = True
-        self.approvals.cancel()
+        self.approvals.cancel(session_id=self.session_id or None)
         scheduled = getattr(self, "_scheduled_active", None)
         if scheduled is not None:
             try:

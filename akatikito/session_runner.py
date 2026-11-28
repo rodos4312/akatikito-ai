@@ -126,26 +126,52 @@ def _attach_agent_ui(state: Any, agent: Any) -> None:
         agent._ui_sub = agent.events.subscribe(state.emit_event)
 
 
+_BG_WRITE_TOOLS = frozenset((
+    "edit_file", "replace_symbol", "write_file",
+    "create_word_document", "create_excel_sheet", "create_pdf_document", "convert_data_file",
+))
+
+
+def _record_bg_file(slot: BackgroundSessionSlot, data: dict) -> None:
+    if data.get("name") not in _BG_WRITE_TOOLS:
+        return
+    res_str = str(data.get("result", ""))
+    if not (res_str.startswith(("ΕΓΙΝΕ", "OK:")) or data.get("recovery_required")):
+        return
+    paths = data.get("paths") or ([data.get("path")] if data.get("path") else [])
+    action = (
+        "ατελής επαναφορά" if data.get("recovery_required")
+        else ("νέο" if data.get("name") != "edit_file" and data.get("name") != "replace_symbol" else "αλλαγή")
+    )
+    for rel in paths:
+        if not rel:
+            continue
+        rel_s = str(rel)
+        slot.files = [f for f in slot.files if f.get("path") != rel_s]
+        slot.files.insert(0, {"path": rel_s, "action": action})
+
+
 def _make_bg_listener(slot: BackgroundSessionSlot):
-    """Capture background progress events so switching back restores the live activity trail."""
+    """Capture background progress, reasoning & modified files so switching back restores full live state."""
     def _on_event(event: Any) -> None:
         kind = getattr(event, "kind", "")
         data = getattr(event, "data", None) or {}
         if kind == "stream_start":
-            slot.streaming = {"text": "", "reasoning": "", "status": "streaming", "model": data.get("model", "")}
+            slot.streaming = {"id": data.get("stream_id", ""), "text": "", "reasoning": "", "status": "active", "model": data.get("model", "")}
             return
-        if kind == "stream_delta":
+        if kind in ("stream_delta", "stream_reasoning", "stream_end"):
             if slot.streaming is None:
-                slot.streaming = {"text": "", "reasoning": "", "status": "streaming", "model": ""}
-            if data.get("channel") == "reasoning":
+                slot.streaming = {"id": data.get("stream_id", ""), "text": "", "reasoning": "", "status": "active", "model": ""}
+            if kind == "stream_reasoning" or data.get("channel") == "reasoning":
                 slot.streaming["reasoning"] = slot.streaming.get("reasoning", "") + str(data.get("text", ""))
-            else:
+            elif kind == "stream_delta":
                 slot.streaming["text"] = slot.streaming.get("text", "") + str(data.get("text", ""))
+            else:
+                st = str(data.get("status", "complete"))
+                slot.streaming = None if st == "tools" else {**slot.streaming, "status": st}
             return
-        if kind == "stream_end":
-            if slot.streaming is not None:
-                slot.streaming["status"] = str(data.get("status", "complete"))
-            return
+        if kind == "tool_result":
+            _record_bg_file(slot, data)
         if kind:
             slot.bg_events.append({"kind": kind, "data": dict(data)})
             if len(slot.bg_events) > 80:
@@ -186,6 +212,7 @@ def park_active_run(state: Any) -> BackgroundSessionSlot | None:
     if hasattr(state.agent, "events"):
         slot.sub_token = state.agent.events.subscribe(_make_bg_listener(slot))
     state.agent._bg_slot = slot
+    state.agent._session_id = sid
     ensure_bg_store(state)[session_key(root, sid)] = slot
     try:
         save_slot_to_disk(slot)
@@ -253,13 +280,21 @@ def finish_run_for_agent(state: Any, run_agent: Any, *, answer: str | None, err:
     key = session_key(slot.root, slot.session_id)
     ensure_bg_store(state).pop(key, None)
     ensure_unread_set(state).add(key)
-    state.push("bg_session_done", session_id=slot.session_id, project=str(slot.root), error=err or "")
+    first_user = next((m.get("text", "") for m in slot.transcript if m.get("role") == "user"), "")
+    title = (first_user[:50] or slot.root.name)
+    state.push("bg_session_done", session_id=slot.session_id, project=str(slot.root), title=title, error=err or "")
 
 
 def annotate_session_rows(state: Any, rows: list[dict]) -> list[dict]:
-    """Attach live `running` and `unread` flags to session rows for MEU/Codex sidebar indicators."""
+    """Attach live `running`, `unread`, and `needs_approval` flags to session rows."""
     runs = ensure_bg_store(state)
     unread = ensure_unread_set(state)
+    approvals = getattr(state, "approvals", None)
+    waiting_sids = {
+        str(p.get("session_id") or "")
+        for p in (approvals.pending() if approvals is not None else [])
+        if p.get("session_id")
+    }
     fg_key = (
         session_key(state.agent.ws.root, state.session_id)
         if (state.agent is not None and state.session_id)
@@ -276,6 +311,7 @@ def annotate_session_rows(state: Any, rows: list[dict]) -> list[dict]:
             **row,
             "running": is_fg_running or is_bg_running,
             "unread": key in unread and not is_fg_running,
+            "needs_approval": str(row.get("id", "")) in waiting_sids,
         })
     for key, slot in runs.items():
         if key in seen or not slot.busy:
@@ -290,6 +326,7 @@ def annotate_session_rows(state: Any, rows: list[dict]) -> list[dict]:
             "pinned": False,
             "running": True,
             "unread": False,
+            "needs_approval": slot.session_id in waiting_sids,
         })
     return out
 

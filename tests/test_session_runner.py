@@ -162,13 +162,41 @@ def test_park_persists_to_disk_captures_bg_events_and_allows_parallel_sessions(t
     synth = annotate_session_rows(state, [])
     assert len(synth) == 1 and synth[0]["id"] == sid and synth[0]["running"] is True
 
-    # Background events & streaming deltas are captured while parked
+    # Background events, reasoning & modified files are captured while parked
     agent.events.emit("tool_start", name="run_command", args={"command": "build"})
-    agent.events.emit("stream_start", model="m1")
-    agent.events.emit("stream_delta", text="hello ", channel="text")
-    assert len(slot.bg_events) == 1
+    agent.events.emit("tool_result", name="write_file", path="app.apk", result="ΕΓΙΝΕ")
+    agent.events.emit("stream_start", stream_id="s1", model="m1")
+    agent.events.emit("stream_reasoning", stream_id="s1", text="thinking...")
+    agent.events.emit("stream_delta", stream_id="s1", text="hello ")
+    assert len(slot.bg_events) == 2
     assert slot.bg_events[0]["kind"] == "tool_start"
     assert slot.streaming["text"] == "hello "
+    assert slot.streaming["reasoning"] == "thinking..."
+    assert slot.files[0]["path"] == "app.apk"
+
+    # Scoped approvals: cancelling sessB does NOT cancel sessA's pending approval
+    import threading
+    from akatikito.approvals import ApprovalBroker
+
+    broker = ApprovalBroker(timeout=5)
+    got = []
+    t_app = threading.Thread(
+        target=lambda: got.append(broker.request(root, "command", {"command": "rm -rf"}, "dangerous", session_id=sid))
+    )
+    t_app.start()
+    waiter = threading.Event()
+    for _ in range(100):
+        if broker.pending():
+            break
+        waiter.wait(0.01)
+    state.approvals = broker
+    attn_rows = annotate_session_rows(state, [])
+    assert attn_rows[0]["needs_approval"] is True
+    broker.cancel(session_id="other_session")
+    assert len(broker.pending()) == 1  # untouched!
+    broker.cancel(session_id=sid)
+    t_app.join(timeout=3)
+    assert got == [False]
 
     # Pop restores live slot and detaches bg listener
     restored = pop_background_run(state, root, sid)
