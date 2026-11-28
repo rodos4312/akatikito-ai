@@ -416,7 +416,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             from . import advanced
             self.agent._blocked_advanced_tools = advanced.blocked_tools(updated)
             self.agent.ws.advanced_settings = updated
-            self.agent.events.subscribe(self.emit_event)
+            self.agent._ui_sub = self.agent.events.subscribe(self.emit_event)
             self._bind_permissions(self.agent)
             self.store = SessionStore(project)
             self.session_id = None
@@ -474,6 +474,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             "smart_model": self.settings.smart_model,
             "fallback_provider": self.settings.fallback_provider,
             "fallback_model": self.settings.fallback_model, "code_engine": self._ce_status(agent),
+            "suggested_project_focus": getattr(self, "suggested_project_focus", None),
             "busy": self.busy,
             "project": str(agent.ws.root) if agent else self.settings.project,
             "recent_projects": list(self.settings.recent_projects),
@@ -587,32 +588,14 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         self._save_session()
         self.push("user", text=text)
 
-        def run() -> None:
-            try:
-                from .process_lock import project_lock
-                from .usage_ledger import summarize_turn_delta
-                tok_before = dict(self.agent.tokens)
-                with project_lock(self.agent.ws.root): answer = self.agent.chat(text,attachments=attachment_blocks) if attachment_blocks else self.agent.chat(text)
-                self.transcript.append({"role": "assistant", "text": answer or "(χωρίς απάντηση)", "model": model_name, "provider": provider, 'checkpoint':self.agent.last_checkpoint, 'usage': summarize_turn_delta(tok_before, self.agent.tokens, (self.settings.model_prices or {}).get(model_name))})
-                self.push("answer", text=answer)
-                self._save_session()
-            except Exception as exc:  # noqa: BLE001
-                self.error = f"{type(exc).__name__}: {exc}"
-                self.push("fatal", text=self.error)
-            finally:
-                try:
-                    self._save_session()
-                except Exception as exc:
-                    self.error = f"Δεν αποθηκεύτηκε η συνομιλία: {exc}"
-                self.busy = False
-                self.push("done")
-                if not self.stop_flag:
-                    try:
-                        from .message_queue import drain_message_queue
-                        if not drain_message_queue(self): self._drain_auto_tasks()
-                    except Exception: pass
-
-        threading.Thread(target=run, daemon=True).start()
+        run_agent = self.agent
+        self.suggested_project_focus = None
+        from .session_runner import run_chat_turn
+        threading.Thread(
+            target=run_chat_turn,
+            args=(self, run_agent, text, attachment_blocks, model_name, provider),
+            daemon=True,
+        ).start()
         out = {"ok": True, "conversation_changed": True, "last_seq": boundary_seq} if routed else {"ok": True}
         self.submissions.record(submission_id, out)
         return out

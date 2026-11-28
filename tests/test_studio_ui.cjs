@@ -178,8 +178,8 @@ vm.runInContext(studioCode, context);
   // 7. MEU/Codex grouped sessions by project + pinned + show-more + 50px icon rail CSS
   const sessBox = document.createElement('div');
   const sampleSessions = [
-    { id: 's1', title: 'Chat A1', project: '/p/alpha', project_name: 'alpha', pinned: false },
-    { id: 's2', title: 'Chat B1', project: '/p/beta', project_name: 'beta', pinned: true },
+    { id: 's1', title: 'Chat A1', project: '/p/alpha', project_name: 'alpha', pinned: false, running: true },
+    { id: 's2', title: 'Chat B1', project: '/p/beta', project_name: 'beta', pinned: true, unread: true },
     { id: 's3', title: 'Chat B2', project: '/p/beta', project_name: 'beta', pinned: false },
     { id: 's4', title: 'Chat B3', project: '/p/beta', project_name: 'beta', pinned: false },
     { id: 's5', title: 'Chat B4', project: '/p/beta', project_name: 'beta', pinned: false },
@@ -199,6 +199,10 @@ vm.runInContext(studioCode, context);
   assert(dump.includes('Καρφιτσωμένα'), 'Pinned section must render');
   assert(dump.includes('Έργα'), 'Projects section must render');
   assert(dump.includes('Εμφάνιση περισσότερων (+1)'), 'Show more button must render for >5 chats');
+  const classDump = (n) => (n.className || '') + '|' + (n.children || []).map(classDump).join('|');
+  const clsAll = classDump(sessBox);
+  assert(clsAll.includes('sess-spin'), 'Running session must render spinner');
+  assert(clsAll.includes('sess-unread'), 'Unread session must render unread dot');
   const css = fs.readFileSync(path.join(__dirname, '../akatikito/ui/studio.css'), 'utf8');
   assert(css.includes('grid-template-columns: 50px minmax(0, 1fr)'), '50px MEU/Codex icon rail grid must exist');
   const filesJs = fs.readFileSync(path.join(__dirname, '../akatikito/ui/files.js'), 'utf8');

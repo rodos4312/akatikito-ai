@@ -1,0 +1,326 @@
+"""Background Session Runner & Projects Hub Auto-Focus detector.
+
+Allows opening another chat or starting a new chat while an existing chat
+continues running safely in the background (with per-session agent, transcript,
+running spinner & unread completion badge).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .projects_hub import _IGNORED_DIRS, is_projects_hub_root
+from .sessions import SessionStore
+
+
+def session_key(root: Path | str, session_id: str) -> tuple[str, str]:
+    try:
+        norm_root = str(Path(root).expanduser().resolve()).casefold()
+    except OSError:
+        norm_root = str(root).casefold()
+    return (norm_root, str(session_id or ""))
+
+
+@dataclass
+class BackgroundSessionSlot:
+    session_id: str
+    root: Path
+    agent: Any
+    store: SessionStore
+    transcript: list[dict] = field(default_factory=list)
+    files: list[dict] = field(default_factory=list)
+    streaming: dict | None = None
+    busy: bool = True
+    error: str = ""
+    stop_flag: bool = False
+    unread: bool = False
+    started_at: float = 0.0
+    sub_token: Any = None
+
+
+def ensure_bg_store(state: Any) -> dict[tuple[str, str], BackgroundSessionSlot]:
+    runs = getattr(state, "_bg_runs", None)
+    if runs is None:
+        runs = {}
+        state._bg_runs = runs
+    return runs
+
+
+def ensure_unread_set(state: Any) -> set[tuple[str, str]]:
+    unread = getattr(state, "_unread_sessions", None)
+    if unread is None:
+        unread = set()
+        state._unread_sessions = unread
+    return unread
+
+
+def save_slot_to_disk(slot: BackgroundSessionSlot) -> None:
+    if slot.store is None or slot.agent is None or not slot.session_id:
+        return
+    slot.store.save(
+        slot.session_id,
+        messages=slot.agent.messages,
+        tokens=slot.agent.tokens,
+        transcript=slot.transcript,
+        repair=slot.agent.repair.snapshot(),
+        task_state=slot.agent.task.snapshot(),
+        request_cache={
+            "key": slot.agent.cache_id,
+            "context": slot.agent.context.snapshot_transport(slot.agent.messages),
+        },
+        files=slot.files,
+    )
+
+
+def clone_fresh_agent(state: Any, root: Path) -> Any:
+    """Create a fresh Akatikito instance for foreground while a background run keeps its own agent."""
+    from . import advanced
+    from .agent import Akatikito
+    from .config import Config
+
+    src = state.agent.config
+    cfg = Config(
+        model=getattr(state.agent, "_default_model_name", src.model),
+        fast_provider=src.fast_provider,
+        fast_model=src.fast_model,
+        fast_base_url=src.fast_base_url,
+        fast_api_key=src.fast_api_key,
+        smart_provider=src.smart_provider,
+        smart_model=src.smart_model,
+        smart_base_url=src.smart_base_url,
+        smart_api_key=src.smart_api_key,
+        fallback_provider=src.fallback_provider,
+        fallback_model=src.fallback_model,
+        fallback_base_url=src.fallback_base_url,
+        fallback_api_key=src.fallback_api_key,
+        base_url=getattr(state.agent, "_default_base_url", src.base_url),
+        api_key=getattr(state.agent, "_default_api_key", src.api_key),
+        max_steps=src.max_steps,
+        verify_command=src.verify_command,
+        checkpoints=src.checkpoints,
+        code_engine_mode=state.settings.code_engine_mode,
+        code_engine_workers=state.settings.code_engine_workers,
+        ui_language=state.settings.ui_language,
+        notes_folder=state.settings.notes_folder,
+        email_account_path=src.email_account_path,
+    )
+    fresh = Akatikito(root=str(root), config=cfg)
+    fresh._blocked_advanced_tools = advanced.blocked_tools(state.settings)
+    fresh.ws.advanced_settings = state.settings
+    fresh._ui_sub = fresh.events.subscribe(state.emit_event)
+    state._bind_permissions(fresh)
+    return fresh
+
+
+def _detach_agent_ui(agent: Any) -> None:
+    sub = getattr(agent, "_ui_sub", None)
+    if sub is not None and hasattr(agent, "events") and hasattr(agent.events, "unsubscribe"):
+        agent.events.unsubscribe(sub)
+        agent._ui_sub = None
+
+
+def _attach_agent_ui(state: Any, agent: Any) -> None:
+    if getattr(agent, "_ui_sub", None) is None and hasattr(agent, "events"):
+        agent._ui_sub = agent.events.subscribe(state.emit_event)
+
+
+def park_active_run(state: Any) -> BackgroundSessionSlot | None:
+    """Move the currently running foreground chat into _bg_runs so the user can switch chats freely."""
+    if not getattr(state, "busy", False) or state.agent is None:
+        return None
+    if not state.session_id and state.store is not None:
+        state.session_id = state.store.create()
+    sid = str(state.session_id or "")
+    if not sid:
+        return None
+    root = Path(state.agent.ws.root).resolve()
+    slot = BackgroundSessionSlot(
+        session_id=sid,
+        root=root,
+        agent=state.agent,
+        store=state.store or SessionStore(root),
+        transcript=state.transcript,
+        files=state.files,
+        streaming=state.streaming,
+        busy=True,
+        error=state.error,
+        stop_flag=state.stop_flag,
+        started_at=getattr(state, "started_at", 0.0),
+    )
+    _detach_agent_ui(state.agent)
+    state.agent._bg_slot = slot
+    ensure_bg_store(state)[session_key(root, sid)] = slot
+    state.busy = False
+    state.streaming = None
+    state.stop_flag = False
+    state.error = ""
+    return slot
+
+
+def pop_background_run(state: Any, root: Path, session_id: str) -> BackgroundSessionSlot | None:
+    """If the requested session is currently running in the background, bring it back to foreground."""
+    runs = ensure_bg_store(state)
+    key = session_key(root, session_id)
+    slot = runs.pop(key, None)
+    ensure_unread_set(state).discard(key)
+    if slot is None:
+        return None
+    slot.unread = False
+    if hasattr(slot.agent, "_bg_slot"):
+        slot.agent._bg_slot = None
+    _attach_agent_ui(state, slot.agent)
+    state.agent = slot.agent
+    state.store = slot.store
+    state.session_id = slot.session_id
+    state.transcript = slot.transcript
+    state.files = slot.files
+    state.streaming = slot.streaming
+    state.busy = slot.busy
+    state.error = slot.error
+    state.stop_flag = slot.stop_flag
+    state.started_at = slot.started_at
+    return slot
+
+
+def finish_run_for_agent(state: Any, run_agent: Any, *, answer: str | None, err: str | None, meta: dict) -> None:
+    """Finalize a turn whether run_agent is still in foreground or was parked in background."""
+    slot: BackgroundSessionSlot | None = getattr(run_agent, "_bg_slot", None)
+    if slot is None and state.agent is run_agent:
+        if answer is not None:
+            state.transcript.append({"role": "assistant", "text": answer or "(χωρίς απάντηση)", **meta})
+            state.push("answer", text=answer)
+            state._save_session()
+        elif err is not None:
+            state.error = err
+            state.push("fatal", text=err)
+        return
+    if slot is None:
+        return
+    if answer is not None:
+        slot.transcript.append({"role": "assistant", "text": answer or "(χωρίς απάντηση)", **meta})
+    elif err is not None:
+        slot.error = err
+    slot.busy = False
+    slot.streaming = None
+    slot.unread = True
+    try:
+        save_slot_to_disk(slot)
+    except (OSError, ValueError) as save_exc:
+        slot.error = slot.error or f"Δεν αποθηκεύτηκε η συνομιλία: {save_exc}"
+    key = session_key(slot.root, slot.session_id)
+    ensure_bg_store(state).pop(key, None)
+    ensure_unread_set(state).add(key)
+    state.push("bg_session_done", session_id=slot.session_id, project=str(slot.root), error=err or "")
+
+
+def annotate_session_rows(state: Any, rows: list[dict]) -> list[dict]:
+    """Attach live `running` and `unread` flags to session rows for MEU/Codex sidebar indicators."""
+    runs = ensure_bg_store(state)
+    unread = ensure_unread_set(state)
+    fg_key = (
+        session_key(state.agent.ws.root, state.session_id)
+        if (state.agent is not None and state.session_id)
+        else None
+    )
+    out: list[dict] = []
+    for row in rows:
+        key = session_key(row.get("project", ""), row.get("id", ""))
+        is_fg_running = bool(state.busy and fg_key == key)
+        is_bg_running = bool(key in runs and runs[key].busy)
+        out.append({
+            **row,
+            "running": is_fg_running or is_bg_running,
+            "unread": key in unread and not is_fg_running,
+        })
+    return out
+
+
+def snapshot_hub_subdirs(root: Path, settings: Any) -> set[str] | None:
+    """Capture existing direct child folders when working in the Projects Hub root."""
+    if not is_projects_hub_root(root, settings):
+        return None
+    try:
+        return {
+            p.name.casefold()
+            for p in Path(root).iterdir()
+            if p.is_dir() and p.name not in _IGNORED_DIRS and not p.name.startswith(".")
+        }
+    except OSError:
+        return None
+
+
+def detect_created_project_dir(root: Path, settings: Any, before: set[str] | None) -> dict | None:
+    """If a single brand-new project subfolder was created in the Projects Hub during this turn, return it."""
+    if before is None or not is_projects_hub_root(root, settings):
+        return None
+    try:
+        created = [
+            p.resolve()
+            for p in Path(root).iterdir()
+            if p.is_dir()
+            and p.name not in _IGNORED_DIRS
+            and not p.name.startswith(".")
+            and p.name.casefold() not in before
+        ]
+    except OSError:
+        return None
+    if len(created) == 1:
+        return {"path": str(created[0]), "name": created[0].name}
+    return None
+
+
+def _finalize_foreground_turn(state: Any) -> None:
+    try:
+        state._save_session()
+    except (OSError, ValueError, RuntimeError) as exc:
+        state.error = f"Δεν αποθηκεύτηκε η συνομιλία: {exc}"
+    state.busy = False
+    state.push("done")
+    if not state.stop_flag:
+        try:
+            from .message_queue import drain_message_queue
+
+            if not drain_message_queue(state):
+                state._drain_auto_tasks()
+        except Exception:  # quality: allow BLE001 — queue/auto-task drain must not crash worker thread
+            return
+
+
+def run_chat_turn(
+    state: Any,
+    run_agent: Any,
+    text: str,
+    attachment_blocks: list,
+    model_name: str,
+    provider: str,
+) -> None:
+    """Execute one chat turn with full support for background parking and Projects Hub auto-focus."""
+    from .process_lock import project_lock
+    from .usage_ledger import summarize_turn_delta
+
+    hub_before = snapshot_hub_subdirs(run_agent.ws.root, state.settings)
+    tok_before = dict(run_agent.tokens)
+    try:
+        with project_lock(run_agent.ws.root):
+            answer = run_agent.chat(text, attachments=attachment_blocks) if attachment_blocks else run_agent.chat(text)
+        meta = {
+            "model": model_name,
+            "provider": provider,
+            "checkpoint": run_agent.last_checkpoint,
+            "usage": summarize_turn_delta(
+                tok_before,
+                run_agent.tokens,
+                (state.settings.model_prices or {}).get(model_name),
+            ),
+        }
+        finish_run_for_agent(state, run_agent, answer=answer, err=None, meta=meta)
+        created = detect_created_project_dir(run_agent.ws.root, state.settings, hub_before)
+        if created and state.agent is run_agent:
+            state.suggested_project_focus = created
+            state.push("project_focus_suggested", **created)
+    except Exception as exc:  # quality: allow BLE001 — turn boundary reports any failure cleanly to UI
+        finish_run_for_agent(state, run_agent, answer=None, err=f"{type(exc).__name__}: {exc}", meta={})
+    finally:
+        if getattr(run_agent, "_bg_slot", None) is None and state.agent is run_agent:
+            _finalize_foreground_turn(state)

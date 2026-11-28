@@ -46,13 +46,16 @@ class SessionsUpgradeStateMixin:
         return list(dict.fromkeys(roots))
 
     def sessions(self) -> list[dict]:
+        from .session_runner import annotate_session_rows
+
         rows = []
         for root in self._session_roots():
             if self.self_update and root == self.self_update.stage:
                 continue
             for row in SessionStore(root).list():
                 rows.append({**row, "project": str(root), "project_name": root.name})
-        return sorted(rows, key=lambda r: (bool(r.get("pinned")), r["updated_at"]), reverse=True)
+        ordered = sorted(rows, key=lambda r: (bool(r.get("pinned")), r["updated_at"]), reverse=True)
+        return annotate_session_rows(self, ordered)
 
     def pin_session(self, session_id: str, pinned: bool, project: str = "") -> dict:
         if not session_id or not str(session_id).isalnum():
@@ -117,27 +120,53 @@ class SessionsUpgradeStateMixin:
                 except (ValueError, TypeError, OSError, PermissionError, KeyError):
                     continue
 
-    def open_session(self, session_id: str, project: str = "") -> dict:
-        if self.busy or self.self_update:
-            return {"error": "Περίμενε ή ολοκλήρωσε πρώτα την αυτοαναβάθμιση."}
+    def _ensure_agent_for_session(self, root: Path, parked) -> dict | None:
+        from .session_runner import clone_fresh_agent
+
+        if parked is not None and self.agent is not None and self.agent.ws.root == root:
+            self.agent = clone_fresh_agent(self, root)
+            return None
+        if self.agent is None or self.agent.ws.root != root:
+            res = self.connect(
+                self.settings.provider, self.settings.base_url, self.settings.model,
+                "", str(root), self.settings.max_steps, self.settings.verify_command,
+            )
+            return res if res.get("error") else None
+        return None
+
+    def _resolve_session_root(self, session_id: str, project: str) -> tuple[Path | None, str | None]:
+        if self.self_update:
+            return None, "Περίμενε ή ολοκλήρωσε πρώτα την αυτοαναβάθμιση."
         if not session_id or not session_id.isalnum():
-            return {"error": "Μη έγκυρη συνεδρία."}
+            return None, "Μη έγκυρη συνεδρία."
         root = Path(project).resolve() if project else (self.store.root if self.store else Path(self.settings.project or _app_root()).resolve())
         if root not in self._session_roots():
-            return {"error": "Άγνωστο project."}
+            return None, "Άγνωστο project."
+        return root, None
+
+    def open_session(self, session_id: str, project: str = "") -> dict:
+        from .session_runner import ensure_unread_set, park_active_run, pop_background_run, session_key
+
+        root, root_err = self._resolve_session_root(session_id, project)
+        if root_err or root is None:
+            return {"error": root_err or "Άγνωστο project."}
+        if self.busy and self.session_id == session_id and self.agent is not None and self.agent.ws.root == root:
+            return self.status()
+        parked = park_active_run(self) if self.busy else None
+        if pop_background_run(self, root, session_id) is not None:
+            self.notice = "Επιστροφή στην ενεργή συνομιλία."
+            return self.status()
         data = SessionStore(root).load(session_id)
         if data is None:
             return {"error": "Η συνομιλία δεν βρέθηκε."}
         source = data.get("source") or {}
         if source.get("platform", "desktop") != "desktop" and not getattr(self, "_gateway_worker", False):
             return {"error": "Αυτή η συνεδρία ανήκει σε κανάλι. Άνοιξε την προεπισκόπηση χωρίς μεταφορά του ιστορικού στο chat."}
-        if self.agent is None or self.agent.ws.root != root:
-            result = self.connect(
-                self.settings.provider, self.settings.base_url, self.settings.model,
-                "", str(root), self.settings.max_steps, self.settings.verify_command,
-            )
-            if result.get("error"):
-                return result
+        err = self._ensure_agent_for_session(root, parked)
+        if err:
+            return err
+        ensure_unread_set(self).discard(session_key(root, session_id))
+        self.suggested_project_focus = None
         self._restore_session_agent_state(data)
         self.session_id = session_id
         self.transcript = list(data.get("transcript") or [])
@@ -147,14 +176,21 @@ class SessionsUpgradeStateMixin:
         return self.status()
 
     def new_session(self) -> dict:
-        if self.busy or self.self_update:
+        from .session_runner import clone_fresh_agent, park_active_run
+
+        if self.self_update:
             return {"error": "Περίμενε ή ολοκλήρωσε πρώτα την αυτοαναβάθμιση."}
-        if self.agent is not None:
+        if self.busy:
+            park_active_run(self)
+            if self.agent is not None:
+                self.agent = clone_fresh_agent(self, self.agent.ws.root)
+        elif self.agent is not None:
             self.agent.reset()
         self.session_id = None
         self.transcript = []
         self.streaming = None
         self.files = []
+        self.suggested_project_focus = None
         self.notice = "Νέα συνομιλία."
         return self.status()
 
