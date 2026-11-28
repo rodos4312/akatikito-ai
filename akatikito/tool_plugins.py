@@ -636,9 +636,9 @@ BUILTIN_TOOL_PLUGINS: dict[str, dict] = {
     },
     "android-apk-builder": {
         "name": "Android APK Builder",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "tool_name": "build_web_apk",
-        "description": "Μετατρέπει HTML/CSS/JS παιχνίδια & web apps σε υπογεγραμμένο Android .apk σε ~3-5s (χωρίς Gradle/Flutter).",
+        "description": "Πλήρης APK Builder με αυτόματη ανίχνευση: HTML/CSS/JS (~3-5s), Native Android Java (~3-5s) ή Flutter (παρασκήνιο).",
         "readonly": False,
         "default_enabled": True,
         "spec": APK_BUILDER_SPECS[0],

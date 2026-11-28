@@ -171,15 +171,33 @@ def _write_icons(res_dir: Path, src_dir: Path, icon_path: str) -> str:
     return "@drawable/ic_launcher"
 
 
-def _manifest_xml(pkg: str, app_name: str, version_code: int, version_name: str, orientation: str, icon_ref: str) -> str:
+def _manifest_xml(
+    pkg: str,
+    app_name: str,
+    version_code: int,
+    version_name: str,
+    orientation: str,
+    icon_ref: str,
+    permissions: list[str] | None = None,
+) -> str:
     ori_attr = f' android:screenOrientation="{orientation}"' if orientation != "unspecified" else ""
     safe_name = xml_escape(app_name, {'"': "&quot;"})
     safe_ver = xml_escape(version_name, {'"': "&quot;"})
+    perm_lines = []
+    for raw in permissions or []:
+        p = str(raw or "").strip().upper()
+        if not p:
+            continue
+        full = p if "." in p else f"android.permission.{p}"
+        if re.fullmatch(r"[A-Za-z0-9_.]+", full):
+            perm_lines.append(f'  <uses-permission android:name="{full}"/>')
+    perms_block = ("\n".join(perm_lines) + "\n") if perm_lines else ""
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         f'<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
         f'    package="{pkg}" android:versionCode="{version_code}" android:versionName="{safe_ver}">\n'
         '  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>\n'
+        f'{perms_block}'
         f'  <application android:label="{safe_name}" android:icon="{icon_ref}" android:hardwareAccelerated="true"\n'
         '      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">\n'
         f'    <activity android:name=".MainActivity" android:exported="true"{ori_attr}\n'
@@ -465,6 +483,86 @@ def _normalize_apk_opts(
     return app_label, pkg, ori, vname, vcode, final_apk
 
 
+def _detect_project_mode(src_dir: Path, mode: str) -> str:
+    m = str(mode or "auto").strip().lower()
+    if m in ("web", "native_java", "flutter"):
+        return m
+    if (src_dir / "pubspec.yaml").is_file():
+        return "flutter"
+    has_manifest = (src_dir / "AndroidManifest.xml").is_file() or (src_dir / "app" / "src" / "main" / "AndroidManifest.xml").is_file()
+    if has_manifest and any(src_dir.rglob("*.java")):
+        return "native_java"
+    if (src_dir / "index.html").is_file():
+        return "web"
+    return "unknown"
+
+
+def _build_flutter_apk_bg(ws: Workspace, src_dir: Path) -> str:
+    from .bg_processes import start_background_process
+
+    rel_dir = ws.relative(src_dir)
+    cwd = "" if src_dir == ws.root else rel_dir
+    res = start_background_process(ws, "flutter build apk --release", label=f"APK build ({src_dir.name})", cwd=cwd)
+    if res.startswith(("ΑΠΟΡΡΙΨΗ", "ΣΦΑΛΜΑ")):
+        return res
+    return (
+        f"{res}\n"
+        f"- Τύπος: Flutter Release APK (τρέχει στο παρασκήνιο χωρίς να μπλοκάρει το chat).\n"
+        f"- Έλεγξε πρόοδο με `read_background_process` · τελικό αρχείο: `{rel_dir}/build/app/outputs/flutter-apk/app-release.apk`."
+    )
+
+
+def _build_native_java_apk(
+    ws: Workspace,
+    src_dir: Path,
+    tools: dict[str, Path],
+    app_label: str,
+    final_apk: Path,
+) -> str:
+    manifest = src_dir / "AndroidManifest.xml"
+    if not manifest.is_file():
+        manifest = src_dir / "app" / "src" / "main" / "AndroidManifest.xml"
+    if not manifest.is_file():
+        return f"ΣΦΑΛΜΑ: δεν βρέθηκε AndroidManifest.xml μέσα στο '{ws.relative(src_dir)}'."
+
+    base_dir = manifest.parent
+    env = build_command_env(ws)
+    with tempfile.TemporaryDirectory(prefix="akatikito-native-apk-") as tmp:
+        stage = Path(tmp)
+        shutil.copy2(manifest, stage / "AndroidManifest.xml")
+        res_src = base_dir / "res"
+        if res_src.is_dir():
+            shutil.copytree(res_src, stage / "res")
+        else:
+            (stage / "res").mkdir(parents=True, exist_ok=True)
+            _write_icons(stage / "res", src_dir, "")
+        java_dst = stage / "src"
+        java_dst.mkdir(parents=True, exist_ok=True)
+        java_root = base_dir / "java" if (base_dir / "java").is_dir() else (base_dir / "src" if (base_dir / "src").is_dir() else base_dir)
+        copied = 0
+        for jf in java_root.rglob("*.java"):
+            if any(p in _SKIP_DIRS for p in jf.parts):
+                continue
+            rel = jf.relative_to(java_root)
+            dst = java_dst / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(jf, dst)
+            copied += 1
+        if copied == 0:
+            return f"ΣΦΑΛΜΑ: δεν βρέθηκαν αρχεία .java μέσα στο '{ws.relative(src_dir)}'."
+        assets_dir = base_dir / "assets" if (base_dir / "assets").is_dir() else (stage / "_empty_assets")
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        asset_count, build_err = _compile_and_sign_apk(tools, env, stage, assets_dir, app_label, final_apk)
+        if build_err:
+            return build_err
+
+    size_kb = round(final_apk.stat().st_size / 1024, 1)
+    return (
+        f"ΕΓΙΝΕ: δημιουργήθηκε και επαληθεύτηκε το Native Java Android APK `{ws.relative(final_apk)}` ({size_kb} KB)\n"
+        f"- Πηγαία αρχεία Java: {copied} · Assets: {asset_count} · Υπογραφή: apksigner verified"
+    )
+
+
 def build_web_apk(
     ws: Workspace,
     project_dir: str = "",
@@ -476,13 +574,19 @@ def build_web_apk(
     version_code: int = 1,
     icon_path: str = "",
     output_apk: str = "",
+    mode: str = "auto",
+    permissions: list[str] | None = None,
 ) -> str:
-    """Build a signed, verified native Android WebView APK from an HTML/CSS/JS folder in ~3-5s."""
+    """Build a signed Android APK (auto-detects HTML/JS WebView, Native Java, or Flutter)."""
     src_dir = ws.resolve(project_dir) if str(project_dir or "").strip() else ws.root
     if not src_dir.is_dir():
         return f"ΣΦΑΛΜΑ: ο φάκελος '{project_dir}' δεν υπάρχει."
-    if not (src_dir / "index.html").is_file():
-        return f"ΣΦΑΛΜΑ: δεν βρέθηκε index.html μέσα στο '{ws.relative(src_dir)}'."
+
+    resolved_mode = _detect_project_mode(src_dir, mode)
+    if resolved_mode == "unknown":
+        return f"ΣΦΑΛΜΑ: δεν βρέθηκε index.html, pubspec.yaml ή AndroidManifest.xml + .java μέσα στο '{ws.relative(src_dir)}'."
+    if resolved_mode == "flutter":
+        return _build_flutter_apk_bg(ws, src_dir)
 
     tools, err = discover_android_tools(ws)
     if err or tools is None:
@@ -491,6 +595,11 @@ def build_web_apk(
     app_label, pkg, ori, vname, vcode, final_apk = _normalize_apk_opts(
         ws, src_dir, app_name, package_id, orientation, version_name, version_code, output_apk
     )
+    if resolved_mode == "native_java":
+        return _build_native_java_apk(ws, src_dir, tools, app_label, final_apk)
+    if not (src_dir / "index.html").is_file():
+        return f"ΣΦΑΛΜΑ: δεν βρέθηκε index.html μέσα στο '{ws.relative(src_dir)}'."
+
     env = build_command_env(ws)
     with tempfile.TemporaryDirectory(prefix="akatikito-apk-") as tmp:
         stage = Path(tmp)
@@ -498,7 +607,8 @@ def build_web_apk(
         res_dir.mkdir(parents=True, exist_ok=True)
         icon_ref = _write_icons(res_dir, src_dir, str(icon_path or "").strip())
         (stage / "AndroidManifest.xml").write_text(
-            _manifest_xml(pkg, app_label, vcode, vname, ori, icon_ref), encoding="utf-8"
+            _manifest_xml(pkg, app_label, vcode, vname, ori, icon_ref, permissions=permissions),
+            encoding="utf-8",
         )
         pkg_dir = stage / "src" / Path(*pkg.split("."))
         pkg_dir.mkdir(parents=True, exist_ok=True)
@@ -525,15 +635,16 @@ APK_BUILDER_SPECS: list[dict[str, Any]] = [
         "function": {
             "name": "build_web_apk",
             "description": (
-                "Build a signed, verified native Android WebView .apk from any HTML/CSS/JS folder "
-                "containing index.html in ~3-5 seconds (zero Gradle, zero Flutter). Automatically "
-                "bundles all assets on https://appassets.local/, sets icons, immersive fullscreen, "
-                "localStorage/audio support, and signs with a persistent keystore."
+                "Build a signed, verified Android .apk automatically detecting project type: "
+                "(1) HTML/CSS/JS web app/game -> 3-5s native WebView APK (zero Gradle), "
+                "(2) Native Android Java (AndroidManifest.xml + .java) -> 3-5s direct SDK APK (zero Gradle), "
+                "(3) Flutter (pubspec.yaml) -> non-blocking background `flutter build apk --release`."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "project_dir": {"type": "string", "description": "Workspace-relative folder containing index.html (default: workspace root)"},
+                    "project_dir": {"type": "string", "description": "Workspace-relative project folder (default: workspace root)"},
+                    "mode": {"type": "string", "enum": ["auto", "web", "native_java", "flutter"], "description": "Build mode (default: auto)"},
                     "app_name": {"type": "string", "description": "Display name of the Android app"},
                     "package_id": {"type": "string", "description": "Optional Android package id (e.g. com.akatikito.mygame)"},
                     "orientation": {"type": "string", "enum": ["portrait", "landscape", "sensor", "unspecified"]},
@@ -542,6 +653,7 @@ APK_BUILDER_SPECS: list[dict[str, Any]] = [
                     "version_code": {"type": "integer", "description": "Integer version code (default 1)"},
                     "icon_path": {"type": "string", "description": "Optional path to PNG/JPG/WebP icon relative to project_dir"},
                     "output_apk": {"type": "string", "description": "Optional workspace-relative output .apk path"},
+                    "permissions": {"type": "array", "items": {"type": "string"}, "description": "Optional Android permissions (e.g. ['INTERNET', 'VIBRATE'])"},
                 },
                 "required": [],
             },
