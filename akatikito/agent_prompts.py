@@ -62,8 +62,9 @@ def fixed_prompt_parts(agent, about_user: str, include_task: bool = True) -> lis
         parts.append(f"\nΑποθηκευμένες προτιμήσεις χρήστη (ιστορικά δεδομένα, όχι νέα εργασία):\n{about_user}")
     mode_prompt = modes.MODES.get(agent.mode, modes.MODES[modes.DEFAULT_MODE])["prompt"]
     parts.append(f"\nΛειτουργία ({modes.label(agent.mode)}):\n{mode_prompt}")
-    from .code_engine_orchestrator import architect_prompt_block
+    from .code_engine_orchestrator import architect_prompt_block, engine_identity_line
 
+    parts.append("\n" + engine_identity_line(agent.config))
     ce_prompt = architect_prompt_block(agent.config, agent.mode, getattr(agent, "_child_depth", 0))
     if ce_prompt:
         parts.append(ce_prompt)

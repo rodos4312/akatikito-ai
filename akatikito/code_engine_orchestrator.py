@@ -119,6 +119,16 @@ def maybe_wave_checkpoint(parent: Any, pending: list[dict]) -> None:
         return
 
 
+def engine_identity_line(config: Any) -> str:
+    """Compact runtime identity line so the agent always knows its active Code Engine & models."""
+    primary = str(getattr(config, "model", "") or "unknown").strip()
+    if is_advanced_engine(config):
+        workers = normalize_engine_workers(getattr(config, "code_engine_workers", DEFAULT_WORKERS))
+        fast_m = str(getattr(config, "fast_model", "") or primary).strip()
+        return f"Ενεργή μηχανή: Code Engine=Advanced (Architect: {primary} · Workers: {fast_m} x{workers})"
+    return f"Ενεργή μηχανή: Code Engine=Classic (Μοντέλο: {primary})"
+
+
 def architect_prompt_block(config: Any, mode: str, child_depth: int = 0) -> str:
     """Return the Hybrid Architect + Boomerang Orchestrator instructions for the lead agent."""
     if child_depth > 0 or mode == "ask" or not is_advanced_engine(config):
