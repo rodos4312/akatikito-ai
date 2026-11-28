@@ -87,39 +87,9 @@ def list_files(ws: Workspace, path: str = ".", recursive: bool = False, max_entr
     return "\n".join(rows) or "Ο φάκελος δεν περιέχει ορατά αρχεία."
 
 
-def _check_repeat_read(ws: Workspace, rel: str, target: Path, first: int, last: int) -> str | None:
-    """Return a concise anti-loop stub if the exact same range & file hash was already read this turn."""
-    import hashlib
-
-    cache = getattr(ws, "_read_fingerprints", None)
-    if cache is None:
-        cache = {}
-        ws._read_fingerprints = cache
-    digest = hashlib.sha256(target.read_bytes()).hexdigest()[:16]
-    key = (rel, int(first), int(last))
-    if cache.get(key) == digest:
-        return (
-            f"[ΗΔΗ ΔΙΑΒΑΣΤΗΚΕ — αμετάβλητη έκδοση] {rel} γραμμές {first}-{last} (sha={digest}). "
-            "Το περιεχόμενο είναι ήδη στο ιστορικό σου — μην ξαναδιαβάζεις το ίδιο εύρος, προχώρα σε edit ή έλεγχο."
-        )
-    cache[key] = digest
-    return None
-
-
-def _read_wide_file(ws: Workspace, rel: str, target: Path, start: int, end: int | None) -> str:
-    from .smart_read import render_wide_read
-
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-    if not lines:
-        return f"Αρχείο {rel} είναι κενό."
-    hi = min(len(lines), int(end) if end else len(lines))
-    dup = _check_repeat_read(ws, rel, target, max(1, int(start or 1)), hi)
-    return dup if dup is not None else render_wide_read(rel, lines, start, end)
-
-
 def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
               anchor_line: int | None = None, outline: bool = False, full: bool = False) -> str:
-    from .smart_read import is_wide_read_request, missing_file_message
+    from .smart_read import is_wide_read_request, missing_file_message, render_wide_read
 
     target = ws.resolve(path)
     if not target.is_file():
@@ -128,7 +98,8 @@ def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
     if outline:
         return SOURCE_INDEX.outline(target, rel, limit=MAX_OUTPUT)
     if is_wide_read_request(start, end, anchor_line, full, MAX_READ_LINES):
-        return _read_wide_file(ws, rel, target, start, end)
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+        return render_wide_read(rel, lines, start, end) if lines else f"Αρχείο {rel} είναι κενό."
     first, last, data, mode = SOURCE_INDEX.span(target, {"start":start,"end":end,"anchor_line":anchor_line})
     lines = data["lines"];total = len(lines)
     if total == 0:
@@ -137,9 +108,6 @@ def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
         return f"ΣΦΑΛΜΑ: το αρχείο έχει μόνο {total} γραμμές."
     if last < first:
         return "ΣΦΑΛΜΑ: το 'end' είναι πριν το 'start'."
-    dup = _check_repeat_read(ws, rel, target, first, last)
-    if dup is not None:
-        return dup
     body = "\n".join(f"{n:>5} | {lines[n-1]}" for n in range(first,last+1))
     head = f"{rel} — γραμμές {first}-{last} από {total}:\n"
     result = _clip_with_archive(ws, head + body, limit=MAX_READ_CHARS)
@@ -295,6 +263,17 @@ def _kill_timed_out_proc(job, proc) -> tuple[bytes, bytes]:
         return b"", b""
 
 
+def _communicate_compat(ws: Workspace, job, proc, timeout_val: int) -> str:
+    try:
+        raw_out, raw_err = proc.communicate(timeout=max(1, timeout_val))
+    except subprocess.TimeoutExpired as exc:
+        out_tail, err_tail = _kill_timed_out_proc(job, proc)
+        output = (_decode((exc.stdout or b"") + (out_tail or b"")) + _decode((exc.stderr or b"") + (err_tail or b""))).strip()
+        return f"returncode=124\nTimeoutError: η εντολή ξεπέρασε το όριο των {timeout_val}s.\n" + _clip_with_archive(ws, output)
+    output = (_decode(raw_out) + _decode(raw_err)).strip()
+    return f"returncode={getattr(proc, 'returncode', 0)}\n{_clip_with_archive(ws, output or '(καμία έξοδος)')}"
+
+
 def _exec_with_steer_yield(ws: Workspace, command: str, timeout_val: int) -> str:
     """Run shell command with Win32 Job Object isolation and MEU-style Auto-Yield on Steer."""
     from contextlib import suppress
@@ -320,6 +299,8 @@ def _exec_with_steer_yield(ws: Workspace, command: str, timeout_val: int) -> str
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         job.assign(proc)
+        if not callable(getattr(proc, "poll", None)) or getattr(proc, "stdout", None) is None:
+            return _communicate_compat(ws, job, proc, timeout_val)
         lock = threading.Lock()
         chunks: list[str] = []
         holder: list = [None]

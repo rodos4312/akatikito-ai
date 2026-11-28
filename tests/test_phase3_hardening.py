@@ -54,6 +54,7 @@ def test_smart_routing_is_session_sticky_until_reset(tmp_path):
         api_key="k",
         fast_model="fast-m",
         smart_model="smart-m",
+        code_engine_mode="advanced",
         auto_mode=True,
         checkpoints=False,
         stream_responses=False,

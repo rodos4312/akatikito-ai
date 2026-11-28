@@ -5,25 +5,20 @@ import sys
 from types import SimpleNamespace
 
 from akatikito.agent_loop import _process_tool_result
-from akatikito.tools import edit_file, read_file, run_command
+from akatikito.tools import edit_file, run_command
 from akatikito.workspace import Workspace
 
 
-def test_read_file_repeat_dedup_and_invalidation(tmp_path):
-    ws = Workspace(tmp_path)
-    p = tmp_path / "demo.py"
-    p.write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
+def test_read_file_repeat_dedup_via_turn_guardrails(tmp_path):
+    from akatikito.tool_guardrails import ToolLoopGuardrails
 
-    first = read_file(ws, "demo.py", start=1, end=3)
-    assert "a = 1" in first
-
-    second = read_file(ws, "demo.py", start=1, end=3)
-    assert "[ΗΔΗ ΔΙΑΒΑΣΤΗΚΕ — αμετάβλητη έκδοση]" in second
-
-    # After editing, the file hash changes so read_file returns fresh content
-    p.write_text("a = 99\nb = 2\nc = 3\n", encoding="utf-8")
-    third = read_file(ws, "demo.py", start=1, end=3)
-    assert "a = 99" in third
+    g = ToolLoopGuardrails()
+    body = "\n".join(f"{i:>5} | def sample_function_{i}(): return {i}" for i in range(1, 80))
+    first = g.observe("read_file", {"path": "demo.py", "start": 1, "end": 79}, body)
+    assert "sample_function_1" in first.content
+    second = g.observe("read_file", {"path": "demo.py", "start": 1, "end": 79}, body)
+    assert second.deduplicated is True
+    assert "παραλείφθηκαν" in second.content
 
 
 def test_edit_file_changed_lines_and_noop_warning(tmp_path):
