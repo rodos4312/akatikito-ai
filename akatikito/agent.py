@@ -149,6 +149,7 @@ class Akatikito:
         self.context.reset_transport()
         self.context.begin_turn()
         self.activity.begin_turn()
+        getattr(self.ws, "_read_fingerprints", {}).clear()
         self.repair.clear()
         self.task.clear()
         self.pins.clear()

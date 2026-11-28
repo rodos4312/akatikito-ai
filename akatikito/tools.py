@@ -87,28 +87,61 @@ def list_files(ws: Workspace, path: str = ".", recursive: bool = False, max_entr
     return "\n".join(rows) or "Ο φάκελος δεν περιέχει ορατά αρχεία."
 
 
+def _check_repeat_read(ws: Workspace, rel: str, target: Path, first: int, last: int) -> str | None:
+    """Return a concise anti-loop stub if the exact same range & file hash was already read this turn."""
+    import hashlib
+
+    cache = getattr(ws, "_read_fingerprints", None)
+    if cache is None:
+        cache = {}
+        ws._read_fingerprints = cache
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()[:16]
+    key = (rel, int(first), int(last))
+    if cache.get(key) == digest:
+        return (
+            f"[ΗΔΗ ΔΙΑΒΑΣΤΗΚΕ — αμετάβλητη έκδοση] {rel} γραμμές {first}-{last} (sha={digest}). "
+            "Το περιεχόμενο είναι ήδη στο ιστορικό σου — μην ξαναδιαβάζεις το ίδιο εύρος, προχώρα σε edit ή έλεγχο."
+        )
+    cache[key] = digest
+    return None
+
+
+def _read_wide_file(ws: Workspace, rel: str, target: Path, start: int, end: int | None) -> str:
+    from .smart_read import render_wide_read
+
+    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not lines:
+        return f"Αρχείο {rel} είναι κενό."
+    hi = min(len(lines), int(end) if end else len(lines))
+    dup = _check_repeat_read(ws, rel, target, max(1, int(start or 1)), hi)
+    return dup if dup is not None else render_wide_read(rel, lines, start, end)
+
+
 def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
               anchor_line: int | None = None, outline: bool = False, full: bool = False) -> str:
-    from .smart_read import is_wide_read_request, missing_file_message, render_wide_read
+    from .smart_read import is_wide_read_request, missing_file_message
 
     target = ws.resolve(path)
     if not target.is_file():
         return missing_file_message(ws, path)
+    rel = ws.relative(target)
     if outline:
-        return SOURCE_INDEX.outline(target, ws.relative(target), limit=MAX_OUTPUT)
+        return SOURCE_INDEX.outline(target, rel, limit=MAX_OUTPUT)
     if is_wide_read_request(start, end, anchor_line, full, MAX_READ_LINES):
-        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-        return render_wide_read(ws.relative(target), lines, start, end) if lines else f"Αρχείο {ws.relative(target)} είναι κενό."
+        return _read_wide_file(ws, rel, target, start, end)
     first, last, data, mode = SOURCE_INDEX.span(target, {"start":start,"end":end,"anchor_line":anchor_line})
     lines = data["lines"];total = len(lines)
     if total == 0:
-        return f"Αρχείο {ws.relative(target)} είναι κενό."
+        return f"Αρχείο {rel} είναι κενό."
     if first > total:
         return f"ΣΦΑΛΜΑ: το αρχείο έχει μόνο {total} γραμμές."
     if last < first:
         return "ΣΦΑΛΜΑ: το 'end' είναι πριν το 'start'."
+    dup = _check_repeat_read(ws, rel, target, first, last)
+    if dup is not None:
+        return dup
     body = "\n".join(f"{n:>5} | {lines[n-1]}" for n in range(first,last+1))
-    head = f"{ws.relative(target)} — γραμμές {first}-{last} από {total}:\n"
+    head = f"{rel} — γραμμές {first}-{last} από {total}:\n"
     result = _clip_with_archive(ws, head + body, limit=MAX_READ_CHARS)
     notes = []
     if mode:
@@ -116,7 +149,7 @@ def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
     elif last < min(total,int(end) if end else total):
         notes.append(f"Δεν διαβάστηκε όλο το ζητούμενο εύρος. Συνέχεια με start={last+1}, ή outline=true και anchor_line στη σχετική συνάρτηση.")
     if not anchor_line and data["blocks"] and len(lines)>MAX_READ_LINES and start==1:
-        notes.append(SOURCE_INDEX.outline(target, ws.relative(target)))
+        notes.append(SOURCE_INDEX.outline(target, rel))
     return result + ("\n"+"\n".join(notes) if notes else "")
 
 
@@ -202,7 +235,7 @@ def edit_file(ws: Workspace, path: str | None = None, diff_text: str | None = No
         prepared=_prepare_edit(ws,path,diff_text,edits)
         if isinstance(prepared,str):return prepared
         target,raw,original,updated,count=prepared
-        if updated==original:return "Καμία αλλαγή — το κείμενο ήταν ήδη ίδιο."
+        if updated==original:return "ΠΡΟΕΙΔΟΠΟΙΗΣΗ [NO-OP]: καμία αλλαγή (changed_lines=0) — το κείμενο ήταν ήδη ίδιο."
         check_syntax(target,updated)
         guard=getattr(ws,"write_guard",None)
         if guard:guard(target,original,updated)
@@ -213,7 +246,15 @@ def edit_file(ws: Workspace, path: str | None = None, diff_text: str | None = No
         return "ΣΦΑΛΜΑ: "+str(exc)
     rel = ws.relative(target)
     diff_preview = _compact_diff(rel, original, updated)
-    return EditResult(f"ΕΓΙΝΕ: εφαρμόστηκαν {count} αλλαγές στο {rel} (με αντίγραφο ασφαλείας).", (rel,), diff=diff_preview)
+    changed_lines = sum(
+        1 for ln in diff_preview.splitlines()
+        if (ln.startswith("+") and not ln.startswith("+++")) or (ln.startswith("-") and not ln.startswith("---"))
+    )
+    return EditResult(
+        f"ΕΓΙΝΕ: εφαρμόστηκαν {count} αλλαγές (changed_lines={changed_lines}) στο {rel} (με αντίγραφο ασφαλείας).",
+        (rel,),
+        diff=diff_preview,
+    )
 
 
 def _edit_files(ws: Workspace, files) -> str:
@@ -354,7 +395,7 @@ def _exec_with_steer_yield(ws: Workspace, command: str, timeout_val: int) -> str
             job.close()
 
 
-def run_command(ws: Workspace, command: str, timeout: int = 120) -> str:
+def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "") -> str:
     validator = getattr(ws, "update_validator", None)
     if validator is not None:
         if (command or "").strip() != "verify":
@@ -381,7 +422,13 @@ def run_command(ws: Workspace, command: str, timeout: int = 120) -> str:
         timeout_val = int(timeout or 120)
     except (TypeError, ValueError):
         timeout_val = 120
-    return _exec_with_steer_yield(ws, command, timeout_val)
+    out = _exec_with_steer_yield(ws, command, timeout_val)
+    exp = str(expect or "").strip()
+    if exp and not out.startswith("[AUTO-YIELDED"):
+        matched = exp in out
+        tag = f"EXPECT=PASS (βρέθηκε '{exp}')" if matched else f"EXPECT=FAIL (δεν βρέθηκε '{exp}')"
+        return f"{tag}\n{out}"
+    return out
 
 
 def remember(ws: Workspace, note: str, scope: str = "project") -> str:
@@ -525,6 +572,7 @@ TOOL_SPECS = [
                 "properties": {
                     "command": {"type": "string", "description": "Command to run, e.g. 'python -m pytest -q'"},
                     "timeout": {"type": "integer", "description": "Seconds before giving up (default 120)"},
+                    "expect": {"type": "string", "description": "Optional expected substring in output to get instant EXPECT=PASS/FAIL"},
                 },
                 "required": ["command"],
             },

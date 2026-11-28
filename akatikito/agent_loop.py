@@ -311,6 +311,14 @@ def _update_turn_tracking(agent, name: str, args: dict, result: str) -> None:
         agent._task_actions.add(name)
 
 
+def _append_step_budget_hint(agent, step: int, content: str) -> str:
+    limit = int(getattr(agent.config, "max_steps", 0) or 0)
+    steps_left = max(0, limit - step)
+    if 0 < steps_left <= 10:
+        return f"{content}\n[budget: απομένουν {steps_left}/{limit} βήματα — προτεραιότητα σε επαλήθευση & ολοκλήρωση]"
+    return content
+
+
 def _process_tool_result(agent, call: dict, result, checking: bool, step: int, dirty: bool, feedback: list[str]) -> bool:
     try:
         raw_args = call["arguments"]
@@ -341,6 +349,7 @@ def _process_tool_result(agent, call: dict, result, checking: bool, step: int, d
         llm_content = outcome.content
         if outcome.kind:
             agent.events.emit("guardrail", guardrail_kind=outcome.kind, tool=name, step=step, text=outcome.notice)
+    llm_content = _append_step_budget_hint(agent, step, llm_content)
     agent.messages.append({"role": "tool", "tool_call_id": call["id"], "content": llm_content, "_written_paths": list(paths)})
     _update_turn_tracking(agent, name, args, result)
     if agent.activity.record(name, args, result):
