@@ -38,10 +38,12 @@ def test_build_command_env_preserves_ws_overrides():
 
 
 def test_checkpoints_skip_android_and_flutter_build_dirs():
-    from akatikito.checkpoints import SKIP
+    from akatikito.checkpoints import SKIP, SKIP_LARGE_EXTS
 
     for d in (".build", ".gradle", ".dart_tool", ".cxx", "build"):
         assert d in SKIP
+    for ext in (".rar", ".zip", ".apk", ".mp4"):
+        assert ext in SKIP_LARGE_EXTS
 
 
 def test_android_apk_builder_skill_passes_skills_guard():

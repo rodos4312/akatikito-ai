@@ -17,8 +17,19 @@ SKIP = {
     '.pytest_cache', 'dist', 'build', '.build', '.gradle', '.dart_tool', '.pub-cache',
     '.android', '.cxx', 'target', '.next', '.nuxt', 'out',
 }
+SKIP_LARGE_EXTS = {'.rar', '.zip', '.7z', '.tar', '.gz', '.apk', '.aab', '.iso', '.msi', '.exe', '.mp4', '.mkv', '.mov'}
+LARGE_BINARY_SKIP_BYTES = 4 * 1024 * 1024
 MAX_FILE = 32*1024*1024
 MAX_TOTAL = 256*1024*1024
+
+
+def _should_skip_file(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    st = path.lstat()
+    if getattr(st, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT or not path.is_file():
+        return True
+    return st.st_size > LARGE_BINARY_SKIP_BYTES and path.suffix.lower() in SKIP_LARGE_EXTS
 
 
 class Checkpoints:
@@ -47,7 +58,7 @@ class Checkpoints:
             dirs[:]=sorted(d for d in dirs if d not in SKIP and not getattr(Path(directory,d).lstat(),'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT and not Path(directory,d).is_symlink())
             for name in sorted(names):
                 p=Path(directory,name)
-                if p.is_symlink() or getattr(p.lstat(),'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT or not p.is_file():continue
+                if _should_skip_file(p):continue
                 st_before = p.stat()
                 size=st_before.st_size
                 if size>MAX_FILE or len(pending)>=10000:
