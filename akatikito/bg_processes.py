@@ -37,6 +37,7 @@ class _ManagedProcess:
     cwd: str
     proc: subprocess.Popen
     started_at: float
+    job: Any = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _chunks: list[str] = field(default_factory=list)
     _total_chars: int = 0
@@ -85,6 +86,15 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
                 proc.wait(timeout=2)
 
 
+def _kill_managed_entry(entry: _ManagedProcess) -> None:
+    job = getattr(entry, "job", None)
+    if job is not None:
+        with suppress(Exception):
+            job.close()
+        entry.job = None
+    _kill_process_tree(entry.proc)
+
+
 def _reader_loop(entry: _ManagedProcess) -> None:
     stream = entry.proc.stdout
     if stream is None:
@@ -98,6 +108,11 @@ def _reader_loop(entry: _ManagedProcess) -> None:
             entry.append(chunk.decode("utf-8", errors="replace"))
     except (OSError, ValueError):
         return
+    finally:
+        if entry.proc.poll() is not None and entry.job is not None:
+            with suppress(Exception):
+                entry.job.close()
+            entry.job = None
 
 
 class BackgroundProcessRegistry:
@@ -147,6 +162,40 @@ class BackgroundProcessRegistry:
             self._items[pid_key] = entry
         return entry
 
+    def adopt(
+        self,
+        proc: subprocess.Popen,
+        command: str,
+        cwd: Path,
+        *,
+        label: str = "",
+        job: Any = None,
+        initial_output: str = "",
+        start_reader: bool = True,
+    ) -> _ManagedProcess:
+        """Adopt an already-running foreground process into the background registry (Auto-Yield)."""
+        with self._lock:
+            if sum(1 for item in self._items.values() if item.proc.poll() is None) >= MAX_RUNNING_PROCESSES:
+                raise RuntimeError(f"Όριο {MAX_RUNNING_PROCESSES} ενεργών background διεργασιών.")
+        pid_key = "bg-" + uuid.uuid4().hex[:8]
+        entry = _ManagedProcess(
+            proc_id=pid_key,
+            label=(label or command)[:80],
+            command=command,
+            cwd=str(cwd),
+            proc=proc,
+            started_at=time.monotonic(),
+            job=job,
+        )
+        if initial_output:
+            entry.append(initial_output)
+        if start_reader:
+            t = threading.Thread(target=_reader_loop, args=(entry,), name=f"akatikito-{pid_key}", daemon=True)
+            t.start()
+        with self._lock:
+            self._items[pid_key] = entry
+        return entry
+
     def get(self, proc_id: str) -> _ManagedProcess | None:
         with self._lock:
             return self._items.get(str(proc_id or "").strip())
@@ -155,7 +204,7 @@ class BackgroundProcessRegistry:
         entry = self.get(proc_id)
         if entry is None:
             return None
-        _kill_process_tree(entry.proc)
+        _kill_managed_entry(entry)
         return entry
 
     def stop_all(self) -> int:
@@ -164,7 +213,7 @@ class BackgroundProcessRegistry:
         stopped = 0
         for entry in entries:
             if entry.proc.poll() is None:
-                _kill_process_tree(entry.proc)
+                _kill_managed_entry(entry)
                 stopped += 1
         return stopped
 

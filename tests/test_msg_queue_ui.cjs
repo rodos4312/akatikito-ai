@@ -21,6 +21,7 @@ function makeNode(tag) {
     attrs: {},
     children: [],
     parentNode: null,
+    focus() {},
     setAttribute(k, v) {
       this.attrs[k] = String(v);
       if (k === 'id') { this.id = String(v); byId.set(this.id, this); }
@@ -72,8 +73,8 @@ sandbox.api = async (url, body) => {
   if (url === '/api/send') {
     return { ok: true, queued: true, queued_messages: [{ id: 'q1', text: body.text }] };
   }
-  if (url === '/api/queue/clear') {
-    return { ok: true, cleared: 1, queued_messages: [] };
+  if (url === '/api/queue/remove' || url === '/api/queue/clear') {
+    return { ok: true, queued_messages: [] };
   }
   return { ok: true };
 };
@@ -82,20 +83,29 @@ vm.runInNewContext(src, sandbox, { filename: 'msg_queue.js' });
 
 (async () => {
   assert.ok(byId.get('msg-queue-bar'), 'Queue bar must mount');
-  assert.ok(byId.get('steerbtn'), 'Steer button must mount');
+  assert.ok(byId.get('queuebtn'), 'Queue button must mount');
+  assert.ok(sendBtn.textContent.includes('Steer'), 'Primary busy button must show Steer');
 
-  // While busy, send() queues instead of calling origSend
-  promptEl.value = 'next task';
+  // MEU-style: while busy without attachments, Enter/send() steers immediately
+  promptEl.value = 'check progress';
   await sandbox.send();
-  assert.strictEqual(calls[0].url, '/api/send');
-  assert.strictEqual(calls[0].body.text, 'next task');
+  assert.strictEqual(calls[0].url, '/api/steer');
+  assert.strictEqual(calls[0].body.text, 'check progress');
   assert.strictEqual(promptEl.value, '');
+
+  // Explicit Queue button enqueues for after current task
+  promptEl.value = 'next task';
+  await byId.get('queuebtn').onclick();
+  assert.strictEqual(calls[1].url, '/api/send');
+  assert.strictEqual(calls[1].body.text, 'next task');
   assert.strictEqual(byId.get('msg-queue-bar').style.display, 'flex');
 
-  // Clear queue hides the bar
-  await byId.get('msg-queue-clear').onclick();
-  assert.strictEqual(calls[1].url, '/api/queue/clear');
-  assert.strictEqual(byId.get('msg-queue-bar').style.display, 'none');
+  // Edit button loads queued text back into prompt and removes from queue
+  const row = byId.get('msg-queue-bar').children[1];
+  const editBtn = row.children[1];
+  await editBtn.onclick();
+  assert.strictEqual(promptEl.value, 'next task');
+  assert.strictEqual(calls[2].url, '/api/queue/remove');
 
   console.log('OK: msg_queue UI tests passed');
 })().catch((err) => {

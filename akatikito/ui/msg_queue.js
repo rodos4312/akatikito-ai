@@ -1,4 +1,4 @@
-/* Desktop Chat Message Queue UI: queue follow-up messages while busy + optional 🧭 Steer button. */
+/* Desktop Chat Message Queue & MEU-style Mid-Turn Steer UI. */
 (function () {
   let queuedItems = [];
 
@@ -38,19 +38,19 @@
     return bar;
   }
 
-  function ensureSteerButton() {
-    let btn = document.getElementById('steerbtn');
+  function ensureQueueButton() {
+    let btn = document.getElementById('queuebtn');
     if (btn) return btn;
     const sendBtn = document.getElementById('sendbtn');
     if (!sendBtn || !sendBtn.parentNode) return null;
     btn = elNode('button', {
-      id: 'steerbtn',
+      id: 'queuebtn',
       class: 'btn',
       type: 'button',
-      title: t('Άμεση διόρθωση πορείας (Steer) στην τρέχουσα εργασία', 'Send immediate mid-turn steer'),
+      title: t('Προσθήκη στην ουρά (θα τρέξει μετά την τρέχουσα εργασία)', 'Queue for after current task'),
       style: 'display:none;width:auto;flex:0 0 auto',
-    }, '🧭');
-    btn.onclick = () => sendSteerNow();
+    }, '📥');
+    btn.onclick = () => enqueueFromPrompt();
     sendBtn.parentNode.insertBefore(btn, sendBtn);
     return btn;
   }
@@ -87,16 +87,56 @@
     const isBusy = isAgentBusy();
     const legacyQ = document.getElementById('queue-btn');
     if (legacyQ && legacyQ.style) legacyQ.style.display = 'none';
-    const steerBtn = ensureSteerButton();
-    if (steerBtn) steerBtn.style.display = isBusy ? '' : 'none';
+    const queueBtn = ensureQueueButton();
+    if (queueBtn) queueBtn.style.display = isBusy ? '' : 'none';
     const sendBtn = document.getElementById('sendbtn');
     if (sendBtn && isBusy) {
-      sendBtn.textContent = t('📥 Ουρά', '📥 Queue');
+      sendBtn.textContent = t('🧭 Steer', '🧭 Steer');
+      sendBtn.title = t('Άμεση αποστολή στον agent που τρέχει (Enter)', 'Send directly to running agent (Enter)');
     } else if (sendBtn && !isBusy) {
       sendBtn.textContent = (typeof window.i18nText === 'function')
         ? window.i18nText('btn_send', t('Αποστολή ➤', 'Send ➤'))
         : t('Αποστολή ➤', 'Send ➤');
+      sendBtn.title = '';
     }
+  }
+
+  function buildQueueRow(item) {
+    const row = elNode('div', {
+      style: 'display:flex;align-items:center;justify-content:space-between;gap:6px;'
+        + 'padding:3px 6px;border-radius:6px;background:var(--bg)',
+    });
+    const txt = elNode('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1' }, item.text || '');
+    const editBtn = elNode('button', {
+      class: 'btn',
+      type: 'button',
+      title: t('Επεξεργασία στο πεδίο κειμένου', 'Edit in composer'),
+      style: 'width:auto;padding:1px 6px;font-size:11px',
+    }, '✏️');
+    editBtn.onclick = () => editQueuedItem(item);
+    const steerBtn = elNode('button', {
+      class: 'btn',
+      type: 'button',
+      title: t('Στείλε το τώρα εν κινήσει (Steer)', 'Steer running agent now'),
+      style: 'width:auto;padding:1px 6px;font-size:11px',
+    }, '🧭');
+    steerBtn.onclick = () => steerQueuedItem(item);
+    const sendNowBtn = elNode('button', {
+      class: 'btn',
+      type: 'button',
+      title: t('Σταμάτα το τρέχον & στείλε αυτό αμέσως', 'Stop current turn & send this now'),
+      style: 'width:auto;padding:1px 6px;font-size:11px',
+    }, '↵');
+    sendNowBtn.onclick = () => sendQueuedNow(item);
+    const rmBtn = elNode('button', {
+      class: 'btn',
+      type: 'button',
+      'aria-label': t('Αφαίρεση από την ουρά', 'Remove from queue'),
+      style: 'width:auto;padding:1px 6px;font-size:11px',
+    }, '✕');
+    rmBtn.onclick = () => removeQueued(item.id);
+    row.append(txt, editBtn, steerBtn, sendNowBtn, rmBtn);
+    return row;
   }
 
   function renderQueueBar(items) {
@@ -125,30 +165,7 @@
     clrBtn.onclick = () => clearQueue();
     hdr.appendChild(clrBtn);
     bar.appendChild(hdr);
-
-    for (const item of queuedItems) {
-      const row = elNode('div', {
-        style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;'
-          + 'padding:3px 6px;border-radius:6px;background:var(--bg)',
-      });
-      const txt = elNode('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1' }, item.text || '');
-      const nowBtn = elNode('button', {
-        class: 'btn',
-        type: 'button',
-        title: t('Στείλε το τώρα εν κινήσει (Steer)', 'Send now mid-turn (Steer)'),
-        style: 'width:auto;padding:1px 6px;font-size:11px',
-      }, t('🧭 Τώρα', '🧭 Now'));
-      nowBtn.onclick = () => steerQueuedItem(item);
-      const rmBtn = elNode('button', {
-        class: 'btn',
-        type: 'button',
-        'aria-label': t('Αφαίρεση από την ουρά', 'Remove from queue'),
-        style: 'width:auto;padding:1px 6px;font-size:11px',
-      }, '✕');
-      rmBtn.onclick = () => removeQueued(item.id);
-      row.append(txt, nowBtn, rmBtn);
-      bar.appendChild(row);
-    }
+    for (const item of queuedItems) bar.appendChild(buildQueueRow(item));
   }
 
   async function removeQueued(id) {
@@ -163,6 +180,32 @@
     if (r && Array.isArray(r.queued_messages)) renderQueueBar(r.queued_messages);
   }
 
+  async function editQueuedItem(item) {
+    if (!item) return;
+    const el = document.getElementById('prompt');
+    if (el) {
+      el.value = item.text || '';
+      if (typeof window.grow === 'function') window.grow(el);
+      if (typeof el.focus === 'function') el.focus();
+    }
+    await removeQueued(item.id);
+  }
+
+  async function sendQueuedNow(item) {
+    if (!item || typeof window.api !== 'function') return;
+    if (isAgentBusy()) {
+      await window.api('/api/stop', {});
+      if (typeof window.showNotice === 'function') {
+        window.showNotice('ok', t('↵ Διακοπή τρέχοντος — θα σταλεί αμέσως το μήνυμα της ουράς.', '↵ Stopping current turn — queued message will run next.'));
+      }
+      return;
+    }
+    const el = document.getElementById('prompt');
+    if (el) el.value = item.text || '';
+    await removeQueued(item.id);
+    if (typeof window.send === 'function') await window.send();
+  }
+
   async function steerQueuedItem(item) {
     if (!item || !item.text || typeof window.api !== 'function') return;
     const r = await window.api('/api/steer', { text: item.text });
@@ -173,7 +216,7 @@
     await removeQueued(item.id);
     if (typeof window.addMsg === 'function') window.addMsg('user', '🧭 ' + item.text);
     if (typeof window.showNotice === 'function') {
-      window.showNotice('ok', t('🧭 Η οδηγία στάλθηκε για το επόμενο βήμα.', '🧭 Steer sent for the next step.'));
+      window.showNotice('ok', t('🧭 Η οδηγία στάλθηκε άμεσα στον agent.', '🧭 Steer sent directly to the agent.'));
     }
   }
 
@@ -197,7 +240,7 @@
     if (typeof window.grow === 'function') window.grow(el);
     if (typeof window.addMsg === 'function') window.addMsg('user', '🧭 ' + text);
     if (typeof window.showNotice === 'function') {
-      window.showNotice('ok', t('🧭 Η οδηγία στάλθηκε για το επόμενο βήμα.', '🧭 Steer sent for the next step.'));
+      window.showNotice('ok', t('🧭 Η οδηγία στάλθηκε άμεσα στον agent.', '🧭 Steer sent directly to the agent.'));
     }
   }
 
@@ -225,7 +268,9 @@
     if (typeof origSend === 'function' && !origSend._msgQueueWrapped) {
       const wrappedSend = async function () {
         if (isAgentBusy()) {
-          await enqueueFromPrompt();
+          const atts = readAttachments();
+          if (atts.length > 0) await enqueueFromPrompt();
+          else await sendSteerNow();
           return;
         }
         return origSend.apply(this, arguments);
@@ -259,12 +304,12 @@
 
   function boot() {
     ensureBar();
-    ensureSteerButton();
+    ensureQueueButton();
     hookSendAndStatus();
     updateBusyButtons();
   }
 
-  window.MsgQueueUI = { boot, renderQueueBar, enqueueFromPrompt, sendSteerNow, removeQueued, clearQueue };
+  window.MsgQueueUI = { boot, renderQueueBar, enqueueFromPrompt, sendSteerNow, editQueuedItem, sendQueuedNow, removeQueued, clearQueue };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
   } else {

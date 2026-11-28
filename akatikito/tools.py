@@ -254,6 +254,106 @@ def _kill_timed_out_proc(job, proc) -> tuple[bytes, bytes]:
         return b"", b""
 
 
+def _exec_with_steer_yield(ws: Workspace, command: str, timeout_val: int) -> str:
+    """Run shell command with Win32 Job Object isolation and MEU-style Auto-Yield on Steer."""
+    from contextlib import suppress
+    import threading
+    from .bg_processes import get_registry
+    from .job_sandbox import ProcessJob
+    from .toolchain_env import build_command_env
+
+    yield_ev = getattr(ws, "_steer_yield_event", None)
+    if yield_ev is None:
+        yield_ev = threading.Event()
+        ws._steer_yield_event = yield_ev
+    job = ProcessJob()
+    try:
+        proc = subprocess.Popen(  # noqa: S602 — command_policy & owner approval enforced before Popen
+            command,
+            shell=True,
+            cwd=str(ws.root),
+            env=build_command_env(ws),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        job.assign(proc)
+        lock = threading.Lock()
+        chunks: list[str] = []
+        holder: list = [None]
+
+        def _drain_stream() -> None:
+            stream = proc.stdout
+            if stream is None:
+                return
+            try:
+                read_fn = stream.read1 if hasattr(stream, "read1") else stream.readline
+                while True:
+                    chunk = read_fn(4096)
+                    if not chunk:
+                        break
+                    text = chunk.decode("utf-8", errors="replace")
+                    with lock:
+                        if holder[0] is not None:
+                            holder[0].append(text)
+                        else:
+                            chunks.append(text)
+            except (OSError, ValueError):
+                return
+            finally:
+                with lock:
+                    adopted = holder[0]
+                if adopted is not None and adopted.job is not None and proc.poll() is not None:
+                    with suppress(OSError, RuntimeError):
+                        adopted.job.close()
+                    adopted.job = None
+
+        reader = threading.Thread(target=_drain_stream, name="akatikito-cmd-out", daemon=True)
+        reader.start()
+        deadline = time.monotonic() + max(1, timeout_val)
+        while proc.poll() is None:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                _kill_timed_out_proc(job, proc)
+                reader.join(timeout=1.5)
+                with lock:
+                    output = "".join(chunks).strip()
+                return f"returncode=124\nTimeoutError: η εντολή ξεπέρασε το όριο των {timeout_val}s.\n" + _clip_with_archive(ws, output)
+            if yield_ev.is_set() and proc.poll() is None:
+                try:
+                    entry = get_registry(ws).adopt(proc, command, ws.root, job=job, start_reader=False)
+                except RuntimeError:
+                    yield_ev.clear()
+                else:
+                    with lock:
+                        if chunks:
+                            entry.append("".join(chunks))
+                            chunks.clear()
+                        holder[0] = entry
+                    job = None  # ownership transferred to BackgroundProcessRegistry
+                    yield_ev.clear()
+                    tail = entry.tail(1500) or "(καμία έξοδος ακόμα)"
+                    return (
+                        f"[AUTO-YIELDED TO BACKGROUND] Ο χρήστης έστειλε νέα οδηγία ενώ η εντολή έτρεχε. "
+                        f"Η εντολή συνεχίζει στο παρασκήνιο χωρίς διακοπή: proc_id={entry.proc_id} · "
+                        f"pid={entry.proc.pid} · status={entry.status_str()}. Απάντησε αμέσως στον χρήστη "
+                        f"και έλεγξε την πρόοδο αργότερα με read_background_process.\n{tail}"
+                    )
+            yield_ev.wait(timeout=min(0.15, max(0.01, rem)))
+
+        reader.join(timeout=2.0)
+        with lock:
+            output = "".join(chunks).strip()
+        body = output or "(καμία έξοδος)"
+        return f"returncode={proc.returncode}\n{_clip_with_archive(ws, body)}"
+    except OSError as exc:
+        return f"ΣΦΑΛΜΑ: δεν μπόρεσα να τρέξω την εντολή ({exc})."
+    finally:
+        if job is not None:
+            job.close()
+
+
 def run_command(ws: Workspace, command: str, timeout: int = 120) -> str:
     validator = getattr(ws, "update_validator", None)
     if validator is not None:
@@ -281,33 +381,7 @@ def run_command(ws: Workspace, command: str, timeout: int = 120) -> str:
         timeout_val = int(timeout or 120)
     except (TypeError, ValueError):
         timeout_val = 120
-    try:
-        from .job_sandbox import managed_job
-        from .toolchain_env import build_command_env
-
-        with managed_job() as job:
-            proc = subprocess.Popen(  # noqa: S602 — command_policy & owner approval enforced before Popen
-                command,
-                shell=True,
-                cwd=str(ws.root),
-                env=build_command_env(ws),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            job.assign(proc)
-            try:
-                raw_out, raw_err = proc.communicate(timeout=max(1, timeout_val))
-            except subprocess.TimeoutExpired as exc:
-                out_tail, err_tail = _kill_timed_out_proc(job, proc)
-                output = (_decode((exc.stdout or b"") + (out_tail or b"")) + _decode((exc.stderr or b"") + (err_tail or b""))).strip()
-                return f"returncode=124\nTimeoutError: η εντολή ξεπέρασε το όριο των {timeout_val}s.\n" + _clip_with_archive(ws, output)
-    except OSError as exc:
-        return f"ΣΦΑΛΜΑ: δεν μπόρεσα να τρέξω την εντολή ({exc})."
-
-    output = (_decode(raw_out) + _decode(raw_err)).strip()
-    body = output or "(καμία έξοδος)"
-    return f"returncode={proc.returncode}\n{_clip_with_archive(ws, body)}"
+    return _exec_with_steer_yield(ws, command, timeout_val)
 
 
 def remember(ws: Workspace, note: str, scope: str = "project") -> str:

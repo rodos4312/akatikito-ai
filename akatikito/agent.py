@@ -119,6 +119,9 @@ class Akatikito:
             return False
         with self._sub_lock:
             self._pending_steer.append(clean)
+        yield_ev = getattr(self.ws, "_steer_yield_event", None)
+        if yield_ev is not None:
+            yield_ev.set()
         self.events.emit("steer_queued", text=clean)
         return True
 
@@ -128,6 +131,9 @@ class Akatikito:
                 return
             joined = "\n".join(self._pending_steer)
             self._pending_steer.clear()
+        yield_ev = getattr(self.ws, "_steer_yield_event", None)
+        if yield_ev is not None:
+            yield_ev.clear()
         self.messages.append({"role": "user", "content": "[Οδηγία του χρήστη κατά την εκτέλεση]\n" + joined, "_origin": "owner"})
         self.events.emit("steer_applied", text=joined)
 
