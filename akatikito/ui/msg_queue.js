@@ -132,6 +132,13 @@
           + 'padding:3px 6px;border-radius:6px;background:var(--bg)',
       });
       const txt = elNode('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1' }, item.text || '');
+      const nowBtn = elNode('button', {
+        class: 'btn',
+        type: 'button',
+        title: t('Στείλε το τώρα εν κινήσει (Steer)', 'Send now mid-turn (Steer)'),
+        style: 'width:auto;padding:1px 6px;font-size:11px',
+      }, t('🧭 Τώρα', '🧭 Now'));
+      nowBtn.onclick = () => steerQueuedItem(item);
       const rmBtn = elNode('button', {
         class: 'btn',
         type: 'button',
@@ -139,7 +146,7 @@
         style: 'width:auto;padding:1px 6px;font-size:11px',
       }, '✕');
       rmBtn.onclick = () => removeQueued(item.id);
-      row.append(txt, rmBtn);
+      row.append(txt, nowBtn, rmBtn);
       bar.appendChild(row);
     }
   }
@@ -156,10 +163,31 @@
     if (r && Array.isArray(r.queued_messages)) renderQueueBar(r.queued_messages);
   }
 
+  async function steerQueuedItem(item) {
+    if (!item || !item.text || typeof window.api !== 'function') return;
+    const r = await window.api('/api/steer', { text: item.text });
+    if (r && r.error) {
+      if (typeof window.showNotice === 'function') window.showNotice('err', r.error);
+      return;
+    }
+    await removeQueued(item.id);
+    if (typeof window.addMsg === 'function') window.addMsg('user', '🧭 ' + item.text);
+    if (typeof window.showNotice === 'function') {
+      window.showNotice('ok', t('🧭 Η οδηγία στάλθηκε για το επόμενο βήμα.', '🧭 Steer sent for the next step.'));
+    }
+  }
+
   async function sendSteerNow() {
     const el = document.getElementById('prompt');
     const text = el ? el.value.trim() : '';
-    if (!text || typeof window.api !== 'function') return;
+    if (!text) {
+      if (queuedItems.length) { await steerQueuedItem(queuedItems[0]); return; }
+      if (typeof window.showNotice === 'function') {
+        window.showNotice('err', t('Γράψε πρώτα ένα μήνυμα για να σταλεί εν κινήσει.', 'Type a message first to send mid-turn.'));
+      }
+      return;
+    }
+    if (typeof window.api !== 'function') return;
     const r = await window.api('/api/steer', { text });
     if (r && r.error) {
       if (typeof window.showNotice === 'function') window.showNotice('err', r.error);
