@@ -217,3 +217,25 @@ def test_and_save_provider_key_persists_only_on_success():
     ok_res = test_and_save_provider_key(state, {"provider": "OpenAI", "api_key": "sk-good-12345"})
     assert ok_res["ok"] is True and ok_res["models"] == ["m1", "m2"]
     assert st.has_key("OpenAI") and saved["n"] == 1
+
+
+def test_classic_mode_ignores_stale_fast_model_on_simple_prompt():
+    cfg = Config(
+        model="primary-chosen-model",
+        fast_model="particle-ai/particle-1",
+        smart_model="primary-chosen-model",
+        auto_mode=True,
+        code_engine_mode="classic",
+    )
+    model_obj = SimpleNamespace(model="primary-chosen-model")
+    agent = SimpleNamespace(
+        config=cfg,
+        mode="ask",
+        model=model_obj,
+        _default_model_name="primary-chosen-model",
+        _default_base_url=cfg.base_url,
+        _default_model_client=model_obj,
+        events=SimpleNamespace(emit=lambda *a, **kw: None),
+    )
+    apply_model_routing(agent, "kalispera", fresh=True, is_direct_skill=False)
+    assert agent.config.model == "primary-chosen-model"

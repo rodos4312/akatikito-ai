@@ -73,13 +73,19 @@ def _apply_endpoint_route(agent, tier: str, routed_m: str, routed_url: str, rout
 
 
 def apply_model_routing(agent, effective: str, *, fresh: bool, is_direct_skill: bool) -> None:
-    """Select fast/smart model once per fresh session when configured; never leak primary keys."""
+    """Select fast/smart model once per fresh session in Advanced mode; Classic always uses primary model."""
+    from .code_engine_orchestrator import is_advanced_engine
+
     fast_m = str(getattr(agent.config, "fast_model", "") or "").strip()
     smart_m = str(getattr(agent.config, "smart_model", "") or "").strip()
     has_images = any(
         isinstance(b, dict) and b.get("type") == "image_url"
         for b in (getattr(agent, "_attachment_blocks", None) or [])
     )
+    if not is_advanced_engine(agent.config):
+        if hasattr(agent, "_default_model_client"):
+            _restore_default_model(agent, agent._default_model_client, agent._default_model_name, agent._default_base_url)
+        return
     if agent.config.auto_mode and (fast_m or smart_m) and not has_images:
         base_m = getattr(agent, "_default_model_name", agent.config.model)
         base_url = getattr(agent, "_default_base_url", agent.config.base_url)
