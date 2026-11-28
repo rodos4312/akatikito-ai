@@ -12,7 +12,11 @@ import uuid
 from pathlib import Path
 from .workspace import Workspace
 
-SKIP = {'.git','.agent','.agent_backups','.venv','venv','node_modules','__pycache__','.pytest_cache','dist','build'}
+SKIP = {
+    '.git', '.agent', '.agent_backups', '.venv', 'venv', 'node_modules', '__pycache__',
+    '.pytest_cache', 'dist', 'build', '.build', '.gradle', '.dart_tool', '.pub-cache',
+    '.android', '.cxx', 'target', '.next', '.nuxt', 'out',
+}
 MAX_FILE = 32*1024*1024
 MAX_TOTAL = 256*1024*1024
 

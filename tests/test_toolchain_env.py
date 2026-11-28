@@ -35,3 +35,20 @@ def test_build_command_env_preserves_ws_overrides():
     ws = SimpleNamespace(command_env={"CUSTOM_TOOL_FLAG": "1"})
     env = build_command_env(ws)
     assert env["CUSTOM_TOOL_FLAG"] == "1"
+
+
+def test_checkpoints_skip_android_and_flutter_build_dirs():
+    from akatikito.checkpoints import SKIP
+
+    for d in (".build", ".gradle", ".dart_tool", ".cxx", "build"):
+        assert d in SKIP
+
+
+def test_android_apk_builder_skill_passes_skills_guard():
+    from pathlib import Path
+    from akatikito.skills_guard import scan_skill_text
+
+    skill_path = Path(__file__).resolve().parents[1] / "skills" / "android-apk-builder.md"
+    assert skill_path.is_file()
+    res = scan_skill_text("android-apk-builder", skill_path.read_text(encoding="utf-8"))
+    assert res.verdict == "safe"
