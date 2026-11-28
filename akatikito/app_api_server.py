@@ -347,6 +347,7 @@ POST_ROUTES = {
     "/api/checkpoint/undo": lambda s, d: s.checkpoint_action(d.get("id", ""), True),
     "/api/preferences": lambda s, d: s.set_preferences(d),
     "/api/code_engine": lambda s, d: __import__("akatikito.code_engine_orchestrator", fromlist=["set_code_engine"]).set_code_engine(s, d),
+    "/api/provider/save_key": lambda s, d: __import__("akatikito.code_engine_orchestrator", fromlist=["test_and_save_provider_key"]).test_and_save_provider_key(s, d),
     "/api/files/pick": lambda s, _d: s.pick_file(),
     "/api/files/tree": lambda s, d: s.list_project_tree(
         d.get("path", "."), d.get("project"), d.get("offset", 0), d.get("limit", 100), d.get("version", "")

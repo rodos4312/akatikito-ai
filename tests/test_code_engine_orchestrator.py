@@ -198,3 +198,22 @@ def test_session_runner_reports_actual_routed_model_and_provider():
     ag = SimpleNamespace(config=Config(model="deepseek-reasoner"), _session_route_tier="smart")
     m, p = _resolve_actual_model_and_provider(ag, st, "fast-m", "OpenRouter")
     assert (m, p) == ("deepseek-reasoner", "DeepSeek")
+
+
+def test_and_save_provider_key_persists_only_on_success():
+    from akatikito.code_engine_orchestrator import test_and_save_provider_key
+
+    st = Settings()
+    saved = {"n": 0}
+    state = SimpleNamespace(
+        settings=st,
+        load_models=lambda p, _u, k: {"error": "401"} if k == "bad" else {"models": ["m1", "m2"]},
+        _save_settings=lambda: saved.__setitem__("n", saved["n"] + 1),
+        status=lambda: {"ok": True},
+    )
+    bad_res = test_and_save_provider_key(state, {"provider": "OpenAI", "api_key": "bad"})
+    assert "error" in bad_res and not st.has_key("OpenAI") and saved["n"] == 0
+
+    ok_res = test_and_save_provider_key(state, {"provider": "OpenAI", "api_key": "sk-good-12345"})
+    assert ok_res["ok"] is True and ok_res["models"] == ["m1", "m2"]
+    assert st.has_key("OpenAI") and saved["n"] == 1

@@ -154,29 +154,27 @@ vm.runInNewContext(SRC, sandbox);
   assert.ok(pill, 'Topbar quick toggle pill must be mounted');
   assert.ok(pill.textContent.includes('Classic'));
 
-  // 3. Architect, Workers, and Fallback model pickers & load buttons all exist in the unified panel
+  // 3. Main/Smart & Fallback model pickers exist in Classic mode; Workers picker appears in Advanced mode
+  assert.ok(findById(root, 'ce-smart-model'), 'Main/Smart model input must exist');
+  assert.ok(findById(root, 'ce-load-smart'), 'Smart load models button must exist');
   assert.ok(findById(root, 'ce-fallback-model'), 'Fallback model input must exist in unified panel');
   assert.ok(findById(root, 'ce-load-fallback'), 'Fallback load models button must exist');
 
-  // 4. Both smart (Architect) and fast (Workers) model pickers & load buttons exist
-  assert.ok(findById(root, 'ce-smart-model'), 'Smart model input must exist');
-  assert.ok(findById(root, 'ce-fast-model'), 'Fast model input must exist');
-  assert.ok(findById(root, 'ce-load-smart'), 'Smart load models button must exist');
-  assert.ok(findById(root, 'ce-load-fast'), 'Fast load models button must exist');
-
-  // 4b. Loading models for Workers populates #ce-fast-pick dropdown from /api/models
-  await sandbox.CodeEngineUI.loadModelsForRole('fast');
-  const fastPick = findById(root, 'ce-fast-pick');
-  assert.ok(fastPick, 'Fast model select must exist');
-  const fastOpts = fastPick.children.map((o) => o.value);
-  assert.ok(fastOpts.includes('live-fast-1') && fastOpts.includes('live-fast-2'), 'Loaded models must populate select');
-
-  // 5. Clicking quick pill toggles Classic -> Advanced via /api/code_engine
+  // 4. Clicking quick pill toggles Classic -> Advanced via /api/code_engine and reveals Workers picker
   await sandbox.CodeEngineUI.toggleQuickMode();
   const ceCall = apiCalls.find((c) => c.url === '/api/code_engine');
   assert.ok(ceCall, 'Must call /api/code_engine');
   assert.strictEqual(ceCall.payload.code_engine_mode, 'advanced');
   assert.ok(findById(root, 'ce-chat-pill').textContent.includes('Advanced'));
+  assert.ok(findById(root, 'ce-fast-model'), 'Fast model input must exist in Advanced mode');
+  assert.ok(findById(root, 'ce-load-fast'), 'Fast load models button must exist in Advanced mode');
+
+  // 5. Loading models for Workers populates #ce-fast-pick dropdown from /api/models
+  await sandbox.CodeEngineUI.loadModelsForRole('fast');
+  const fastPick = findById(root, 'ce-fast-pick');
+  assert.ok(fastPick, 'Fast model select must exist');
+  const fastOpts = fastPick.children.map((o) => o.value);
+  assert.ok(fastOpts.includes('live-fast-1') && fastOpts.includes('live-fast-2'), 'Loaded models must populate select');
 
   // 5b. Polling updateBadges with unchanged status MUST NOT rebuild/destroy the <select> DOM
   const fastPickBefore = findById(root, 'ce-fast-pick');

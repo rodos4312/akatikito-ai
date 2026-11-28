@@ -178,8 +178,28 @@ def apply_code_engine_settings(state: Any, data: dict) -> str | None:
     return None
 
 
+def _maybe_reconnect_primary(state: Any) -> dict | None:
+    if getattr(state, "busy", False) or not hasattr(state, "connect"):
+        return None
+    target_prov = str(state.settings.smart_provider or state.settings.provider or "").strip()
+    target_model = str(state.settings.smart_model or state.settings.model or "").strip()
+    proj = str(state.agent.ws.root) if state.agent is not None else str(state.settings.project or "")
+    if not (target_prov and target_model and proj):
+        return None
+    res = state.connect(
+        target_prov,
+        state.settings.base_url if target_prov == "Custom" else "",
+        target_model,
+        "",
+        proj,
+        state.settings.max_steps,
+        state.settings.verify_command,
+    )
+    return res if isinstance(res, dict) and not res.get("error") else None
+
+
 def set_code_engine(state: Any, data: dict) -> dict:
-    """Update Code Engine mode, workers, and optional Architect/Worker models (safe even while busy)."""
+    """Update Code Engine mode, workers, and optional Architect/Worker/Fallback models."""
     payload = data if isinstance(data, dict) else {}
     err = apply_code_engine_settings(state, payload)
     if err:
@@ -202,7 +222,30 @@ def set_code_engine(state: Any, data: dict) -> dict:
                 setattr(state.agent.config, mk, val)
                 state.agent._session_route_tier = ""
     state._save_settings()
+    if payload.get("apply_primary"):
+        reconnected = _maybe_reconnect_primary(state)
+        if reconnected is not None:
+            return reconnected
     return state.status()
+
+
+def test_and_save_provider_key(state: Any, data: dict) -> dict:
+    """Test a provider's API key via load_models and persist it immediately on success."""
+    payload = data if isinstance(data, dict) else {}
+    provider = str(payload.get("provider") or "").strip()
+    base_url = str(payload.get("base_url") or "").strip()
+    api_key = str(payload.get("api_key") or "").strip()
+    if not provider:
+        return {"error": "Επίλεξε πρώτα πάροχο."}
+    res = state.load_models(provider, base_url, api_key)
+    if not isinstance(res, dict) or res.get("error"):
+        return res if isinstance(res, dict) else {"error": "Αποτυχία δοκιμής σύνδεσης."}
+    if api_key:
+        state.settings.set_key(provider, api_key)
+        if base_url and provider == "Custom":
+            state.settings.base_url = base_url
+        state._save_settings()
+    return {"ok": True, "provider": provider, "models": res.get("models", []), "status": state.status()}
 
 
 def sync_pending_to_agent(state: Any) -> None:

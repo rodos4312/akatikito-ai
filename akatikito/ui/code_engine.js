@@ -35,25 +35,27 @@
   const I18N = {
     el: {
       tab: '⚙️ Code Engine',
-      title: '⚙️ Code Engine — Classic & Advanced',
-      desc: 'Στο Classic ο agent δουλεύει όπως πάντα. Στο Advanced το μεγάλο μοντέλο (Architect) σχεδιάζει, επιβλέπει και ελέγχει, ενώ 2–3 βοηθοί (Workers) με το γρήγορο/φθηνό μοντέλο γράφουν κώδικα παράλληλα.',
+      title: '⚙️ Βήμα 2 — Επιλογή Μοντέλων & Code Engine',
+      desc: 'Διάλεξε Classic (1 μοντέλο) ή Advanced (Μεγάλο Architect + 2–3 Μικροί/Φθηνοί Workers) μόνο από τους παρόχους που έχουν αποθηκευμένο API key.',
       classic: 'Classic',
-      classicSub: 'Ένα μοντέλο · απλή, άμεση ροή',
+      classicSub: 'Ένα κύριο μοντέλο · απλή, άμεση ροή',
       advanced: 'Advanced',
       advancedSub: 'Architect (Μεγάλο) + Fast Workers (Φθηνό)',
       workersLbl: 'Παράλληλοι βοηθοί (Workers)',
       w2: '2 βοηθοί (Προτεινόμενο)',
       w3: '3 βοηθοί (Μέγιστο)',
-      modelsTitle: 'Μοντέλα Agent (Μεγάλο & Γρήγορο/Φθηνό)',
-      smartProv: '🧠 Πάροχος Μεγάλου Μοντέλου (Architect)',
-      smartMod: '🧠 Μεγάλο Μοντέλο (Σχεδιασμός & Επίβλεψη)',
-      fastProv: '⚡ Πάροχος Φθηνού / Γρήγορου (Workers)',
-      fastMod: '⚡ Γρήγορο / Φθηνό Μοντέλο (Coding Workers)',
+      modelsTitle: 'Μοντέλα Agent (από αποθηκευμένους παρόχους)',
+      smartProv: '🧠 Πάροχος Κύριου / Μεγάλου Μοντέλου',
+      smartMod: '🧠 Κύριο / Μεγάλο Μοντέλο',
+      fastProv: '⚡ Πάροχος Μικρού / Φθηνού (Workers)',
+      fastMod: '⚡ Μικρό / Φθηνό Μοντέλο (Workers)',
       fbProv: '🛟 Εφεδρικός Πάροχος (Fallback, προαιρετικό)',
       fbMod: '🛟 Εφεδρικό Μοντέλο (σε 429/5xx)',
       noFb: '(Χωρίς εφεδρικό)',
       sameProv: '(Ίδιος με ενεργό)',
-      saveBtn: '💾 Αποθήκευση Code Engine',
+      saveBtn: '⚡ Εφαρμογή & Σύνδεση',
+      saveKeyBtn: '🔑 Δοκιμή & Αποθήκευση Κλειδιού',
+      keySavedFmt: 'Αποθηκεύτηκε το κλειδί για {p} ({n} μοντέλα).',
       loadBtn: '⟳ Φόρτωση μοντέλων',
       loadingBtn: '⏳ Φόρτωση…',
       pickPh: '— Διάλεξε μοντέλο από λίστα —',
@@ -68,25 +70,27 @@
     },
     en: {
       tab: '⚙️ Code Engine',
-      title: '⚙️ Code Engine — Classic & Advanced',
-      desc: 'In Classic mode the agent runs as usual. In Advanced mode the smart model (Architect) plans, supervises and verifies while 2–3 fast/cheap workers code in parallel.',
+      title: '⚙️ Step 2 — Models & Code Engine',
+      desc: 'Pick Classic (1 model) or Advanced (Smart Architect + 2–3 Fast/Cheap Workers) using only providers with saved API keys.',
       classic: 'Classic',
-      classicSub: 'Single model · direct workflow',
+      classicSub: 'Single main model · direct workflow',
       advanced: 'Advanced',
       advancedSub: 'Architect (Smart) + Fast Workers (Cheap)',
       workersLbl: 'Parallel workers',
       w2: '2 workers (Recommended)',
       w3: '3 workers (Maximum)',
-      modelsTitle: 'Agent Models (Smart & Fast/Cheap)',
-      smartProv: '🧠 Smart Model Provider (Architect)',
-      smartMod: '🧠 Smart Model (Planning & Review)',
+      modelsTitle: 'Agent Models (from saved providers)',
+      smartProv: '🧠 Main / Smart Model Provider',
+      smartMod: '🧠 Main / Smart Model',
       fastProv: '⚡ Fast / Cheap Provider (Workers)',
-      fastMod: '⚡ Fast / Cheap Model (Coding Workers)',
+      fastMod: '⚡ Fast / Cheap Model (Workers)',
       fbProv: '🛟 Fallback Provider (Optional)',
       fbMod: '🛟 Fallback Model (on 429/5xx)',
       noFb: '(No fallback)',
       sameProv: '(Same as active)',
-      saveBtn: '💾 Save Code Engine',
+      saveBtn: '⚡ Apply & Connect',
+      saveKeyBtn: '🔑 Test & Save API Key',
+      keySavedFmt: 'Saved API key for {p} ({n} models).',
       loadBtn: '⟳ Load models',
       loadingBtn: '⏳ Loading…',
       pickPh: '— Pick model from list —',
@@ -461,11 +465,66 @@
     return out;
   }
 
+  async function saveProviderKeyFromCard() {
+    const apiFn = typeof window !== 'undefined' && typeof window.api === 'function' ? window.api : null;
+    if (!apiFn) return;
+    const pEl = document.getElementById('provider');
+    const bEl = document.getElementById('base_url');
+    const kEl = document.getElementById('api_key');
+    const provider = pEl ? pEl.value : '';
+    const base_url = bEl ? bEl.value : '';
+    const api_key = kEl ? kEl.value.trim() : '';
+    const btn = document.getElementById('ce-save-key-btn');
+    if (btn) { btn.disabled = true; btn.textContent = t('loadingBtn'); }
+    try {
+      const res = await apiFn('/api/provider/save_key', { provider, base_url, api_key });
+      if (res && res.error) { notify('err', res.error); return; }
+      const list = Array.isArray(res && res.models) ? res.models : [];
+      modelsCache[provider] = list;
+      if (kEl) kEl.value = '';
+      if (res && res.status) {
+        if (typeof window.updateBadges === 'function') window.updateBadges(res.status);
+        syncFromStatus(res.status, true);
+      }
+      if (typeof window.renderProvidersMasterList === 'function') window.renderProvidersMasterList();
+      if (typeof window.onProvider === 'function') window.onProvider();
+      notify('ok', t('keySavedFmt').replace('{p}', provider).replace('{n}', String(list.length)));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = t('saveKeyBtn'); }
+    }
+  }
+
+  function simplifyProviderKeyCard() {
+    const pick = document.getElementById('model-pick');
+    if (pick && pick.parentNode && pick.parentNode.style) pick.parentNode.style.display = 'none';
+    const viewProv = document.getElementById('view-providers');
+    if (!viewProv || typeof viewProv.querySelector !== 'function') return;
+    const oldConn = viewProv.querySelector('button[onclick="connect()"]');
+    if (oldConn && oldConn.style) oldConn.style.display = 'none';
+    const oldTest = viewProv.querySelector('button[onclick="loadModels()"]');
+    if (oldTest && !document.getElementById('ce-save-key-btn')) {
+      const saveKeyBtn = el('button', {
+        type: 'button',
+        id: 'ce-save-key-btn',
+        className: 'btn primary',
+        onClick: saveProviderKeyFromCard,
+      }, [t('saveKeyBtn')]);
+      oldTest.style.display = 'none';
+      if (oldTest.parentNode && typeof oldTest.parentNode.insertBefore === 'function') {
+        oldTest.parentNode.insertBefore(saveKeyBtn, oldTest);
+      }
+    } else {
+      const saveKeyBtn = document.getElementById('ce-save-key-btn');
+      if (saveKeyBtn && !saveKeyBtn.disabled) saveKeyBtn.textContent = t('saveKeyBtn');
+    }
+  }
+
   async function saveFromPanel(overrides) {
     const mode = (overrides && overrides.code_engine_mode) || state.mode;
     const workersSel = document.getElementById('ce-workers-select');
     const workers = (overrides && overrides.code_engine_workers) || Number((workersSel && workersSel.value) || state.workers || 2);
-    const payload = { code_engine_mode: mode, code_engine_workers: workers, ...collectRolePayload() };
+    const applyPrimary = Boolean(overrides && overrides.apply_primary);
+    const payload = { code_engine_mode: mode, code_engine_workers: workers, apply_primary: applyPrimary, ...collectRolePayload() };
     const apiFn = typeof window !== 'undefined' && typeof window.api === 'function' ? window.api : null;
     if (!apiFn) return;
     const res = await apiFn('/api/code_engine', payload);
@@ -512,6 +571,18 @@
       state.worker_model ? `Workers: ${state.worker_model}` : '',
     ].filter(Boolean);
     btn.title = tipParts.join(' · ');
+  }
+
+  function buildMissingKeyWarn() {
+    const missingProvs = [
+      state.smart_missing_key ? state.smart_provider : '',
+      state.fast_missing_key ? state.fast_provider : '',
+      state.fallback_missing_key ? state.fallback_provider : '',
+    ].filter(Boolean);
+    if (!missingProvs.length) return null;
+    return el('div', { className: 'hint', style: 'color:var(--red, #e05555);font-weight:600' }, [
+      t('missingKeyWarn').replace('{p}', Array.from(new Set(missingProvs)).join(', ')),
+    ]);
   }
 
   function renderSettingsPaneContent(force) {
@@ -569,19 +640,23 @@
         t('smartProv'),
         t('smartMod'),
         state.smart_provider,
-        state.smart_model,
+        state.smart_model || state.architect_model,
         'deepseek-reasoner / gemini-2.5-pro / claude-sonnet-4-5',
         SUGGESTED_SMART
       ),
-      buildRoleRow(
-        'fast',
-        t('fastProv'),
-        t('fastMod'),
-        state.fast_provider,
-        state.fast_model,
-        'deepseek-chat / gemini-2.5-flash / gpt-4.1-mini',
-        SUGGESTED_FAST
-      ),
+      ...(isAdv
+        ? [
+            buildRoleRow(
+              'fast',
+              t('fastProv'),
+              t('fastMod'),
+              state.fast_provider,
+              state.fast_model,
+              'deepseek-chat / gemini-2.5-flash / gpt-4.1-mini',
+              SUGGESTED_FAST
+            ),
+          ]
+        : []),
       buildRoleRow(
         'fallback',
         t('fbProv'),
@@ -594,16 +669,7 @@
       ),
     ]);
 
-    const missingProvs = [
-      state.smart_missing_key ? state.smart_provider : '',
-      state.fast_missing_key ? state.fast_provider : '',
-      state.fallback_missing_key ? state.fallback_provider : '',
-    ].filter(Boolean);
-    const keyWarn = missingProvs.length
-      ? el('div', { className: 'hint', style: 'color:var(--red, #e05555);font-weight:600' }, [
-          t('missingKeyWarn').replace('{p}', Array.from(new Set(missingProvs)).join(', ')),
-        ])
-      : null;
+    const keyWarn = buildMissingKeyWarn();
 
     const warn = !state.has_fast_model && isAdv
       ? el('div', { className: 'hint', style: 'color:var(--warn, #e0a82e)' }, [t('noFastWarn')])
@@ -614,7 +680,7 @@
       id: 'ce-save-btn',
       className: 'btn primary',
       style: 'width:auto',
-      onClick: () => saveFromPanel(),
+      onClick: () => saveFromPanel({ apply_primary: true }),
     }, [t('saveBtn')]);
 
     pane.append(
@@ -648,6 +714,7 @@
       detailWrap.appendChild(pane);
     }
     pane.style.display = 'flex';
+    simplifyProviderKeyCard();
     renderSettingsPaneContent(force);
   }
 
