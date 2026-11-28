@@ -417,6 +417,7 @@ UI_ASSETS = {
     '/ui/code_engine.js': ('code_engine.js', 'text/javascript; charset=utf-8'),
     '/ui/session_tabs.js': ('session_tabs.js', 'text/javascript; charset=utf-8'),
     '/ui/clarify_card.js': ('clarify_card.js', 'text/javascript; charset=utf-8'),
+    '/ui/live_preview.js': ('live_preview.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }
@@ -490,10 +491,31 @@ def make_handler(state: AppState) -> type:
                 self._send({'error':'Χρειάζεται έγκυρο JSON object.'},400)
                 return None
 
+        def _serve_preview(self, rel_path: str) -> None:
+            from .preview_server import resolve_preview_file
+
+            proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
+            body, ctype, code = resolve_preview_file(proj, rel_path)
+            if body is None:
+                self._send({"error": "Το αρχείο προεπισκόπησης δεν είναι διαθέσιμο."}, code)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self) -> None:
             path = self.path.split("?")[0]
             _ui_assets = UI_ASSETS
-            if not self._authorized(api=path not in ('/', '/onboarding.js', *_ui_assets)):return
+            is_preview = path.startswith("/preview/")
+            if not self._authorized(api=path not in ('/', '/onboarding.js', *_ui_assets) and not is_preview):return
+            if is_preview:
+                self._serve_preview(path[len("/preview/"):])
+                return
             if path == "/":
                 body = UI_FILE.read_bytes()
                 self.send_response(200)
