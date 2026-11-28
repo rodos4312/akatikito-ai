@@ -199,7 +199,7 @@ async function poll() {
   try {
     const s = await api("/api/poll", {since: lastSeq});
     lastSeq = s.last_seq ?? lastSeq;
-    if (s.busy && Array.isArray(s.transcript) && s.transcript.length > chat.querySelectorAll(".msg").length) {
+    if (Array.isArray(s.transcript) && s.transcript.length > chat.querySelectorAll(".msg").length) {
       renderTranscript(s.transcript);
     }
     for (const ev of s.events || []) {
