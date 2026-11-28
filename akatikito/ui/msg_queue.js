@@ -55,8 +55,36 @@
     return btn;
   }
 
+  function isAgentBusy() {
+    try {
+      if (typeof busy !== 'undefined') return Boolean(busy);
+    } catch (_) { /* ignore */ }
+    return Boolean(window.busy);
+  }
+
+  function readAttachments() {
+    try {
+      if (typeof attachments !== 'undefined' && Array.isArray(attachments)) return attachments;
+    } catch (_) { /* ignore */ }
+    return Array.isArray(window.attachments) ? window.attachments : [];
+  }
+
+  function resetAttachments() {
+    try {
+      if (typeof attachments !== 'undefined' && Array.isArray(attachments)) {
+        attachments.length = 0;
+        if (typeof window.showAttachments === 'function') window.showAttachments();
+        return;
+      }
+    } catch (_) { /* ignore */ }
+    if (Array.isArray(window.attachments)) {
+      window.attachments = [];
+      if (typeof window.showAttachments === 'function') window.showAttachments();
+    }
+  }
+
   function updateBusyButtons() {
-    const isBusy = Boolean(typeof window.busy !== 'undefined' && window.busy);
+    const isBusy = isAgentBusy();
     const steerBtn = ensureSteerButton();
     if (steerBtn) steerBtn.style.display = isBusy ? '' : 'none';
     const sendBtn = document.getElementById('sendbtn');
@@ -147,7 +175,7 @@
     const el = document.getElementById('prompt');
     const text = el ? el.value.trim() : '';
     if (!text || typeof window.api !== 'function') return;
-    const atts = Array.isArray(window.attachments) ? window.attachments : [];
+    const atts = readAttachments();
     const r = await window.api('/api/send', { text, attachments: atts });
     if (r && r.error) {
       if (typeof window.showNotice === 'function') window.showNotice('err', r.error);
@@ -155,10 +183,7 @@
     }
     el.value = '';
     if (typeof window.grow === 'function') window.grow(el);
-    if (Array.isArray(window.attachments)) {
-      window.attachments = [];
-      if (typeof window.showAttachments === 'function') window.showAttachments();
-    }
+    resetAttachments();
     if (r && Array.isArray(r.queued_messages)) renderQueueBar(r.queued_messages);
     if (typeof window.showNotice === 'function') {
       window.showNotice('ok', t('📥 Προστέθηκε στην ουρά — θα τρέξει μόλις τελειώσει το τρέχον.', '📥 Queued — will run automatically next.'));
@@ -169,7 +194,7 @@
     const origSend = window.send;
     if (typeof origSend === 'function' && !origSend._msgQueueWrapped) {
       const wrappedSend = async function () {
-        if (typeof window.busy !== 'undefined' && window.busy) {
+        if (isAgentBusy()) {
           await enqueueFromPrompt();
           return;
         }
