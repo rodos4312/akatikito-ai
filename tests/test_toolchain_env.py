@@ -54,3 +54,18 @@ def test_android_apk_builder_skill_passes_skills_guard():
     assert skill_path.is_file()
     res = scan_skill_text("android-apk-builder", skill_path.read_text(encoding="utf-8"))
     assert res.verdict == "safe"
+
+
+def test_run_command_timeout_terminates_process_tree_without_hanging(tmp_path):
+    import sys
+    import time
+    from akatikito.tools import run_command
+    from akatikito.workspace import Workspace
+
+    ws = Workspace(tmp_path)
+    t0 = time.monotonic()
+    cmd = f'"{sys.executable}" -c "import time; time.sleep(30)"'
+    res = run_command(ws, cmd, timeout=1)
+    elapsed = time.monotonic() - t0
+    assert "returncode=124" in res
+    assert elapsed < 8.0

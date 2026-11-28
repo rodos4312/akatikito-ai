@@ -245,6 +245,15 @@ def _edit_files(ws: Workspace, files) -> str:
     return EditResult(f"ΕΓΙΝΕ: εφαρμόστηκαν αλλαγές με επαναφορά σε {len(batch)} αρχεία: "+", ".join(summary)+" (με αντίγραφο ασφαλείας).",paths,diff="\n\n".join(diffs)[:4500])
 
 
+def _kill_timed_out_proc(job, proc) -> tuple[bytes, bytes]:
+    job.close()
+    proc.kill()
+    try:
+        return proc.communicate(timeout=3)
+    except subprocess.TimeoutExpired:
+        return b"", b""
+
+
 def run_command(ws: Workspace, command: str, timeout: int = 120) -> str:
     validator = getattr(ws, "update_validator", None)
     if validator is not None:
@@ -290,8 +299,7 @@ def run_command(ws: Workspace, command: str, timeout: int = 120) -> str:
             try:
                 raw_out, raw_err = proc.communicate(timeout=max(1, timeout_val))
             except subprocess.TimeoutExpired as exc:
-                proc.kill()
-                out_tail, err_tail = proc.communicate()
+                out_tail, err_tail = _kill_timed_out_proc(job, proc)
                 output = (_decode((exc.stdout or b"") + (out_tail or b"")) + _decode((exc.stderr or b"") + (err_tail or b""))).strip()
                 return f"returncode=124\nTimeoutError: η εντολή ξεπέρασε το όριο των {timeout_val}s.\n" + _clip_with_archive(ws, output)
     except OSError as exc:
