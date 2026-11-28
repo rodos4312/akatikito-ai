@@ -15,6 +15,7 @@ import stat
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from pathlib import Path
 
+from .apk_builder import APK_BUILDER_SPECS, build_web_apk
 from .disk_cleanup import tool_disk_cleanup
 from .local_store import LOCK, load_json, save_json
 from .security_auditor import tool_security_audit
@@ -632,6 +633,16 @@ BUILTIN_TOOL_PLUGINS: dict[str, dict] = {
             },
         },
         "handler": tool_security_audit,
+    },
+    "android-apk-builder": {
+        "name": "Android APK Builder",
+        "version": "1.0.0",
+        "tool_name": "build_web_apk",
+        "description": "Μετατρέπει HTML/CSS/JS παιχνίδια & web apps σε υπογεγραμμένο Android .apk σε ~3-5s (χωρίς Gradle/Flutter).",
+        "readonly": False,
+        "default_enabled": True,
+        "spec": APK_BUILDER_SPECS[0],
+        "handler": build_web_apk,
     },
 }
 
