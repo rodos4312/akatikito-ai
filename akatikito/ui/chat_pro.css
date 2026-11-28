@@ -46,8 +46,8 @@ body[data-theme="light"] {
 }
 
 #chat {
-  padding: 20px max(20px, calc((100% - 1180px) / 2)) 32px;
-  gap: 16px;
+  padding: 18px max(24px, calc((100% - 960px) / 2)) 36px;
+  gap: 10px;
   scroll-behavior: auto;
 }
 
@@ -82,25 +82,29 @@ body[data-theme="light"] {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+/* MEU-style Document-Flow: full-width flat user prompt bar + borderless assistant prose */
 .msg.user {
-  align-self: flex-end;
-  max-width: 78%;
-  background: var(--chat-user-bg);
-  border: 1px solid var(--chat-user-border);
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  background: var(--panel2);
+  border: 1px solid var(--border);
   color: var(--text);
-  border-radius: 16px 16px 4px 16px;
-  padding: 11px 16px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+  padding: 10px 15px;
+  font-weight: 500;
+  box-shadow: none;
+  margin-top: 8px;
 }
 
 .msg.assistant {
   align-self: stretch;
   width: 100%;
-  background: var(--chat-card);
-  border: 1px solid var(--chat-card-border);
-  border-radius: 14px;
-  padding: 16px 20px 13px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 4px 2px 14px;
+  box-shadow: none;
 }
 
 .msg.assistant.md-rich {
@@ -111,12 +115,13 @@ body[data-theme="light"] {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--dim);
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--chat-card-border);
+  opacity: 0.72;
+  margin-bottom: 6px;
+  padding-bottom: 0;
+  border-bottom: none;
   letter-spacing: 0.01em;
 }
 .msg .model-label::before {
@@ -255,14 +260,14 @@ body[data-theme="light"] {
   color: var(--text);
 }
 
-/* ---------- Hermes-Style Grouped Turn Activity Trail ---------- */
+/* ---------- MEU-Style Clean Flat Turn Activity Timeline ---------- */
 .turn-trail {
   flex-shrink: 0;
   width: 100%;
-  background: var(--trail-bg);
-  border: 1px solid var(--chat-card-border);
-  border-radius: 12px;
-  overflow: hidden;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
   font-size: 12.5px;
   animation: chatFadeIn 0.15s ease-out;
 }
@@ -270,9 +275,9 @@ body[data-theme="light"] {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 13px;
-  background: var(--trail-head-bg);
-  border-bottom: 1px solid var(--chat-card-border);
+  padding: 4px 2px;
+  background: transparent;
+  border-bottom: none;
   cursor: pointer;
   user-select: none;
   color: var(--dim);
@@ -304,11 +309,11 @@ body[data-theme="light"] {
 .turn-trail.collapsed .trail-body { display: none; }
 
 .trail-body {
-  padding: 8px 14px 10px 18px;
+  padding: 4px 4px 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 380px;
+  gap: 4px;
+  max-height: 460px;
   overflow-y: auto;
 }
 .trail-rail {
