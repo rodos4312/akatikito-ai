@@ -117,9 +117,12 @@ class BackgroundProcessRegistry:
         with self._lock:
             if sum(1 for item in self._items.values() if item.proc.poll() is None) >= MAX_RUNNING_PROCESSES:
                 raise RuntimeError(f"Όριο {MAX_RUNNING_PROCESSES} ενεργών background διεργασιών. Σταμάτησε πρώτα μία.")
+        from .toolchain_env import build_command_env
+
         kwargs: dict[str, Any] = {
             "shell": True,
             "cwd": str(cwd),
+            "env": build_command_env(),
             "stdout": subprocess.PIPE,
             "stderr": subprocess.STDOUT,
             "stdin": subprocess.DEVNULL,
