@@ -222,7 +222,7 @@ async function poll() {
       const tokTag = tot > 0 ? ` · ⚡ ${fmtTok(tot)} tok (${fmtTok(t.prompt_tokens)} in / ${fmtTok(t.completion_tokens)} out${cacheBit})` : "";
       if (typeof ChatPro !== "undefined" && ChatPro.updateActiveTrail) ChatPro.updateActiveTrail(liveStep, tot > 0 ? `⚡ ${fmtTok(tot)} tok${cacheBit}` : "");
       setStatus(`${esc((livePhase || "🧠 σκέφτομαι…") + stepTag)} ${esc(s.model || "")}${esc(tokTag)}`);
-      const stBtn = document.getElementById("stopbtn"); if (stBtn) stBtn.style.display = "inline-flex";
+      const stBtn = document.getElementById("stopbtn"); if (stBtn) { stBtn.style.display = "inline-flex"; stBtn.textContent = "■"; stBtn.title = "Διακοπή (Esc)"; }
       document.getElementById("stopside").style.display = "";
       const sb = document.getElementById("sendbtn");
       if (sb) { sb.disabled = false; sb.textContent = "🧭 Οδηγία"; sb.title = "Στείλε οδηγία εν κινήσει χωρίς να σταματήσεις την εργασία"; }
@@ -231,7 +231,7 @@ async function poll() {
       if (typeof ChatPro !== "undefined" && ChatPro.sealActiveTrail) ChatPro.sealActiveTrail(tot > 0 ? `Σ ${fmtTok(tot)} tok` : "");
       livePhase = ""; liveStep = "";
       setStatus(null);
-      const stBtn = document.getElementById("stopbtn"); if (stBtn) { stBtn.style.display = "none"; stBtn.disabled = false; stBtn.textContent = i18nText('btn_stop', '■ Σταμάτα'); }
+      const stBtn = document.getElementById("stopbtn"); if (stBtn) { stBtn.style.display = "none"; stBtn.disabled = false; stBtn.textContent = "■"; }
       document.getElementById("stopside").style.display = "none";
       const sb = document.getElementById("sendbtn");
       if (sb) { sb.disabled = false; sb.textContent = i18nText('btn_send', 'Αποστολή ➤'); sb.title = ""; }

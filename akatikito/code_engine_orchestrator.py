@@ -174,6 +174,7 @@ def apply_code_engine_settings(state: Any, data: dict) -> str | None:
     if state.agent is not None and not getattr(state, "busy", False):
         state.agent.config.code_engine_mode = state.settings.code_engine_mode
         state.agent.config.code_engine_workers = state.settings.code_engine_workers
+        state.agent._session_route_tier = ""
     return None
 
 
@@ -193,11 +194,13 @@ def set_code_engine(state: Any, data: dict) -> dict:
                 url, key = state._resolve_routing_creds(val)
                 setattr(state.agent.config, f"{prefix}_base_url", url)
                 setattr(state.agent.config, f"{prefix}_api_key", key)
+                state.agent._session_route_tier = ""
         if mk in payload:
             val = str(payload.get(mk) or "").strip()
             setattr(state.settings, mk, val)
             if state.agent is not None and not getattr(state, "busy", False):
                 setattr(state.agent.config, mk, val)
+                state.agent._session_route_tier = ""
     state._save_settings()
     return state.status()
 
@@ -207,11 +210,17 @@ def sync_pending_to_agent(state: Any) -> None:
     agent = getattr(state, "agent", None)
     if agent is None:
         return
-    agent.config.code_engine_mode = normalize_engine_mode(getattr(state.settings, "code_engine_mode", "classic"))
+    prev_mode = getattr(agent.config, "code_engine_mode", "classic")
+    new_mode = normalize_engine_mode(getattr(state.settings, "code_engine_mode", "classic"))
+    agent.config.code_engine_mode = new_mode
     agent.config.code_engine_workers = normalize_engine_workers(getattr(state.settings, "code_engine_workers", DEFAULT_WORKERS))
+    if prev_mode != new_mode:
+        agent._session_route_tier = ""
     for prefix in ("fast", "smart"):
         pv = str(getattr(state.settings, f"{prefix}_provider", "") or "").strip()
         mv = str(getattr(state.settings, f"{prefix}_model", "") or "").strip()
+        if getattr(agent.config, f"{prefix}_provider", "") != pv or getattr(agent.config, f"{prefix}_model", "") != mv:
+            agent._session_route_tier = ""
         setattr(agent.config, f"{prefix}_provider", pv)
         setattr(agent.config, f"{prefix}_model", mv)
         if hasattr(state, "_resolve_routing_creds"):
@@ -220,15 +229,26 @@ def sync_pending_to_agent(state: Any) -> None:
             setattr(agent.config, f"{prefix}_api_key", key)
 
 
+def _provider_missing_key(settings: Any, provider_name: str) -> bool:
+    prov = str(provider_name or "").strip()
+    active = str(getattr(settings, "provider", "") or "").strip()
+    if not prov or prov == active or "ollama" in prov.casefold():
+        return False
+    has_key = getattr(settings, "has_key", None)
+    return not bool(has_key(prov)) if callable(has_key) else False
+
+
 def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
     mode = normalize_engine_mode(getattr(settings, "code_engine_mode", "classic"))
     workers = normalize_engine_workers(getattr(settings, "code_engine_workers", DEFAULT_WORKERS))
     active_mode = normalize_engine_mode(getattr(agent.config, "code_engine_mode", mode)) if agent else mode
     active_workers = normalize_engine_workers(getattr(agent.config, "code_engine_workers", workers)) if agent else workers
     base_model = (getattr(agent, "_default_model_name", "") if agent else "") or getattr(settings, "model", "")
+    smart_provider = str(getattr(settings, "smart_provider", "") or "").strip()
     smart_model = str(getattr(settings, "smart_model", "") or "").strip()
     fast_model = str(getattr(settings, "fast_model", "") or "").strip()
-    fast_provider = str(getattr(settings, "fast_provider", "") or "").strip() or getattr(settings, "provider", "")
+    fast_provider_raw = str(getattr(settings, "fast_provider", "") or "").strip()
+    fast_provider = fast_provider_raw or getattr(settings, "provider", "")
     architect_model = smart_model or base_model
     worker_model = fast_model or base_model
     return {
@@ -241,4 +261,6 @@ def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
         "worker_model": worker_model,
         "worker_provider": fast_provider if fast_model else getattr(settings, "provider", ""),
         "has_fast_model": bool(fast_model),
+        "smart_missing_key": _provider_missing_key(settings, smart_provider),
+        "fast_missing_key": _provider_missing_key(settings, fast_provider_raw),
     }

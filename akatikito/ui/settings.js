@@ -1,7 +1,7 @@
 async function stopAgent() {
   const b = document.getElementById("stopbtn");
-  if (b) { b.disabled = true; b.textContent = "⏳ Διακοπή…"; }
-  try { await api("/api/stop", {}); } finally { if (b && !busy) { b.disabled = false; b.textContent = i18nText('btn_stop', '■ Σταμάτα'); } }
+  if (b) { b.disabled = true; b.textContent = "⏳"; }
+  try { await api("/api/stop", {}); } finally { if (b && !busy) { b.disabled = false; b.textContent = "■"; } }
 }
 
 async function newSession() {

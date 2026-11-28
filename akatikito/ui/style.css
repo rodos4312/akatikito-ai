@@ -171,9 +171,9 @@
   #inputbar textarea:focus { outline: none; border-color: var(--accent); }
   #sendbtn { padding: 0 22px; border: none; border-radius: 10px; background: var(--accent); color: #fff; font-size: 14px; cursor: pointer; }
   #sendbtn:disabled { opacity: .4; cursor: not-allowed; }
-  #stopbtn { padding: 0 14px; border: 1px solid var(--red); border-radius: 10px; background: rgba(224, 85, 85, 0.14); color: var(--red); font-size: 13px; font-weight: 600; cursor: pointer; display: none; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; flex: 0 0 auto; }
-  #stopbtn:hover { background: var(--red); color: #fff; }
-  #stopbtn:disabled { opacity: 0.6; cursor: wait; }
+  #stopbtn { width: 38px; height: 38px; min-width: 38px; padding: 0; border: 1px solid var(--red); border-radius: 10px; background: var(--red); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; display: none; align-items: center; justify-content: center; flex: 0 0 auto; box-shadow: 0 2px 8px rgba(224, 85, 85, 0.35); transition: transform .1s ease, opacity .12s ease; }
+  #stopbtn:hover { transform: scale(1.04); opacity: 0.92; }
+  #stopbtn:disabled { opacity: 0.55; cursor: wait; transform: none; }
   .empty { margin: auto; text-align: center; color: var(--dim); font-size: 14px; }
   .empty .big { font-size: 42px; margin-bottom: 10px; }
   h3.sec { font-size: 13px; color: var(--dim); text-transform: uppercase; letter-spacing: .5px; margin-top: 4px; }

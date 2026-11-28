@@ -685,7 +685,7 @@
       <button id="slash-trigger-btn" class="btn" style="width:auto;flex:0 0 auto;font-weight:700" title="Εντολές & Συνταγές ανά κατηγορία (/)" aria-label="Μενού εντολών" onclick="if(typeof ChatUX!=='undefined'&&ChatUX.toggleSlashMenu)ChatUX.toggleSlashMenu()">/</button>
       <textarea id="prompt" rows="1" data-i18n-placeholder="prompt_placeholder" placeholder="Γράψε τι θέλεις… (π.χ. «ψάξε στο internet για…» ή «φτιάξε ένα Excel με…»)" onkeydown="onKey(event)" oninput="grow(this); updateSlashMenu(this)"></textarea>
       <button id="voice-record" class="btn" style="width:auto;flex:0 0 auto" aria-label="Υπαγόρευση φωνής" aria-pressed="false" onclick="toggleVoice()">🎙</button><button id="voice-cancel-record" class="btn" style="width:auto;display:none" onclick="cancelVoice()" aria-label="Ακύρωση υπαγόρευσης">✕</button>
-      <button id="stopbtn" data-i18n="btn_stop" onclick="stopAgent()">■ Σταμάτα</button>
+      <button id="stopbtn" aria-label="Διακοπή" title="Διακοπή (Esc)" onclick="stopAgent()">■</button>
       <button id="sendbtn" data-i18n="btn_send" onclick="send()">Αποστολή ➤</button>
     </div>
   </div>

@@ -58,6 +58,7 @@
       saved: 'Αποθηκεύτηκε το Code Engine.',
       pendingNote: 'Θα εφαρμοστεί αυτόματα από το επόμενο μήνυμα.',
       noFastWarn: 'Συμβουλή: όρισε Γρήγορο/Φθηνό μοντέλο για να τρέχουν οι βοηθοί με χαμηλότερο κόστος (αλλιώς τρέχουν με το βασικό).',
+      missingKeyWarn: '⚠ Ο πάροχος «{p}» δεν έχει αποθηκευμένο API key — θα γίνει αυτόματο fallback στον ενεργό πάροχο. Άλλαξέ τον σε «(Ίδιος με ενεργό)» ή αποθήκευσε κλειδί από τους Παρόχους.',
       pillClassic: '⚙️ Classic',
       pillAdv: '⚡ Advanced',
       pillTip: 'Εναλλαγή Code Engine (Classic ↔ Advanced)',
@@ -87,6 +88,7 @@
       saved: 'Code Engine settings saved.',
       pendingNote: 'Will apply automatically on the next message.',
       noFastWarn: 'Tip: pick a Fast/Cheap model so workers run at lower cost (otherwise they use your default model).',
+      missingKeyWarn: '⚠ Provider "{p}" has no saved API key — it will fall back to your active provider. Switch it to "(Same as active)" or save a key in Providers.',
       pillClassic: '⚙️ Classic',
       pillAdv: '⚡ Advanced',
       pillTip: 'Toggle Code Engine (Classic ↔ Advanced)',
@@ -217,6 +219,8 @@
     architect_model: '',
     worker_model: '',
     has_fast_model: false,
+    smart_missing_key: false,
+    fast_missing_key: false,
     smart_provider: '',
     smart_model: '',
     fast_provider: '',
@@ -549,6 +553,16 @@
       ),
     ]);
 
+    const missingProvs = [
+      state.smart_missing_key ? state.smart_provider : '',
+      state.fast_missing_key ? state.fast_provider : '',
+    ].filter(Boolean);
+    const keyWarn = missingProvs.length
+      ? el('div', { className: 'hint', style: 'color:var(--red, #e05555);font-weight:600' }, [
+          t('missingKeyWarn').replace('{p}', Array.from(new Set(missingProvs)).join(', ')),
+        ])
+      : null;
+
     const warn = !state.has_fast_model && isAdv
       ? el('div', { className: 'hint', style: 'color:var(--warn, #e0a82e)' }, [t('noFastWarn')])
       : null;
@@ -567,6 +581,7 @@
       modeRow,
       workersField,
       modelsGrid,
+      ...(keyWarn ? [keyWarn] : []),
       ...(warn ? [warn] : []),
       el('div', { style: 'display:flex;gap:8px;align-items:center' }, [saveBtn])
     );
@@ -626,6 +641,8 @@
       architect_model: pickStr(ce.architect_model, s.smart_model, s.model),
       worker_model: pickStr(ce.worker_model, s.fast_model, s.model),
       has_fast_model: ce.has_fast_model !== undefined ? Boolean(ce.has_fast_model) : Boolean(s.fast_model),
+      smart_missing_key: Boolean(ce.smart_missing_key),
+      fast_missing_key: Boolean(ce.fast_missing_key),
       smart_provider: s.smart_provider !== undefined ? String(s.smart_provider || '') : state.smart_provider,
       smart_model: s.smart_model !== undefined ? String(s.smart_model || '') : state.smart_model,
       fast_provider: s.fast_provider !== undefined ? String(s.fast_provider || '') : state.fast_provider,
