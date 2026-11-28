@@ -274,12 +274,14 @@ def run_command(ws: Workspace, command: str, timeout: int = 120) -> str:
         timeout_val = 120
     try:
         from .job_sandbox import managed_job
+        from .toolchain_env import build_command_env
 
         with managed_job() as job:
             proc = subprocess.Popen(  # noqa: S602 — command_policy & owner approval enforced before Popen
                 command,
                 shell=True,
                 cwd=str(ws.root),
+                env=build_command_env(ws),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
