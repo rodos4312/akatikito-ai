@@ -76,6 +76,19 @@ function openAttachmentPreview(row) {
     cp.onclick = () => copyText(row.previewText);
     actions.appendChild(cp);
   }
+  if (attachments.includes(row)) {
+    const rmBtn = document.createElement('button');
+    rmBtn.className = 'btn danger';
+    rmBtn.type = 'button';
+    rmBtn.style.cssText = 'width:auto;padding:3px 9px;font-size:12px';
+    rmBtn.textContent = '🗑 Αφαίρεση';
+    rmBtn.onclick = () => {
+      attachments = attachments.filter((x) => x !== row);
+      showAttachments();
+      closeAttachmentPreview();
+    };
+    actions.appendChild(rmBtn);
+  }
   const closeBtn = document.createElement('button');
   closeBtn.className = 'btn';
   closeBtn.type = 'button';
@@ -165,6 +178,15 @@ function showAttachments() {
   panel.replaceChildren();
   for (const row of attachments) {
     panel.appendChild(_buildAttachmentCard(row));
+  }
+  if (attachments.length >= 3) {
+    const clr = document.createElement('button');
+    clr.type = 'button';
+    clr.className = 'attach-clear-all';
+    clr.textContent = '✕ Καθαρισμός όλων';
+    clr.title = 'Αφαίρεση όλων των συνημμένων';
+    clr.onclick = () => { attachments = []; showAttachments(); };
+    panel.appendChild(clr);
   }
 }
 
