@@ -85,6 +85,8 @@
 
   function updateBusyButtons() {
     const isBusy = isAgentBusy();
+    const legacyQ = document.getElementById('queue-btn');
+    if (legacyQ && legacyQ.style) legacyQ.style.display = 'none';
     const steerBtn = ensureSteerButton();
     if (steerBtn) steerBtn.style.display = isBusy ? '' : 'none';
     const sendBtn = document.getElementById('sendbtn');
