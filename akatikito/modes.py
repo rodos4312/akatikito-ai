@@ -58,6 +58,8 @@ _ASK_TOPIC_GROUPS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
      ("search_notes",)),
     (re.compile(r"(?:\bemail\b|\bmail\b|\binbox\b|\bimap\b|ταχυδρομ|εισερχομεν|προχειρ)"),
      ("email_summary",)),
+    (re.compile(r"(?:ασφαλει|security|audit|secret|cve|vulnerab|θυρ|port|tls|ssl|header|sast|κλειδ)"),
+     ("security_audit",)),
 )
 
 ASK_OPTIONAL_TOOLS: frozenset[str] = frozenset(
