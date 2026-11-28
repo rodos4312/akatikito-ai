@@ -37,6 +37,7 @@ class BackgroundSessionSlot:
     unread: bool = False
     started_at: float = 0.0
     sub_token: Any = None
+    bg_events: list[dict] = field(default_factory=list)
 
 
 def ensure_bg_store(state: Any) -> dict[tuple[str, str], BackgroundSessionSlot]:
@@ -125,6 +126,39 @@ def _attach_agent_ui(state: Any, agent: Any) -> None:
         agent._ui_sub = agent.events.subscribe(state.emit_event)
 
 
+def _make_bg_listener(slot: BackgroundSessionSlot):
+    """Capture background progress events so switching back restores the live activity trail."""
+    def _on_event(event: Any) -> None:
+        kind = getattr(event, "kind", "")
+        data = getattr(event, "data", None) or {}
+        if kind == "stream_start":
+            slot.streaming = {"text": "", "reasoning": "", "status": "streaming", "model": data.get("model", "")}
+            return
+        if kind == "stream_delta":
+            if slot.streaming is None:
+                slot.streaming = {"text": "", "reasoning": "", "status": "streaming", "model": ""}
+            if data.get("channel") == "reasoning":
+                slot.streaming["reasoning"] = slot.streaming.get("reasoning", "") + str(data.get("text", ""))
+            else:
+                slot.streaming["text"] = slot.streaming.get("text", "") + str(data.get("text", ""))
+            return
+        if kind == "stream_end":
+            if slot.streaming is not None:
+                slot.streaming["status"] = str(data.get("status", "complete"))
+            return
+        if kind:
+            slot.bg_events.append({"kind": kind, "data": dict(data)})
+            if len(slot.bg_events) > 80:
+                del slot.bg_events[:-80]
+    return _on_event
+
+
+def _detach_bg_listener(slot: BackgroundSessionSlot) -> None:
+    if slot.sub_token is not None and hasattr(slot.agent, "events") and hasattr(slot.agent.events, "unsubscribe"):
+        slot.agent.events.unsubscribe(slot.sub_token)
+        slot.sub_token = None
+
+
 def park_active_run(state: Any) -> BackgroundSessionSlot | None:
     """Move the currently running foreground chat into _bg_runs so the user can switch chats freely."""
     if not getattr(state, "busy", False) or state.agent is None:
@@ -149,8 +183,14 @@ def park_active_run(state: Any) -> BackgroundSessionSlot | None:
         started_at=getattr(state, "started_at", 0.0),
     )
     _detach_agent_ui(state.agent)
+    if hasattr(state.agent, "events"):
+        slot.sub_token = state.agent.events.subscribe(_make_bg_listener(slot))
     state.agent._bg_slot = slot
     ensure_bg_store(state)[session_key(root, sid)] = slot
+    try:
+        save_slot_to_disk(slot)
+    except (OSError, ValueError) as save_exc:
+        slot.error = slot.error or f"Δεν αποθηκεύτηκε η συνομιλία: {save_exc}"
     state.busy = False
     state.streaming = None
     state.stop_flag = False
@@ -167,6 +207,7 @@ def pop_background_run(state: Any, root: Path, session_id: str) -> BackgroundSes
     if slot is None:
         return None
     slot.unread = False
+    _detach_bg_listener(slot)
     if hasattr(slot.agent, "_bg_slot"):
         slot.agent._bg_slot = None
     _attach_agent_ui(state, slot.agent)
@@ -197,6 +238,7 @@ def finish_run_for_agent(state: Any, run_agent: Any, *, answer: str | None, err:
         return
     if slot is None:
         return
+    _detach_bg_listener(slot)
     if answer is not None:
         slot.transcript.append({"role": "assistant", "text": answer or "(χωρίς απάντηση)", **meta})
     elif err is not None:
@@ -223,15 +265,31 @@ def annotate_session_rows(state: Any, rows: list[dict]) -> list[dict]:
         if (state.agent is not None and state.session_id)
         else None
     )
+    seen: set[tuple[str, str]] = set()
     out: list[dict] = []
     for row in rows:
         key = session_key(row.get("project", ""), row.get("id", ""))
+        seen.add(key)
         is_fg_running = bool(state.busy and fg_key == key)
         is_bg_running = bool(key in runs and runs[key].busy)
         out.append({
             **row,
             "running": is_fg_running or is_bg_running,
             "unread": key in unread and not is_fg_running,
+        })
+    for key, slot in runs.items():
+        if key in seen or not slot.busy:
+            continue
+        first_user = next((m.get("text", "") for m in slot.transcript if m.get("role") == "user"), "")
+        out.insert(0, {
+            "id": slot.session_id,
+            "title": (first_user[:60] or "Ενεργή συνομιλία"),
+            "project": str(slot.root),
+            "project_name": slot.root.name,
+            "updated_at": slot.started_at or 0.0,
+            "pinned": False,
+            "running": True,
+            "unread": False,
         })
     return out
 
@@ -307,13 +365,14 @@ def run_chat_turn(
     provider: str,
 ) -> None:
     """Execute one chat turn with full support for background parking and Projects Hub auto-focus."""
-    from .process_lock import project_lock
+    from .process_lock import session_lock
     from .usage_ledger import summarize_turn_delta
 
     hub_before = snapshot_hub_subdirs(run_agent.ws.root, state.settings)
     tok_before = dict(run_agent.tokens)
+    lock_sid = str(getattr(state, "session_id", "") or id(run_agent))
     try:
-        with project_lock(run_agent.ws.root):
+        with session_lock(run_agent.ws.root, lock_sid):
             answer = run_agent.chat(text, attachments=attachment_blocks) if attachment_blocks else run_agent.chat(text)
         actual_model, actual_prov = _resolve_actual_model_and_provider(run_agent, state.settings, model_name, provider)
         meta = {

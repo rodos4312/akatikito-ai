@@ -128,3 +128,55 @@ def test_hub_auto_focus_detects_single_new_project_folder(tmp_path):
     assert hit is not None
     assert hit["name"] == "strategy-game"
     assert Path(hit["path"]).resolve() == (hub / "strategy-game").resolve()
+
+
+def test_park_persists_to_disk_captures_bg_events_and_allows_parallel_sessions(tmp_path):
+    from akatikito.events import Events
+    from akatikito.process_lock import session_lock
+
+    root = tmp_path / "hub"
+    root.mkdir()
+    store = SessionStore(root)
+    sid = store.create()
+    agent = _fake_agent(root)
+    agent.events = Events()
+    state = SimpleNamespace(
+        agent=agent,
+        store=store,
+        session_id=sid,
+        transcript=[{"role": "user", "text": "build apk"}],
+        files=[],
+        streaming=None,
+        busy=True,
+        error="",
+        stop_flag=False,
+        started_at=3.0,
+        emit_event=lambda _e: None,
+    )
+
+    slot = park_active_run(state)
+    assert slot is not None
+    # Saved immediately so it never disappears from sidebar/tabs while running
+    assert store.load(sid) is not None
+    # Still visible even if caller passes empty rows
+    synth = annotate_session_rows(state, [])
+    assert len(synth) == 1 and synth[0]["id"] == sid and synth[0]["running"] is True
+
+    # Background events & streaming deltas are captured while parked
+    agent.events.emit("tool_start", name="run_command", args={"command": "build"})
+    agent.events.emit("stream_start", model="m1")
+    agent.events.emit("stream_delta", text="hello ", channel="text")
+    assert len(slot.bg_events) == 1
+    assert slot.bg_events[0]["kind"] == "tool_start"
+    assert slot.streaming["text"] == "hello "
+
+    # Pop restores live slot and detaches bg listener
+    restored = pop_background_run(state, root, sid)
+    assert restored is not None
+    assert restored.sub_token is None
+    assert state.streaming["text"] == "hello "
+
+    # Two different sessions in the same project/Hub do NOT block each other
+    with session_lock(root, "sessA"):
+        with session_lock(root, "sessB"):
+            pass

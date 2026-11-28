@@ -23,17 +23,29 @@
     return bar;
   }
 
-  async function openTabSession(tab) {
-    if (typeof root.api !== 'function') return;
-    const st = await root.api('/api/session/open', { id: tab.id, project: tab.project });
-    if (st && st.error) { root.showNotice?.('err', st.error); return; }
+  async function applyOpenedSession(st) {
+    if (!st || st.error) return;
     if (typeof root.clearStream === 'function') root.clearStream();
     if (typeof root.clearFileView === 'function') root.clearFileView();
     const chatEl = byId('chat');
     if (chatEl) chatEl.replaceChildren();
     if (typeof root.renderTranscript === 'function') root.renderTranscript(st.transcript || []);
+    if (Array.isArray(st.live_events) && typeof root.addStep === 'function') {
+      for (const ev of st.live_events) {
+        if (ev && ev.kind) root.addStep(ev.kind, ev.data || {});
+      }
+    }
+    if (st.stream && typeof root.syncStream === 'function') root.syncStream(st.stream);
     if (typeof root.updateBadges === 'function') root.updateBadges(st);
-    if (typeof root.loadSessions === 'function') root.loadSessions();
+    if (typeof root.loadSessions === 'function') await root.loadSessions();
+    if (typeof root.poll === 'function') await root.poll();
+  }
+
+  async function openTabSession(tab) {
+    if (typeof root.api !== 'function') return;
+    const st = await root.api('/api/session/open', { id: tab.id, project: tab.project });
+    if (st && st.error) { root.showNotice?.('err', st.error); return; }
+    await applyOpenedSession(st);
   }
 
   function buildTabButton(tab, isAct, currentSid, currentProj) {
@@ -66,9 +78,12 @@
     const bar = ensureTabsBar();
     if (!bar) return;
     bar.replaceChildren();
-    const list = openTabs.length
-      ? openTabs
-      : [{ id: '', project: currentProj || '', title: 'Νέα συνομιλία', running: false, unread: false }];
+    const list = openTabs.slice();
+    if (!currentSid) {
+      list.push({ id: '', project: currentProj || '', title: 'Νέα συνομιλία', running: false, unread: false });
+    } else if (!list.length) {
+      list.push({ id: currentSid, project: currentProj || '', title: 'Συνομιλία', running: false, unread: false });
+    }
     for (const tab of list) {
       const isAct = tab.id === (currentSid || '') && (!tab.project || tab.project === (currentProj || ''));
       bar.appendChild(buildTabButton(tab, isAct, currentSid, currentProj));
@@ -166,7 +181,8 @@
     }
   }
 
-  root.SessionTabsUI = { syncOpenTabs, renderSessionTabsBar, renderProjectFocusBanner, patchHooks };
+  root.applyOpenedSession = applyOpenedSession;
+  root.SessionTabsUI = { syncOpenTabs, renderSessionTabsBar, renderProjectFocusBanner, patchHooks, applyOpenedSession };
   if (typeof document !== 'undefined' && document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', patchHooks, { once: true });
   } else {

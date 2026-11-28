@@ -100,3 +100,16 @@ def project_lock(root):
     import hashlib
     key=hashlib.sha256(str(Path(root).resolve()).casefold().encode()).hexdigest()
     with FileLock(DEFAULT_PATH.parent/'locks'/('project-'+key+'.lock')):yield
+
+
+@contextmanager
+def session_lock(root, session_id: str = ""):
+    """Per-session lock so parallel tabs in the same project/Hub never block each other."""
+    from .settings import DEFAULT_PATH
+    import hashlib
+    norm = str(Path(root).resolve()).casefold()
+    sid = str(session_id or "").strip()
+    raw = f"{norm}::{sid}" if sid else norm
+    key = hashlib.sha256(raw.encode()).hexdigest()
+    with FileLock(DEFAULT_PATH.parent / "locks" / ("session-" + key + ".lock")):
+        yield

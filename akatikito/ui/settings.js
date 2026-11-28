@@ -10,7 +10,8 @@ async function newSession() {
   clearStream(); clearFileView(); chat.innerHTML = "";
   lastSeq = s.last_seq || lastSeq;
   updateBadges(s);
-  loadSessions();
+  await loadSessions();
+  if (typeof poll === 'function') await poll();
 }
 
 async function setMode(m) {
@@ -49,9 +50,10 @@ async function loadSessions() {
       const st = await api("/api/session/open", {id: s.id, project: s.project});
       if (st.error) { showNotice("err", st.error); return; }
       connected = st.connected;
+      lastSeq = st.last_seq || lastSeq;
+      if (typeof applyOpenedSession === 'function') { await applyOpenedSession(st); return; }
       clearStream(); clearFileView(); chat.innerHTML = "";
       renderTranscript(st.transcript || []);
-      lastSeq = st.last_seq || lastSeq;
       updateBadges(st);
       await loadSessions();
     },

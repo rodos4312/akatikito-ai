@@ -260,13 +260,7 @@
           btn.onclick = async () => {
             const st = await root.api('/api/session/open', { id: item.id, project: item.project });
             if (st.error) { root.showNotice?.('err', st.error); return; }
-            if (typeof root.clearStream === 'function') root.clearStream();
-            if (typeof root.clearFileView === 'function') root.clearFileView();
-            const chatEl = byId('chat');
-            if (chatEl) chatEl.innerHTML = '';
-            root.renderTranscript?.(st.transcript || []);
-            root.updateBadges?.(st);
-            root.loadSessions?.();
+            await root.applyOpenedSession?.(st);
           };
           hitsBox.appendChild(btn);
         }

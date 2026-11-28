@@ -153,9 +153,12 @@ class SessionsUpgradeStateMixin:
         if self.busy and self.session_id == session_id and self.agent is not None and self.agent.ws.root == root:
             return self.status()
         parked = park_active_run(self) if self.busy else None
-        if pop_background_run(self, root, session_id) is not None:
+        resumed = pop_background_run(self, root, session_id)
+        if resumed is not None:
             self.notice = "Επιστροφή στην ενεργή συνομιλία."
-            return self.status()
+            out = self.status()
+            out["live_events"] = list(resumed.bg_events)
+            return out
         data = SessionStore(root).load(session_id)
         if data is None:
             return {"error": "Η συνομιλία δεν βρέθηκε."}
