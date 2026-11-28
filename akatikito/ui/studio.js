@@ -571,57 +571,6 @@
     return row;
   }
 
-  let dismissedFocusPath = '';
-  async function applyProjectFocus(bar, info) {
-    dismissedFocusPath = info.path;
-    bar.classList?.remove('show');
-    if (typeof root.api !== 'function') return;
-    const sw = await root.api('/api/project/switch', { project: info.path });
-    if (sw && sw.error) { root.showNotice?.('err', sw.error); return; }
-    if (sw && typeof root.updateBadges === 'function') root.updateBadges(sw);
-    if (typeof root.loadSessions === 'function') root.loadSessions();
-    root.showNotice?.('ok', `Εστίαση στο έργο: ${info.name || info.path}`);
-  }
-
-  function renderProjectFocusBanner(info) {
-    const ws = byId('chat-workspace');
-    const anchor = byId('attachment-panel') || byId('inputbar');
-    if (!ws || !anchor) return;
-    let bar = byId('proj-focus-banner');
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.id = 'proj-focus-banner';
-      if (typeof ws.insertBefore === 'function') ws.insertBefore(bar, anchor);
-      else ws.appendChild(bar);
-    }
-    if (!info || !info.path || info.path === dismissedFocusPath) {
-      bar.classList?.remove('show');
-      bar.replaceChildren();
-      return;
-    }
-    bar.replaceChildren();
-    const txt = document.createElement('span');
-    txt.textContent = `📂 Δημιουργήθηκε νέο έργο «${info.name || info.path}» — θέλεις να εστιάσεις μόνο σε αυτό;`;
-    const acts = document.createElement('span');
-    acts.style.cssText = 'display:inline-flex;gap:6px;align-items:center;flex:none';
-    const go = document.createElement('button');
-    go.type = 'button';
-    go.className = 'btn primary';
-    go.style.cssText = 'width:auto;padding:4px 10px;font-size:12px';
-    go.textContent = '📂 Εστίαση στο έργο';
-    go.onclick = () => applyProjectFocus(bar, info);
-    const dim = document.createElement('button');
-    dim.type = 'button';
-    dim.className = 'btn';
-    dim.style.cssText = 'width:auto;padding:4px 8px;font-size:12px';
-    dim.textContent = '✕';
-    dim.title = 'Απόρριψη';
-    dim.onclick = () => { dismissedFocusPath = info.path; bar.classList?.remove('show'); };
-    acts.append(go, dim);
-    bar.append(txt, acts);
-    bar.classList?.add('show');
-  }
-
   function renderProjectGroup(box, key, group, ctx) {
     const wrap = document.createElement('div');
     wrap.className = 'proj-group';
@@ -673,6 +622,9 @@
   }
 
   function renderGroupedSessions(box, sessions, ctx) {
+    if (root.SessionTabsUI && typeof root.SessionTabsUI.syncOpenTabs === 'function') {
+      root.SessionTabsUI.syncOpenTabs(ctx.currentSession || '', ctx.currentProject || '', sessions);
+    }
     box.replaceChildren();
     const pinned = [];
     const groups = new Map();
@@ -700,23 +652,9 @@
     for (const [key, grp] of ordered) renderProjectGroup(box, key, grp, ctx);
   }
 
-  function patchStatusHooks() {
-    if (typeof root.updateBadges === 'function' && !root.updateBadges._studioPhase2) {
-      const orig = root.updateBadges;
-      const wrapped = function (s) {
-        const res = orig.apply(this, arguments);
-        if (s && typeof s === 'object') renderProjectFocusBanner(s.suggested_project_focus || null);
-        return res;
-      };
-      wrapped._studioPhase2 = true;
-      root.updateBadges = wrapped;
-    }
-  }
-
   function boot() {
     initNavIcons();
     organizeSidebarLayout();
-    patchStatusHooks();
     selectSettingsPane(activeSettingsPane);
     bindGlobalShortcuts();
   }
@@ -745,7 +683,6 @@
     openIssueReport,
     organizeSidebarLayout,
     renderGroupedSessions,
-    renderProjectFocusBanner,
     isSidebarCollapsed: () => sidebarCollapsed,
     activeSettingsPane: () => activeSettingsPane,
   };

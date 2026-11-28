@@ -206,11 +206,11 @@ async function poll() {
       if (ev.kind.startsWith("stream_")) { streamEvent(ev.kind, ev.data); continue; }
       if (ev.kind === "user") continue;      // το γράφουμε ήδη στο send()
       if (ev.kind === "answer") continue;    // γράφεται στο done
-      if (ev.kind === "done") continue;
+      if (ev.kind === "done" || ev.kind === "bg_session_done" || ev.kind === "project_focus_suggested") continue;
       addStep(ev.kind, ev.data);
     }
     if (s.stream && (s.busy || ["error", "stopped"].includes(s.stream.status))) syncStream(s.stream);
-    const refreshSessions = busy && !s.busy || (s.events || []).some(ev => ev.kind === "done");
+    const refreshSessions = busy && !s.busy || (s.events || []).some(ev => ev.kind === "done" || ev.kind === "bg_session_done");
     busy = s.busy;
     updateBadges(s);
     if (refreshSessions) await loadSessions();

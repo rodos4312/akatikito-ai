@@ -395,6 +395,7 @@ UI_ASSETS = {
     '/ui/msg_queue.js': ('msg_queue.js', 'text/javascript; charset=utf-8'),
     '/ui/security_auditor.js': ('security_auditor.js', 'text/javascript; charset=utf-8'),
     '/ui/code_engine.js': ('code_engine.js', 'text/javascript; charset=utf-8'),
+    '/ui/session_tabs.js': ('session_tabs.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
 }

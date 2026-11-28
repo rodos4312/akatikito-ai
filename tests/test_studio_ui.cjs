@@ -205,8 +205,10 @@ vm.runInContext(studioCode, context);
   assert(clsAll.includes('sess-unread'), 'Unread session must render unread dot');
   const css = fs.readFileSync(path.join(__dirname, '../akatikito/ui/studio.css'), 'utf8');
   assert(css.includes('grid-template-columns: 50px minmax(0, 1fr)'), '50px MEU/Codex icon rail grid must exist');
+  assert(css.includes('#session-tabs-bar'), 'MEU Session Tabs bar CSS must exist');
   const filesJs = fs.readFileSync(path.join(__dirname, '../akatikito/ui/files.js'), 'utf8');
   assert(filesJs.includes('stBtn.style.display = "inline-flex"'), '#stopbtn must use inline-flex so CSS display:none is overridden');
+  assert(filesJs.includes('bg_session_done'), 'files.js must refresh sidebar on bg_session_done');
 
   console.log('STUDIO UI OK');
 })().catch((err) => { console.error(err); process.exitCode = 1; });
