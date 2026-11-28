@@ -56,6 +56,7 @@ class Akatikito:
         self._default_base_url = self.config.base_url
         self._default_api_key = self.config.api_key
         self._session_route_tier: str = ""; self._ask_unlocked_tools: set[str] = set()
+        self.ws._unlocked_tools = self._ask_unlocked_tools
         self.events = Events()
         self.messages: list[dict] = []
         self.tokens = {
@@ -142,6 +143,7 @@ class Akatikito:
             self._turn_id += 1
             self._pending_steer.clear()
         self._session_route_tier = ""; self._ask_unlocked_tools = set()
+        self.ws._unlocked_tools = self._ask_unlocked_tools
         self.messages = []
         self.cache_id = uuid.uuid4().hex
         self.cache_guard.reset_for_new_session()

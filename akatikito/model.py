@@ -195,6 +195,9 @@ class OpenAIModel:
             if "nano-gpt.com" in (self.config.base_url or ""):
                 body["reasoning_content_compat"] = True
 
+        effort = str(getattr(self.config, "reasoning_effort", "") or "").strip().casefold()
+        if effort in ("low", "medium", "high"):
+            kwargs["reasoning_effort"] = effort
         return kwargs
 
     def _get_fallback_client(self, verdict):

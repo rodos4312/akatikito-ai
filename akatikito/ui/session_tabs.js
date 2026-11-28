@@ -254,6 +254,33 @@
     bar.classList?.add('show');
   }
 
+  const EFFORT_CYCLE = ['', 'low', 'medium', 'high'];
+  const EFFORT_LABELS = { '': '🧠 Auto', low: '🧠 Low', medium: '🧠 Med', high: '🧠 High' };
+
+  function syncReasoningPill(effort) {
+    const cur = EFFORT_LABELS[effort || ''] ? (effort || '') : '';
+    let btn = byId('reasoning-effort-pill');
+    if (!btn) {
+      const anchor = byId('code-engine-pill') || byId('model-badge');
+      if (!anchor || !anchor.parentNode) return;
+      btn = document.createElement('button');
+      btn.id = 'reasoning-effort-pill';
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.setAttribute('style', 'width:auto;padding:3px 8px;font-size:11.5px;flex:none');
+      btn.title = 'Επίπεδο σκέψης μοντέλου (Reasoning Effort: Auto / Low / Med / High)';
+      btn.onclick = async () => {
+        const now = btn.dataset.effort || '';
+        const next = EFFORT_CYCLE[(EFFORT_CYCLE.indexOf(now) + 1) % EFFORT_CYCLE.length];
+        syncReasoningPill(next);
+        if (typeof root.api === 'function') await root.api('/api/reasoning_effort', { effort: next });
+      };
+      anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+    }
+    btn.dataset.effort = cur;
+    btn.textContent = EFFORT_LABELS[cur];
+  }
+
   function patchHooks() {
     if (typeof root.updateBadges === 'function' && !root.updateBadges._stWrapped) {
       const orig = root.updateBadges;
@@ -262,6 +289,7 @@
         if (s && typeof s === 'object') {
           renderProjectFocusBanner(s.suggested_project_focus || null);
           syncOpenTabs(s.session_id || '', s.project || '');
+          syncReasoningPill(s.reasoning_effort || '');
         }
         return res;
       };

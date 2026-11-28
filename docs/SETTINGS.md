@@ -46,3 +46,5 @@ Checked automatically against `Settings` by `scripts/release_check.py` (Q11 docs
 | `projects_root` | `""` | Optional base Projects Hub folder where new isolated project subfolders are created (empty = `~/Documents/Akatikito Projects`). |
 | `onboarding_complete` | `False` | Marks first-run onboarding wizard completion. |
 | `warning` | `""` | Transient non-persisted warning banner when loading a corrupted file. |
+
+- `reasoning_effort` (`""` | `"low"` | `"medium"` | `"high"`): Controls model reasoning depth sent to OpenAI-compatible reasoning models (toggled from the topbar pill).

@@ -389,7 +389,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                 api_key=key,
                 max_steps=max(1,min(150,steps)),
                 verify_command=(verify or "").strip(),
-                checkpoints=self.settings.checkpoints, code_engine_mode=self.settings.code_engine_mode, code_engine_workers=self.settings.code_engine_workers,
+                checkpoints=self.settings.checkpoints, code_engine_mode=self.settings.code_engine_mode, code_engine_workers=self.settings.code_engine_workers, reasoning_effort=self.settings.reasoning_effort,
                 ui_language=self.settings.ui_language,
                 notes_folder=self.settings.notes_folder,
                 email_account_path=self._configured_email_account_str(),
@@ -513,6 +513,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             'agenda':self.agenda_list().get('tasks',[]),
             'approvals':self.approvals.pending()+remote_approvals,
             'clarify':self.clarify.pending_for(self.session_id),
+            'reasoning_effort':self.settings.reasoning_effort,
             'learning':self.learning_summary(),
             'preferences': {
                 'autonomous': self.settings.autonomous,

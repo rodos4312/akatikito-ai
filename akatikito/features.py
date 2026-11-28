@@ -431,10 +431,12 @@ from .repo_map import RepoMap
 from .tool_plugins import BUILTIN_TOOL_PLUGINS
 from .organization_tools import SPECS as ORG_SPECS, HANDLERS as ORG_HANDLERS
 from .clarify import CLARIFY_SPECS, CLARIFY_HANDLERS
+from .tool_search import TOOL_SEARCH_SPECS, TOOL_SEARCH_HANDLERS
 
 SPECS.extend(p["spec"] for p in BUILTIN_TOOL_PLUGINS.values())
 SPECS.extend(ORG_SPECS)
 SPECS.extend(CLARIFY_SPECS)
+SPECS.extend(TOOL_SEARCH_SPECS)
 
 
 def git_status_diff(ws, path='', staged=False):
@@ -451,3 +453,4 @@ HANDLERS={n:globals()[n] for n in ('update_todos','read_document','list_reminder
 HANDLERS.update({p["tool_name"]: p["handler"] for p in BUILTIN_TOOL_PLUGINS.values()})
 HANDLERS.update(ORG_HANDLERS)
 HANDLERS.update(CLARIFY_HANDLERS)
+HANDLERS.update(TOOL_SEARCH_HANDLERS)

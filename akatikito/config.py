@@ -25,6 +25,7 @@ class Config:
     base_url: str = os.getenv("AKATIKITO_BASE_URL", "https://api.deepseek.com/v1")
     api_key: str = os.getenv("AKATIKITO_API_KEY", "")
     temperature: float = 0.0
+    reasoning_effort: str = ""  # "", "low", "medium", "high"
 
     # Όρια ασφαλείας
     max_steps: int = 50

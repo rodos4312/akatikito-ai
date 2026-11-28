@@ -102,6 +102,7 @@ def clone_fresh_agent(state: Any, root: Path) -> Any:
         checkpoints=src.checkpoints,
         code_engine_mode=state.settings.code_engine_mode,
         code_engine_workers=state.settings.code_engine_workers,
+        reasoning_effort=state.settings.reasoning_effort,
         ui_language=state.settings.ui_language,
         notes_folder=state.settings.notes_folder,
         email_account_path=src.email_account_path,

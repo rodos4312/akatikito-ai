@@ -183,6 +183,25 @@ def _apply_model_window_policy(agent, continuous: bool) -> None:
     agent.messages[0] = {"role": "system", "content": policy}
 
 
+def _select_advertised_specs(agent, allowed: set[str]) -> list[dict]:
+    from .tool_search import build_tool_search_spec, select_slim_tools
+
+    advertised = select_slim_tools(agent.mode, agent._current_task, allowed, agent._ask_unlocked_tools)
+    mcp_specs = agent.mcp.specs() if getattr(agent, "mcp", None) else []
+    seen: set[str] = set()
+    specs: list[dict] = []
+    for spec in TOOL_SPECS + mcp_specs:
+        name = str((spec.get("function") or {}).get("name") or "")
+        if not name or name in seen or name not in advertised:
+            continue
+        seen.add(name)
+        if name == "tool_search":
+            specs.append(build_tool_search_spec(allowed, advertised))
+        else:
+            specs.append(spec)
+    return specs
+
+
 def _prepare_step_request(agent, step: int):
     agent.events.emit("step", step=step, of=agent.config.max_steps, phase="think")
     agent.events.emit("plan_step", step=step)
@@ -199,9 +218,7 @@ def _prepare_step_request(agent, step: int):
     agent._observe_request_state()
     request = agent.context.prepare(agent.messages, agent.repair, agent.activity, continuous=continuous)
     agent.activity.update_visible(request)
-    advertised = modes.select_ask_tools(agent._current_task, allowed, agent._ask_unlocked_tools) if agent.mode == "ask" else allowed
-    mcp_specs = agent.mcp.specs() if getattr(agent, "mcp", None) else []
-    tools = [t for t in TOOL_SPECS + mcp_specs if t["function"]["name"] in advertised]
+    tools = _select_advertised_specs(agent, allowed)
     agent.context.metrics["real_prompt_tokens"] = int(getattr(agent, "_last_prompt_tokens", 0) or 0)
     agent.events.emit("context", **agent.context.metrics)
     agent.events.emit("checkpoint")

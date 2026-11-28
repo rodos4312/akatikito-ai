@@ -272,6 +272,15 @@ def _post_security_audit(state: AppState, d: dict) -> dict:
     return {"error": f"Άγνωστος έλεγχος ασφαλείας: '{kind}'."}
 
 
+def _post_reasoning_effort(state: AppState, d: dict) -> dict:
+    val = str(d.get("effort") or "").strip().casefold()
+    state.settings.reasoning_effort = val if val in ("low", "medium", "high") else ""
+    state._save_settings()
+    if state.agent is not None:
+        state.agent.config.reasoning_effort = state.settings.reasoning_effort
+    return {"ok": True, "reasoning_effort": state.settings.reasoning_effort}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
@@ -279,6 +288,7 @@ POST_ROUTES = {
     "/api/send": lambda s, d: s.send(d.get("text", ""), d.get("attachments")),
     "/api/steer": lambda s, d: s.steer(d.get("text", "")),
     "/api/clarify/respond": lambda s, d: {"ok": s.clarify.respond(d.get("id", ""), d.get("answers"), str(d.get("outcome") or "submitted"))},
+    "/api/reasoning_effort": _post_reasoning_effort,
     "/api/stop": lambda s, _d: s.stop(),
     "/api/poll": lambda s, d: s.poll(int(d.get("since", 0))),
     "/api/mode": lambda s, d: s.set_mode(d.get("mode", "")),

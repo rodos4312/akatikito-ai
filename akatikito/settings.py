@@ -68,6 +68,8 @@ def _load_routing_fields(settings: Settings, data: dict) -> None:
     settings.sidebar_collapsed = data.get("sidebar_collapsed") is True
     raw_ce_mode = str(data.get("code_engine_mode") or "classic").strip().casefold()
     settings.code_engine_mode = raw_ce_mode if raw_ce_mode in ("classic", "advanced") else "classic"
+    raw_effort = str(data.get("reasoning_effort") or "").strip().casefold()
+    settings.reasoning_effort = raw_effort if raw_effort in ("low", "medium", "high") else ""
     try:
         settings.code_engine_workers = max(1, min(3, int(data.get("code_engine_workers", 2))))
     except (TypeError, ValueError):
@@ -95,6 +97,7 @@ class Settings:
     fallback_provider: str = ""
     fallback_model: str = ""
     code_engine_mode: str = "classic"
+    reasoning_effort: str = ""
     code_engine_workers: int = 2
     max_steps: int = 50
     verify_command: str = ""
@@ -254,6 +257,7 @@ class Settings:
             "fallback_provider": self.fallback_provider,
             "fallback_model": self.fallback_model,
             "code_engine_mode": self.code_engine_mode,
+            "reasoning_effort": self.reasoning_effort,
             "code_engine_workers": int(self.code_engine_workers),
             "max_steps": int(self.max_steps),
             "verify_command": self.verify_command,

@@ -792,6 +792,7 @@ async function init() {
   await loadSessions();
   loadRoutines().catch(() => {});
   loadProjectProfile().catch(() => {});
-  pollTimer = setInterval(poll, 250);
+  startPollLoop();
 }
+function startPollLoop() { poll().finally(() => { pollTimer = setTimeout(startPollLoop, busy ? 120 : 400); }); }
 init().catch(err => showNotice("err", "Δεν ξεκίνησε η εφαρμογή: " + err.message));
