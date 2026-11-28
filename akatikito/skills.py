@@ -245,10 +245,13 @@ class Skills:
 
     def prompt(self, budget=4000, task="", healing_hints: dict[str, str] | None = None):
         rows = self.catalog()
+        builtin_names = {r["name"] for r in rows if r.get("source") == "builtin"}
         lines = []
         used = 120
         if healing_hints:
             for s_name, err_text in list(healing_hints.items())[:2]:
+                if s_name in builtin_names:
+                    continue
                 heal_line = (
                     f"⚠️ ΑΥΤΟ-ΕΠΙΔΙΟΡΘΩΣΗ SKILL: Το '/{s_name}' συνάντησε σφάλμα ({err_text[:120]}). "
                     f"Μόλις λύσεις το πρόβλημα, κάλεσε patch_skill(name='{s_name}', add_notes=[...]) "
@@ -268,7 +271,8 @@ class Skills:
                     used += len(hint_line) + 1
         for row in rows:
             cat = f" ({row['category']})" if row.get("category") else ""
-            heal_tag = " [⚠️ χρειάζεται patch]" if (row.get("telemetry") or {}).get("needs_healing") else ""
+            needs_heal = (row.get("telemetry") or {}).get("needs_healing") and row.get("source") != "builtin"
+            heal_tag = " [⚠️ χρειάζεται patch]" if needs_heal else ""
             line = "/" + row["name"] + cat + heal_tag + ": " + row["description"][:200] + " [" + row["revision"][:12] + "]"
             if used + len(line) > budget:
                 break
