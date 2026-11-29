@@ -120,6 +120,7 @@ def test_verify_worker_writes_syntax(tmp_path):
 def test_prompts_and_busy_pending_toggle():
     cfg = Config(code_engine_mode="advanced", code_engine_workers=2, fast_model="gemini-2.5-flash")
     assert "Lead Architect" in architect_prompt_block(cfg, "code", child_depth=0)
+    assert "Independent Review" in architect_prompt_block(cfg, "code", child_depth=0)
     assert architect_prompt_block(cfg, "code", child_depth=1) == ""
     assert architect_prompt_block(cfg, "ask", child_depth=0) == ""
     assert "Fast Coding Worker" in worker_contract_suffix(cfg, "code")
@@ -239,3 +240,26 @@ def test_classic_mode_ignores_stale_fast_model_on_simple_prompt():
     )
     apply_model_routing(agent, "kalispera", fresh=True, is_direct_skill=False)
     assert agent.config.model == "primary-chosen-model"
+
+
+def test_independent_reviewer_spec_and_verdict_parsing():
+    from akatikito.code_engine_orchestrator import build_review_subtask_spec, parse_review_verdict
+
+    spec = build_review_subtask_spec(
+        "Πρόσθεσε /btw endpoint",
+        ["akatikito/side_question.py", "akatikito/app_api_server.py"],
+        verify_summary="2 passed",
+    )
+    assert spec["mode"] == "ask"
+    assert "akatikito/side_question.py" in spec["goal"]
+    assert "2 passed" in spec["goal"]
+    assert "APPROVE" in spec["goal"]
+
+    ok = parse_review_verdict("APPROVE\nΌλα καθαρά.")
+    assert ok == {"approved": True, "verdict": "approve", "issues": []}
+
+    bad = parse_review_verdict("CHANGES_REQUIRED:\n- Λείπει έλεγχος None στο parser\n- Πρόσθεσε test για άδειο input")
+    assert bad["approved"] is False
+    assert bad["verdict"] == "changes_required"
+    assert len(bad["issues"]) == 2
+    assert "parser" in bad["issues"][0]

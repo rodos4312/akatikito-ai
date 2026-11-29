@@ -146,8 +146,46 @@ def architect_prompt_block(config: Any, mode: str, child_depth: int = 0) -> str:
         f"  2. Coding Workers (έως {workers} παράλληλα με run_subtasks): μοίρασε ανεξάρτητα, μη-επικαλυπτόμενα αρχεία (`files=[...]`) "
         "με αυτοτελές brief στο `context`. Αν ένα αρχείο εξαρτάται από άλλο, τρέξ' τα σε 2 κύματα.\n"
         "  3. Επίβλεψη & Escalation: έλεγξε το Boomerang summary και το `syntax_ok` κάθε βοηθού. Αν ένας βοηθός αποτύχει, δώσε το πολύ 1 στοχευμένη διόρθωση ή ανάλαβε ο ίδιος.\n"
-        "  4. Τελικός έλεγχος: όταν ολοκληρωθούν οι αλλαγές, τρέξε τους ελέγχους/tests που κρίνεις απαραίτητους πριν ολοκληρώσεις."
+        "  4. Independent Review & Verify: για αλλαγές 2+ αρχείων, στείλε 1 read-only Reviewer (`run_subtask`, `mode='ask'`) "
+        "να ελέγξει diff/edge-cases/ασφάλεια με φρέσκο context (verdict APPROVE / CHANGES_REQUIRED), τρέξε τα tests και μετά ολοκλήρωσε."
     )
+
+
+def build_review_subtask_spec(goal: str, changed_files: list[str], verify_summary: str = "") -> dict[str, Any]:
+    """Build a MEU-style read-only Independent Reviewer subtask spec for changed files."""
+    files = [str(f).strip() for f in (changed_files or []) if str(f).strip()][:12]
+    file_list = ", ".join(files) if files else "(τρέξε git_status_diff)"
+    verify_note = f"\nΑποτέλεσμα ελέγχων: {verify_summary.strip()[:400]}" if str(verify_summary or "").strip() else ""
+    return {
+        "mode": "ask",
+        "files": files,
+        "goal": (
+            f"Independent Code Review για τον στόχο: {str(goal or '').strip()[:300]}\n"
+            f"Αλλαγμένα αρχεία: {file_list}{verify_note}\n"
+            "Διάβασε τα αλλαγμένα αρχεία (ή git_status_diff) με φρέσκο μάτι για bugs, edge cases, "
+            "regressions, ασφάλεια και ελλείψεις tests. Μην επεξεργαστείς τίποτα. "
+            "Κλείσε ΑΥΣΤΗΡΑ με την πρώτη γραμμή 'APPROVE' ή 'CHANGES_REQUIRED:' ακολουθούμενη από bullets."
+        ),
+    }
+
+
+def parse_review_verdict(text: str) -> dict[str, Any]:
+    """Parse an Independent Reviewer reply into a structured verdict."""
+    raw = str(text or "").strip()
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    first = lines[0].upper() if lines else ""
+    if first.startswith("APPROVE") and "CHANGES_REQUIRED" not in first:
+        return {"approved": True, "verdict": "approve", "issues": []}
+    issues: list[str] = []
+    for ln in lines[1:] if first.startswith("CHANGES_REQUIRED") else lines:
+        cleaned = ln.lstrip("-*•0123456789.) ").strip()
+        if cleaned:
+            issues.append(cleaned)
+    return {
+        "approved": False,
+        "verdict": "changes_required",
+        "issues": issues or ([raw[:240]] if raw else ["Κενή απάντηση reviewer."]),
+    }
 
 
 def worker_contract_suffix(config: Any, mode: str) -> str:
