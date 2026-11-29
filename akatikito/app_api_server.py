@@ -314,6 +314,30 @@ def _post_settings_save(state: AppState, d: dict) -> dict:
     }
 
 
+def _get_approvals_allowed(state: AppState) -> dict:
+    items = [
+        {"hash": str(e.get("hash") or "")[:8], "command": str(e.get("command") or ""), "at": float(e.get("at") or 0.0)}
+        for e in state.approvals_allowed()
+    ]
+    return {"items": items}
+
+
+def _post_approvals_revoke(state: AppState, d: dict) -> dict:
+    try:
+        ok = state.approvals_revoke(str(d.get("hash") or ""))
+    except ValueError as exc:
+        return {"error": str(exc)}
+    remaining = len(state.approvals_allowed())
+    if not ok:
+        return {"ok": False, "remaining": remaining, "error": "Δεν βρέθηκε έγκριση."}
+    return {"ok": True, "remaining": remaining}
+
+
+def _post_approvals_revoke_all(state: AppState, _d: dict) -> dict:
+    removed = state.approvals_revoke_all()
+    return {"ok": True, "removed": removed}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/settings/save": _post_settings_save,
@@ -393,6 +417,8 @@ POST_ROUTES = {
     "/api/approval": lambda s, d: s.answer_approval(
         d.get("id", ""), d.get("allow") is True, d.get("always") is True, d.get("autonomous") is True
     ),
+    "/api/approvals/revoke": _post_approvals_revoke,
+    "/api/approvals/revoke_all": _post_approvals_revoke_all,
     "/api/learning": lambda s, d: s.learning_view(d.get("offset", 0)),
     "/api/learning/action": lambda s, d: s.learning_action(d),
     "/api/memory": lambda s, d: s.memory_view(d),
@@ -433,6 +459,7 @@ POST_ROUTES = {
 
 UI_ASSETS = {
     '/ui/style.css': ('style.css', 'text/css; charset=utf-8'),
+    '/ui/approvals.js': ('approvals.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.css': ('studio.css', 'text/css; charset=utf-8'),
     '/ui/chat_pro.css': ('chat_pro.css', 'text/css; charset=utf-8'),
     '/ui/chat_ux.css': ('chat_ux.css', 'text/css; charset=utf-8'),
@@ -594,6 +621,8 @@ def make_handler(state: AppState) -> type:
                 self._send(state.background_service_status())
             elif path == "/api/diagnostics/preview":
                 self._send(state.diagnostics_preview())
+            elif path == "/api/approvals/allowed":
+                self._send(_get_approvals_allowed(state))
             else:
                 self._send({"error": "άγνωστη διαδρομή"}, 404)
 

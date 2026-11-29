@@ -57,6 +57,30 @@ def unmask_secret(text: str) -> str:
         return ""
 
 
+def normalize_allowed_commands(raw: object) -> list[dict]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in raw:
+        if isinstance(item, str) and item.strip():
+            h = item.strip()
+            entry = {"hash": h, "command": "", "at": 0.0}
+        elif isinstance(item, dict) and str(item.get("hash") or "").strip():
+            h = str(item["hash"]).strip()
+            try:
+                at = float(item.get("at") or 0.0)
+            except (TypeError, ValueError):
+                at = 0.0
+            entry = {"hash": h, "command": str(item.get("command") or ""), "at": at}
+        else:
+            continue
+        if h not in seen:
+            seen.add(h)
+            out.append(entry)
+    return out
+
+
 def clamp_context_active_max_bytes(raw: object, fallback: int = 0) -> int:
     val = fallback if raw is None else raw
     try:
@@ -153,7 +177,7 @@ class Settings:
     model_prices: dict = field(default_factory=dict)
     vision_models: list[str] = field(default_factory=list)
     checkpoints: bool = True
-    allowed_commands: list[str] = field(default_factory=list)
+    allowed_commands: list[dict] = field(default_factory=list)
     voice_model: str = 'base'
     voice_language: str = 'el'
     ui_language: str = 'el'
@@ -241,8 +265,7 @@ class Settings:
         settings.background_autostart = data.get("background_autostart") is True
         settings.background_service = data.get("background_service") is True
         settings.notes_folder = str(data.get("notes_folder") or "").strip()
-        raw_cmds = data.get("allowed_commands")
-        settings.allowed_commands = [str(x) for x in raw_cmds if isinstance(x, str)] if isinstance(raw_cmds, list) else []
+        settings.allowed_commands = normalize_allowed_commands(data.get("allowed_commands"))
         origins = data.get("key_origins") or {}
         if isinstance(origins, dict):
             settings.key_origins = {str(k): str(v) for k, v in origins.items() if v}

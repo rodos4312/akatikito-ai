@@ -67,8 +67,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         self.usage_ledger, self.mcp, self.voice = UsageLedger(DEFAULT_PATH.parent/'usage.json'), MCPHub(DEFAULT_PATH.parent/'mcp.json'), VoiceService(DEFAULT_PATH.parent/'voice')
         from .approvals import ApprovalBroker
         from .clarify import ClarifyBroker
-        self.approvals = ApprovalBroker(lambda:self.push('approval_changed'), self._remember_commands,
-                                        self.settings.allowed_commands)
+        self.approvals = ApprovalBroker(lambda:self.push('approval_changed'), self._remember_commands, self.settings.allowed_commands)
         self.clarify = ClarifyBroker(lambda: self.push('clarify_changed'))
         self._learning_tick = 0
         self._pending_auto_tasks: list[tuple[str, str]] = []
@@ -120,8 +119,10 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                 except (OSError,ValueError,PermissionError):pass
 
     def _remember_commands(self, values):
-        self.settings.allowed_commands = values
-        self._save_settings()
+        self.settings.allowed_commands = list(values); self._save_settings()
+    def approvals_allowed(self) -> list[dict]: return self.approvals.allowed_entries()
+    def approvals_revoke(self, hash_prefix: str) -> bool: return self.approvals.revoke(hash_prefix, raise_on_ambiguous=True)[0]
+    def approvals_revoke_all(self) -> int: return self.approvals.revoke_all()
 
     def _bind_permissions(self, agent):
         agent.mcp=self.mcp

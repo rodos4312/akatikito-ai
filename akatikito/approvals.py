@@ -13,10 +13,27 @@ from .command_policy import command_risk
 class ApprovalBroker:
     def __init__(self, notify=lambda:None, remember=lambda value:None, allowed=(), timeout=600):
         self.notify, self.remember = notify, remember
-        self.allowed = set(allowed)
+        self._entries: dict[str, dict] = {}
+        for item in allowed or ():
+            if isinstance(item, dict) and str(item.get('hash') or '').strip():
+                h = str(item['hash']).strip()
+                self._entries[h] = {'hash': h, 'command': str(item.get('command') or ''), 'at': float(item.get('at') or 0.0)}
+            elif isinstance(item, str) and item.strip():
+                h = item.strip()
+                self._entries[h] = {'hash': h, 'command': '', 'at': 0.0}
+        self.allowed = set(self._entries.keys())
         self.timeout = timeout
         self._pending = {}
         self._lock = threading.RLock()
+
+    def allowed_entries(self) -> list[dict]:
+        with self._lock:
+            return [dict(e) for e in sorted(self._entries.values(), key=lambda x: (-float(x.get('at') or 0.0), x['hash']))]
+
+    def sync_entries(self, entries: list[dict]) -> None:
+        with self._lock:
+            self._entries = {str(e['hash']): dict(e) for e in entries if isinstance(e, dict) and e.get('hash')}
+            self.allowed = set(self._entries.keys())
 
     @staticmethod
     def key(root,kind,details):
@@ -51,7 +68,10 @@ class ApprovalBroker:
             if item is None or item['event'].is_set():return False
             item['allowed']=allow is True
             if item['allowed'] and always and item['view']['risk']!='dangerous' and item['view']['kind']=='command':
-                self.allowed.add(item['key']);self.remember(sorted(self.allowed))
+                cmd = str((item['view'].get('details') or {}).get('command') or '')
+                self._entries[item['key']] = {'hash': item['key'], 'command': cmd, 'at': time.time()}
+                self.allowed.add(item['key'])
+                self.remember(self.allowed_entries())
             item['event'].set()
         return True
 
@@ -62,3 +82,29 @@ class ApprovalBroker:
                 if sid and item['view'].get('session_id') != sid:
                     continue
                 item['allowed']=False;item['event'].set()
+
+    def revoke(self, hash_prefix: str, *, raise_on_ambiguous: bool = False) -> tuple[bool, str | None]:
+        prefix = str(hash_prefix or '').strip()
+        if not prefix:
+            return False, 'Χρειάζεται hash έγκρισης.'
+        with self._lock:
+            matches = [h for h in self._entries if h.startswith(prefix)]
+            if len(matches) > 1:
+                msg = 'Το πρόθεμα hash ταιριάζει σε περισσότερες από μία εγκρίσεις.'
+                if raise_on_ambiguous:
+                    raise ValueError(msg)
+                return False, msg
+            if not matches:
+                return False, 'Δεν βρέθηκε έγκριση.'
+            self._entries.pop(matches[0], None)
+            self.allowed.discard(matches[0])
+            self.remember(self.allowed_entries())
+            return True, None
+
+    def revoke_all(self) -> int:
+        with self._lock:
+            removed = len(self._entries)
+            self._entries.clear()
+            self.allowed.clear()
+            self.remember([])
+            return removed
