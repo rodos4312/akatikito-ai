@@ -36,7 +36,16 @@ def _norm(path: str) -> str:
 def _is_test_path(rel: str) -> bool:
     low = rel.casefold()
     name = low.rsplit("/", 1)[-1]
-    return low.startswith("tests/") or "/tests/" in low or name.startswith("test_") or ".test." in name or ".spec." in name
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return (
+        low.startswith("tests/")
+        or "/tests/" in low
+        or name.startswith("test_")
+        or stem.endswith("_test")
+        or stem.endswith("_spec")
+        or ".test." in name
+        or ".spec." in name
+    )
 
 
 def _is_blocked_path(rel: str) -> bool:
@@ -150,6 +159,7 @@ def _collect_plan_findings(
     plan_files: list[str] | None,
     plan_symbols: list[str] | None,
     plan_confirmed: bool,
+    new_set: set[str] | None = None,
 ) -> tuple[list[str], bool]:
     p_files = [_norm(f) for f in (plan_files or []) if _norm(f)]
     p_syms = [str(s or "").strip() for s in (plan_symbols or []) if str(s or "").strip()]
@@ -159,8 +169,12 @@ def _collect_plan_findings(
     needs_fix = False
     file_set = set(files)
     plan_set = set(p_files)
+    created = new_set or set()
     if p_files:
-        extra = [f for f in files if f not in plan_set and not _is_test_path(f)]
+        extra = [
+            f for f in files
+            if f not in plan_set and not _is_test_path(f) and (plan_confirmed or f not in created)
+        ]
         if extra:
             needs_fix = True
             issues.append(f"Άλλαξες {', '.join(extra[:6])} που δεν είναι στο πλάνο· ενημέρωσε το πλάνο ή επίστρεψε την αλλαγή.")
@@ -216,7 +230,7 @@ def evaluate_review_rules(
 
     block_issues = _collect_block_issues(Path(root), files)
     adv_issues, needs_fix = _collect_advisories(files, new_set, rewritten_set, _goal_requests_new_test(goal))
-    plan_issues, plan_fix = _collect_plan_findings(Path(root), files, plan_files, plan_symbols, plan_confirmed)
+    plan_issues, plan_fix = _collect_plan_findings(Path(root), files, plan_files, plan_symbols, plan_confirmed, new_set)
     scope_issues = _collect_scope_advisories(files, task_scopes)
     issues = block_issues + plan_issues + scope_issues + adv_issues
     severity = "PASS"

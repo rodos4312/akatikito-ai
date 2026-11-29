@@ -167,3 +167,20 @@ def test_plan_task_tool_confirms_plan_and_exposes_in_status_snapshot(tmp_path):
         "verify": "",
         "confirmed": True,
     }
+
+
+def test_suffix_test_files_and_new_files_on_unconfirmed_plan_are_not_rejected(tmp_path):
+    """*_test.js files count as tests, and brand-new files on unconfirmed plan do not trigger FIX."""
+    (tmp_path / "air-tycoon").mkdir()
+    (tmp_path / "air-tycoon" / "core.js").write_text("function run() { return 1; }\n", encoding="utf-8")
+    (tmp_path / "air-tycoon" / "_air_test.js").write_text("if (1 !== 1) throw new Error();\n", encoding="utf-8")
+    v = evaluate_review_rules(
+        tmp_path,
+        ["air-tycoon/core.js", "air-tycoon/_air_test.js"],
+        new_files=["air-tycoon/core.js", "air-tycoon/_air_test.js"],
+        plan_files=["other-app/index.html"],
+        plan_confirmed=False,
+    )
+    assert v["approved"] is True
+    assert not any("δεν άλλαξε κανένα τεστ" in i for i in v["issues"])
+    assert not any("δεν είναι στο πλάνο" in i for i in v["issues"])
