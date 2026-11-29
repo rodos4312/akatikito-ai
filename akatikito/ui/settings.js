@@ -5,8 +5,8 @@ async function stopAgent() {
 }
 
 async function _renameSession(s) { const t = prompt("Νέο όνομα συνομιλίας:", s.title || ""); if (!t || !t.trim()) return; const st = await api("/api/session/rename", {id: s.id, project: s.project, title: t.trim()}); if (st.error) showNotice("err", st.error); else await loadSessions(); }
-async function newSession() {
-  const s = await api("/api/session/new", {});
+async function newSession(opts) {
+  const s = await api("/api/session/new", opts && opts.keepProject ? {keep_project: true} : {});
   if (s.error) { showNotice("err", s.error); return; }
   clearStream(); clearFileView(); chat.innerHTML = "";
   lastSeq = s.last_seq || lastSeq;
@@ -73,7 +73,7 @@ async function loadSessions() {
         if (sw && sw.error) { showNotice("err", sw.error); return; }
         if (sw) updateBadges(sw);
       }
-      await newSession();
+      await newSession({keepProject: true});
     },
   };
   if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderGroupedSessions === 'function') { StudioUI.renderGroupedSessions(box, visible, ctx); return; }

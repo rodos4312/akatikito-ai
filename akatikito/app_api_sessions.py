@@ -14,6 +14,30 @@ def _app_root() -> Path:
     return app_api.APP_ROOT
 
 
+def _extra_session_roots(settings) -> list[Path]:
+    out: list[Path] = []
+    hub_raw = str(getattr(settings, "projects_root", "") or "").strip()
+    if hub_raw:
+        try:
+            hub = Path(hub_raw).expanduser().resolve()
+            if hub.is_dir():
+                out.append(hub)
+                for child in sorted(hub.iterdir(), key=lambda p: p.name.casefold()):
+                    if child.is_dir() and not child.name.startswith(".") and (child / ".agent" / "sessions").is_dir():
+                        out.append(child.resolve())
+        except OSError:
+            return out
+    for raw in list(getattr(settings, "recent_projects", []) or []):
+        if isinstance(raw, str) and raw.strip():
+            try:
+                p = Path(raw.strip()).expanduser().resolve()
+                if p.is_dir():
+                    out.append(p)
+            except OSError:
+                continue
+    return out
+
+
 class SessionsUpgradeStateMixin:
     """Mixin for AppState: desktop sessions & self-upgrade candidate workflow."""
 
@@ -39,6 +63,7 @@ class SessionsUpgradeStateMixin:
             roots.append(Path(self.settings.project).expanduser().resolve())
         if self.store:
             roots.append(self.store.root)
+        roots.extend(_extra_session_roots(self.settings))
         try:
             roots.extend(Path(row["project"]).resolve() for row in self.gateway.config.load().values())
         except (OSError, ValueError, KeyError):

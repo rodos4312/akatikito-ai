@@ -138,3 +138,46 @@ def test_slug_strips_greeklish_connectors_and_tool_search_unlocks_greeklish():
     out = tool_search(ws, "browser_fetch, build_web_apk, image_tools")
     assert {"browser_fetch", "build_web_apk", "image_tools"}.issubset(ws._unlocked_tools)
     assert "Ξεκλειδώθηκαν" in out
+
+
+def test_all_hub_project_sessions_visible_and_open_switches_workspace(tmp_path, monkeypatch):
+    from pathlib import Path
+    from akatikito.app_api import AppState
+    from akatikito.app_api_server import POST_ROUTES
+
+    hub = tmp_path / "projects_hub"
+    hub.mkdir()
+    (hub / "alpha").mkdir()
+    (hub / "beta").mkdir()
+    settings_path = tmp_path / "settings.json"
+    monkeypatch.setenv("AKATIKITO_SETTINGS_FILE", str(settings_path))
+
+    state = AppState()
+    state._save_settings = lambda updated=None: (updated or state.settings).save(settings_path)
+    state.settings.projects_root = str(hub)
+    state.connect(
+        provider="DeepSeek", base_url="", model="deepseek-chat", api_key="sk-test-1234",
+        project=str(hub / "alpha"), max_steps=50, verify="",
+    )
+    state.agent.messages = [{"role": "user", "content": "alpha chat"}]
+    state._save_session()
+    alpha_sid = state.session_id
+
+    state.switch_project(str(hub / "beta"))
+    state.agent.messages = [{"role": "user", "content": "beta chat"}]
+    state._save_session()
+
+    # While inside beta, sessions() must still show BOTH alpha and beta sessions
+    all_rows = state.sessions()
+    projects_seen = {Path(r["project"]).name for r in all_rows}
+    assert {"alpha", "beta"}.issubset(projects_seen)
+
+    # Opening alpha's session from beta must switch active workspace back to alpha
+    opened = state.open_session(alpha_sid, project=str(hub / "alpha"))
+    assert not opened.get("error")
+    assert state.agent.ws.root == (hub / "alpha").resolve()
+
+    # Creating a new session with keep_project=True stays inside alpha
+    kept = POST_ROUTES["/api/session/new"](state, {"keep_project": True})
+    assert not kept.get("error")
+    assert state.agent.ws.root == (hub / "alpha").resolve()

@@ -651,9 +651,60 @@
     for (const [key, grp] of ordered) renderProjectGroup(box, key, grp, ctx);
   }
 
+  function _applyPanelWidth(el, w) {
+    if (!el || !w) return;
+    el.style.width = `${w}px`;
+    el.style.minWidth = `${w}px`;
+  }
+
+  function _attachPanelResizer(panel, side, storeKey, minW, maxW) {
+    if (!panel || panel.querySelector(`.panel-resizer.${side}`)) return;
+    const saved = Number(root.localStorage?.getItem(storeKey) || 0);
+    if (saved >= minW && saved <= maxW && !panel.classList.contains('collapsed')) {
+      _applyPanelWidth(panel, saved);
+    }
+    const handle = document.createElement('div');
+    handle.className = `panel-resizer ${side}`;
+    handle.title = 'Σύρε για αλλαγή πλάτους (διπλό κλικ για επαναφορά)';
+    handle.addEventListener('dblclick', () => {
+      panel.style.width = '';
+      panel.style.minWidth = '';
+      try { root.localStorage?.removeItem(storeKey); } catch (_) { /* ignore */ }
+    });
+    handle.addEventListener('mousedown', (ev) => {
+      if (panel.classList.contains('collapsed')) return;
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startW = panel.getBoundingClientRect().width;
+      handle.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+      const onMove = (e) => {
+        const dx = side === 'right' ? (e.clientX - startX) : (startX - e.clientX);
+        const w = Math.max(minW, Math.min(maxW, Math.round(startW + dx)));
+        _applyPanelWidth(panel, w);
+        try { root.localStorage?.setItem(storeKey, String(w)); } catch (_) { /* ignore */ }
+      };
+      const onUp = () => {
+        handle.classList.remove('dragging');
+        document.body.style.userSelect = '';
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+    panel.appendChild(handle);
+  }
+
+  function initPanelResizers() {
+    _attachPanelResizer(byId('sidebar'), 'right', 'akatikito_sidebar_w', 220, 520);
+    _attachPanelResizer(byId('files-panel'), 'left', 'akatikito_files_w', 220, 580);
+  }
+
   function boot() {
     initNavIcons();
     organizeSidebarLayout();
+    initPanelResizers();
     selectSettingsPane(activeSettingsPane);
     bindGlobalShortcuts();
   }
