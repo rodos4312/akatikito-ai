@@ -68,6 +68,13 @@ def _find_android_sdk(base_env: dict[str, str], extra_roots: list[Path] | None =
     return _first_existing_dir(candidates, "platform-tools")
 
 
+def _safe_home() -> Path | None:
+    try:
+        return Path.home()
+    except (OSError, RuntimeError):
+        return None
+
+
 def _find_flutter(extra_roots: list[Path] | None = None) -> Path | None:
     exe = "bin/flutter.bat" if os.name == "nt" else "bin/flutter"
     candidates: list[Path] = []
@@ -78,8 +85,10 @@ def _find_flutter(extra_roots: list[Path] | None = None) -> Path | None:
             Path("D:/DevTools/flutter"),
             Path("C:/src/flutter"),
             Path("C:/flutter"),
-            Path.home() / "flutter",
         ])
+        home = _safe_home()
+        if home is not None:
+            candidates.append(home / "flutter")
     return _first_existing_dir(candidates, exe)
 
 
