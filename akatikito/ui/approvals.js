@@ -1,27 +1,76 @@
 /* Permanent command approvals panel + live approval prompt card renderer. */
 let approvalSignature = '';
-function renderApprovals(list) {
+function _makeApprovalBtn(row, text, allow, always, auto, session) {
+  const button = document.createElement('button');
+  button.className = 'btn';
+  button.style.width = 'auto';
+  button.style.margin = '6px 6px 0 0';
+  button.textContent = text;
+  button.onclick = async () => {
+    button.disabled = true;
+    const body = { id: row.id, allow, always };
+    if (session) body.session = true;
+    if (auto) body.autonomous = true;
+    await api('/api/approval', body);
+  };
+  return button;
+}
+
+function _renderApprovalCard(row) {
+  const box = document.createElement('div');
+  box.className = 'step ' + (row.risk === 'dangerous' ? 'bad' : '');
+  box.style.margin = '10px 16px';
+  const title = document.createElement('strong');
+  title.textContent = row.risk === 'dangerous' ? 'Επικίνδυνη εντολή — χρειάζεται έγκριση' : 'Χρειάζεται η έγκρισή σου';
+  const why = document.createElement('div');
+  why.className = 'hint';
+  why.textContent = 'Γιατί: ' + ((row.reason && String(row.reason).trim()) || 'Για να συνεχιστεί η εργασία');
+  const details = document.createElement('pre');
+  details.className = 'out';
+  if (row.details && row.details.diff) colorDiff(details, row.details.diff);
+  else details.textContent = (row.details && row.details.command) || JSON.stringify(row.details || {}, null, 2);
+  const root = document.createElement('div');
+  root.className = 'hint';
+  root.textContent = row.project || '';
+  box.append(title, why, details, root);
+  const btns = [
+    ['Να τρέξει / Εφαρμογή', true, false, false, false],
+    ['Όχι', false, false, false, false],
+    ['Για αυτή την εργασία', true, false, false, true],
+    ['Πάντα αυτή η εντολή', true, true, false, false],
+    ['⚡ Αυτόνομα (συνηθισμένες)', true, false, true, false],
+  ];
+  const isDanger = row.risk === 'dangerous';
+  for (const [text, allow, always, auto, session] of btns) {
+    if (session && isDanger) continue;
+    if ((always || auto) && (isDanger || row.kind !== 'command')) continue;
+    box.appendChild(_makeApprovalBtn(row, text, allow, always, auto, session));
+  }
+  const impact = document.createElement('div');
+  impact.className = 'hint';
+  impact.style.marginTop = '6px';
+  impact.textContent = row.kind === 'command'
+    ? 'Αν αρνηθείς, η εργασία θα σταματήσει εδώ.'
+    : 'Αν αρνηθείς, η εργασία θα συνεχίσει χωρίς αυτή την ενέργεια.';
+  box.appendChild(impact);
+  return box;
+}
+
+function renderApprovals(list, breakerTripped = false) {
   const rows = Array.isArray(list) ? list : [];
-  const signature = JSON.stringify(rows);
+  const signature = JSON.stringify({ rows, breakerTripped: !!breakerTripped });
   if (signature === approvalSignature) return;
   approvalSignature = signature;
-  const panel = document.getElementById('permission-panel'); panel.replaceChildren();
-  for (const row of rows) {
-    const box = document.createElement('div'); box.className = 'step ' + (row.risk==='dangerous' ? 'bad':'');
-    box.style.margin = '10px 16px';
-    const title = document.createElement('strong'); title.textContent = row.risk==='dangerous' ? 'Επικίνδυνη εντολή — χρειάζεται έγκριση' : 'Χρειάζεται η έγκρισή σου';
-    const details = document.createElement('pre'); details.className='out';
-    if (row.details.diff) colorDiff(details, row.details.diff);
-    else details.textContent = row.details.command || JSON.stringify(row.details,null,2);
-    const root = document.createElement('div'); root.className='hint'; root.textContent=row.project;
-    box.append(title,root,details);
-    for (const [text,allow,always,auto] of [['Να τρέξει / Εφαρμογή',true,false,false],['Όχι',false,false,false],['Πάντα αυτή η εντολή',true,true,false],['⚡ Αυτόνομα (συνηθισμένες)',true,false,true]]) {
-      if ((always || auto) && (row.risk==='dangerous' || row.kind!=='command')) continue;
-      const button = document.createElement('button'); button.className='btn'; button.style.width='auto'; button.style.margin='6px 6px 0 0'; button.textContent=text;
-      button.onclick=async()=>{button.disabled=true;await api('/api/approval',{id:row.id,allow,always,...(auto?{autonomous:true}:{})});}; box.appendChild(button);
-    }
-    panel.appendChild(box);
+  const panel = document.getElementById('permission-panel');
+  panel.replaceChildren();
+  if (breakerTripped) {
+    const note = document.createElement('div');
+    note.className = 'step bad';
+    note.style.margin = '10px 16px';
+    note.textContent = 'Σταμάτησα να ζητάω έγκριση για αυτή την εργασία';
+    panel.appendChild(note);
   }
+  for (const row of rows) panel.appendChild(_renderApprovalCard(row));
 }
 
 (function () {

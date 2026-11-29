@@ -9,6 +9,12 @@ import uuid
 
 from .command_policy import command_risk
 
+DENIAL_BREAKER_LIMIT = 3
+DENIAL_BREAKER_ADDENDUM = (
+    "[Ο χρήστης έχει αρνηθεί 3 φορές σε αυτή την εργασία. "
+    "Μην ξαναζητήσεις έγκριση· ολοκλήρωσε με ό,τι έχεις και εξήγησε τι έμεινε.]"
+)
+
 
 class ApprovalBroker:
     def __init__(self, notify=lambda:None, remember=lambda value:None, allowed=(), timeout=600):
@@ -22,9 +28,23 @@ class ApprovalBroker:
                 h = item.strip()
                 self._entries[h] = {'hash': h, 'command': '', 'at': 0.0}
         self.allowed = set(self._entries.keys())
+        self._session_allowed: set[str] = set()
+        self._active_session_id: str = ''
+        self._denials: dict[str, int] = {}
         self.timeout = timeout
         self._pending = {}
         self._lock = threading.RLock()
+
+    def _sync_session(self, session_id: str) -> str:
+        sid = str(session_id or '')
+        if sid != self._active_session_id:
+            self._session_allowed.clear()
+            self._active_session_id = sid
+        return sid
+
+    def is_breaker_tripped(self, session_id: str = '') -> bool:
+        with self._lock:
+            return self._denials.get(str(session_id or ''), 0) >= DENIAL_BREAKER_LIMIT
 
     def allowed_entries(self) -> list[dict]:
         with self._lock:
@@ -43,13 +63,17 @@ class ApprovalBroker:
         with self._lock:
             return [dict(v['view']) for v in self._pending.values() if not v['event'].is_set()]
 
-    def request(self,root,kind,details,risk='normal',autonomous=False,stopped=lambda:False,session_id=''):
+    def request(self,root,kind,details,risk='normal',autonomous=False,stopped=lambda:False,session_id='',reason=''):
         if stopped():return False
         key = self.key(root,kind,details)
-        if risk=='safe' or risk!='dangerous' and (autonomous or key in self.allowed):
-            return True
+        with self._lock:
+            sid = self._sync_session(session_id)
+            if self._denials.get(sid, 0) >= DENIAL_BREAKER_LIMIT:
+                return False
+            if risk=='safe' or (risk!='dangerous' and (autonomous or key in self.allowed or key in self._session_allowed)):
+                return True
         ticket = uuid.uuid4().hex
-        view = {'id':ticket,'kind':kind,'details':details,'risk':risk,'project':str(root),'session_id':str(session_id or '')}
+        view = {'id':ticket,'kind':kind,'details':details,'risk':risk,'project':str(root),'session_id':sid,'reason':str(reason or '').strip()}
         item = {'event':threading.Event(),'allowed':False,'view':view,'key':key}
         with self._lock:self._pending[ticket]=item
         self.notify()
@@ -62,16 +86,23 @@ class ApprovalBroker:
             with self._lock:self._pending.pop(ticket,None)
             self.notify()
 
-    def respond(self,ticket,allow=False,always=False):
+    def respond(self,ticket,allow=False,always=False,session=False):
         with self._lock:
             item=self._pending.get(ticket)
             if item is None or item['event'].is_set():return False
             item['allowed']=allow is True
-            if item['allowed'] and always and item['view']['risk']!='dangerous' and item['view']['kind']=='command':
-                cmd = str((item['view'].get('details') or {}).get('command') or '')
-                self._entries[item['key']] = {'hash': item['key'], 'command': cmd, 'at': time.time()}
-                self.allowed.add(item['key'])
-                self.remember(self.allowed_entries())
+            sid = str(item['view'].get('session_id') or '')
+            if item['allowed']:
+                self._denials.pop(sid, None)
+                if session and item['view']['risk']!='dangerous':
+                    self._session_allowed.add(item['key'])
+                if always and item['view']['risk']!='dangerous' and item['view']['kind']=='command':
+                    cmd = str((item['view'].get('details') or {}).get('command') or '')
+                    self._entries[item['key']] = {'hash': item['key'], 'command': cmd, 'at': time.time()}
+                    self.allowed.add(item['key'])
+                    self.remember(self.allowed_entries())
+            else:
+                self._denials[sid] = self._denials.get(sid, 0) + 1
             item['event'].set()
         return True
 

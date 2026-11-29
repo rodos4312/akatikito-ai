@@ -21,7 +21,7 @@ const scenarios=String.raw`
  assert.equal(buttons.length,2);await buttons[1].onclick();assert.equal(seen.at(-1).body.allow,false);
  run("renderApprovals([{id:'norm',project:'fixture',risk:'normal',kind:'command',details:{command:'python -c 1'}}])");
  const normBtns=document.getElementById('permission-panel').children[0].children.filter(x=>x.tagName==='BUTTON');
- assert.equal(normBtns.length,4);await normBtns[3].onclick();assert.equal(seen.at(-1).body.autonomous,true);
+ assert.equal(normBtns.length,5);await normBtns[4].onclick();assert.equal(seen.at(-1).body.autonomous,true);
  // Smart auto-scroll: scrolled-up chat must NOT be yanked back to bottom by setStatus/streamEvent
  const chatEl=document.getElementById('chat');
  chatEl.scrollHeight=1000;chatEl.clientHeight=400;chatEl.scrollTop=100;

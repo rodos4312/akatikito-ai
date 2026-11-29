@@ -127,7 +127,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
     def _bind_permissions(self, agent):
         agent.mcp=self.mcp
         _sid=lambda:getattr(agent,'_session_id','')
-        agent.ws.external_guard=lambda kind,details:self.approvals.request(agent.ws.root,kind,details,stopped=lambda:agent._stop,session_id=_sid())
+        agent.ws.external_guard=lambda kind,details:self.approvals.request(agent.ws.root,kind,details,stopped=lambda:agent._stop,session_id=_sid(),reason=f"Για ενέργεια {kind}")
         agent.ws.clarify_callback=lambda qs:self.clarify.request(qs,session_id=_sid(),stopped=lambda:agent._stop)
         price_key=lambda:self.settings.provider+'|'+agent.config.base_url+'|'+agent.config.model
         agent.before_model=lambda:self.usage_ledger.check(self.settings.daily_budget,agent.cache_id,self.settings.model_prices.get(price_key()))
@@ -139,8 +139,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         def cmd_guard(command, risk):
             ok, reason = self.check_profile_access(tool_name='run_command', project_path=agent.ws.root)
             if not ok: raise PermissionError(reason)
-            return self.approvals.request(agent.ws.root,'command',{'command':command},risk,autonomous=self.settings.autonomous,stopped=lambda:agent._stop,session_id=_sid())
-        agent.ws.command_guard = cmd_guard
+            why = f"Για να εκτελεστεί: {command[:80]}"
+            return self.approvals.request(agent.ws.root,'command',{'command':command},risk,autonomous=self.settings.autonomous,stopped=lambda:agent._stop,session_id=_sid(),reason=why)
+        cmd_guard.denial_breaker = lambda: self.approvals.is_breaker_tripped(_sid()); agent.ws.command_guard = cmd_guard
         def review(target,original,updated):
             ok, reason = self.check_profile_access(tool_name='write_file', project_path=target)
             if not ok: raise PermissionError(reason)
@@ -157,17 +158,17 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                     updated.decode('utf-8-sig',errors='replace').splitlines(True),fromfile=str(target),tofile=str(target)))
                 if len(text)>120000:raise PermissionError('Η διαφορά ξεπερνά το όριο πλήρους προεπισκόπησης 120000 χαρακτήρων. Κάνε μικρότερη αλλαγή.')
             return self.approvals.request(agent.ws.root,'write',{'path':agent.ws.relative(target),
-                'sha256':sha,'diff':text[:120000]},stopped=lambda:agent._stop,session_id=_sid())
+                'sha256':sha,'diff':text[:120000]},stopped=lambda:agent._stop,session_id=_sid(),reason=f"Για να γραφτεί το αρχείο {agent.ws.relative(target)}")
         agent.ws.review_write = review
 
-    def answer_approval(self, ticket, allow=False, always=False, autonomous=False):
+    def answer_approval(self, ticket, allow=False, always=False, autonomous=False, session=False):
         if isinstance(ticket,str) and ticket.startswith('gateway:'):
             return self.plugin_action({'action':'approval','id':ticket.split(':',1)[1],'allow':allow})
         if allow is True and autonomous is True:
             pending = next((p for p in self.approvals.pending() if p.get('id') == ticket), None)
             if pending and pending.get('risk') != 'dangerous' and pending.get('kind') == 'command' and not self._profile_denial_for_prefs({'autonomous': True}):
                 self.settings.autonomous = True; self._save_settings()
-        return {'ok':self.approvals.respond(ticket,allow,always)}
+        return {'ok':self.approvals.respond(ticket,allow,always,session=session)}
 
     def _resolve_routing_creds(self, provider_name: str) -> tuple[str, str]:
         p = str(provider_name or '').strip()
@@ -517,7 +518,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             'todos':list(agent.task.todos) if agent else [],
             'reminders':self.reminders(),
             'agenda':self.agenda_list().get('tasks',[]),
-            'approvals':self.approvals.pending()+remote_approvals,
+            'approvals':self.approvals.pending()+remote_approvals,'approval_breaker':self.approvals.is_breaker_tripped(self.session_id),
             'clarify':self.clarify.pending_for(self.session_id),
             'reasoning_effort':self.settings.reasoning_effort,
             'learning':self.learning_summary(),

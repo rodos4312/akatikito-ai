@@ -391,12 +391,15 @@ def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "
         return "ΣΦΑΛΜΑ: κενή εντολή."
     if ".." in command.replace("\\", "/").split():
         return "ΑΠΟΡΡΙΨΗ: μην προσπαθείς να βγεις έξω από το project με '..'."
-    from .approvals import command_risk
+    from .approvals import DENIAL_BREAKER_ADDENDUM, command_risk
     guard = getattr(ws,'command_guard',None)
     risk = command_risk(command, ws.root)
     if guard is not None:
         if not guard(command,risk):
-            return 'ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Ο χρήστης δεν ενέκρινε την εντολή ή σταμάτησε την εργασία.'
+            msg = 'ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Ο χρήστης δεν ενέκρινε την εντολή ή σταμάτησε την εργασία.'
+            if getattr(guard, 'denial_breaker', lambda: False)():
+                msg += '\n' + DENIAL_BREAKER_ADDENDUM
+            return msg
     elif risk == 'dangerous':
         return 'ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Η επικίνδυνη εντολή χρειάζεται ρητή έγκριση στο παράθυρο.'
     try:

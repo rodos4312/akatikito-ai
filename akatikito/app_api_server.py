@@ -63,6 +63,7 @@ def _post_mcp_oauth_login(state: AppState, d: dict) -> dict:
                     details,
                     "dangerous",
                     stopped=lambda: state.stop_flag,
+                    reason=f"Για σύνδεση MCP OAuth ({name})",
                 ),
                 stopped=lambda: state.stop_flag,
             )
@@ -415,7 +416,7 @@ POST_ROUTES = {
     "/api/mobile-bridge/start": lambda s, d: s.mobile_bridge_start(d.get("port", 0)),
     "/api/mobile-bridge/stop": lambda s, _d: s.mobile_bridge_stop(),
     "/api/approval": lambda s, d: s.answer_approval(
-        d.get("id", ""), d.get("allow") is True, d.get("always") is True, d.get("autonomous") is True
+        d.get("id", ""), d.get("allow") is True, d.get("always") is True, d.get("autonomous") is True, d.get("session") is True
     ),
     "/api/approvals/revoke": _post_approvals_revoke,
     "/api/approvals/revoke_all": _post_approvals_revoke_all,

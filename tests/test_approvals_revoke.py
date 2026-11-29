@@ -116,3 +116,74 @@ def test_dangerous_command_never_saved_even_with_always(tmp_path):
 
     assert not broker.allowed
     assert not saved
+
+
+def test_session_consent_allows_within_session_and_resets_on_new_session(tmp_path):
+    ready = threading.Event()
+    broker = ApprovalBroker(
+        notify=lambda: ready.set() if broker.pending() else None,
+        timeout=2,
+    )
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        fut = pool.submit(
+            broker.request, tmp_path, "command", {"command": "pytest -q"},
+            session_id="sess-A", reason="Για να τρέξουν τα τεστ",
+        )
+        assert ready.wait(2.0)
+        view = broker.pending()[0]
+        assert view["reason"] == "Για να τρέξουν τα τεστ"
+        assert broker.respond(view["id"], allow=True, always=False, session=True)
+        assert fut.result() is True
+
+    # Same session -> allowed without prompting (not persisted in permanent allowed)
+    assert broker.request(tmp_path, "command", {"command": "pytest -q"}, session_id="sess-A") is True
+    assert not broker.allowed
+
+    # New session -> session consent cleared, must prompt again (stopped=True -> False immediately)
+    assert broker.request(tmp_path, "command", {"command": "pytest -q"}, session_id="sess-B", stopped=lambda: True) is False
+
+
+def test_dangerous_command_ignores_session_consent(tmp_path):
+    ready = threading.Event()
+    broker = ApprovalBroker(notify=lambda: ready.set() if broker.pending() else None, timeout=2)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        fut = pool.submit(broker.request, tmp_path, "command", {"command": "format D:"}, "dangerous", True, session_id="s1")
+        assert ready.wait(2.0)
+        assert broker.respond(broker.pending()[0]["id"], allow=True, always=True, session=True)
+        assert fut.result() is True
+
+    assert not broker.allowed
+    assert not broker._session_allowed
+
+
+def test_denial_breaker_stops_prompting_after_3_denials_and_adds_tool_addendum(tmp_path):
+    from akatikito.approvals import DENIAL_BREAKER_ADDENDUM
+    from akatikito.tools import run_command
+    from akatikito.workspace import Workspace
+
+    ready = threading.Event()
+    broker = ApprovalBroker(notify=lambda: ready.set() if broker.pending() else None, timeout=2)
+
+    for i in range(3):
+        ready.clear()
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            fut = pool.submit(broker.request, tmp_path, "command", {"command": f"echo {i}"}, session_id="sess-br")
+            assert ready.wait(2.0)
+            assert broker.respond(broker.pending()[0]["id"], allow=False)
+            assert fut.result() is False
+
+    assert broker.is_breaker_tripped("sess-br") is True
+    # 4th request does NOT prompt and immediately returns False
+    ready.clear()
+    assert broker.request(tmp_path, "command", {"command": "echo 4"}, session_id="sess-br") is False
+    assert not ready.is_set()
+
+    # run_command includes the breaker addendum in its [OWNER_DENIED] tool result
+    ws = Workspace(tmp_path)
+    def guard(cmd, risk):
+        return broker.request(tmp_path, "command", {"command": cmd}, risk, session_id="sess-br")
+    guard.denial_breaker = lambda: broker.is_breaker_tripped("sess-br")
+    ws.command_guard = guard
+    out = run_command(ws, "echo 4")
+    assert "[OWNER_DENIED]" in out
+    assert DENIAL_BREAKER_ADDENDUM in out
