@@ -156,20 +156,27 @@ def _collect_plan_findings(
     if not p_files and not p_syms:
         return [], False
     issues: list[str] = []
-    tag = "" if plan_confirmed else " (advisory, δεν μπλοκάρει)"
+    needs_fix = False
     file_set = set(files)
     plan_set = set(p_files)
     if p_files:
-        extra = [f for f in files if f not in plan_set]
+        extra = [f for f in files if f not in plan_set and not _is_test_path(f)]
         if extra:
-            issues.append(f"Άλλαξες {', '.join(extra[:6])} που δεν είναι στο πλάνο· ενημέρωσε το πλάνο ή επίστρεψε την αλλαγή{tag}.")
+            if plan_confirmed:
+                needs_fix = True
+                issues.append(f"Άλλαξες {', '.join(extra[:6])} που δεν είναι στο πλάνο· ενημέρωσε το πλάνο ή επίστρεψε την αλλαγή.")
+            else:
+                issues.append(
+                    f"Άλλαξες {', '.join(extra[:6])} που δεν είναι στο πλάνο· "
+                    "ενημέρωσε το πλάνο ή επίστρεψε την αλλαγή (advisory, δεν μπλοκάρει)."
+                )
         untouched = [f for f in p_files if f not in file_set]
         if untouched:
-            issues.append(f"Το πλάνο έλεγε {', '.join(untouched[:6])}, αλλά δεν άλλαξε{tag}.")
+            issues.append(f"Το πλάνο έλεγε {', '.join(untouched[:6])}, αλλά δεν άλλαξε (advisory, δεν μπλοκάρει).")
     missing_syms = [s for s in p_syms if not _symbol_mentioned_in_files(root, files, s)]
     if missing_syms:
-        issues.append(f"Σύμβολο του πλάνου δεν αναφέρεται σε καμία αλλαγή ({', '.join(missing_syms[:6])}){tag}.")
-    return issues, bool(issues and plan_confirmed)
+        issues.append(f"Σύμβολο του πλάνου δεν αναφέρεται σε καμία αλλαγή ({', '.join(missing_syms[:6])}) (advisory, δεν μπλοκάρει).")
+    return issues, needs_fix
 
 
 def evaluate_review_rules(

@@ -40,8 +40,8 @@ def test_confirmed_plan_change_outside_plan_is_fix(tmp_path):
     assert any("b.py" in i and "δεν είναι στο πλάνο" in i for i in v["issues"])
 
 
-def test_confirmed_plan_untouched_file_and_missing_symbol_are_fix(tmp_path):
-    """Test 3: Confirmed plan + planned file untouched / planned symbol missing => FIX."""
+def test_confirmed_plan_untouched_file_and_missing_symbol_are_advisory(tmp_path):
+    """Confirmed plan + untouched candidate file / missing symbol => ADVISORY, approved True."""
     (tmp_path / "a.py").write_text("def alpha():\n    return 1\n", encoding="utf-8")
     (tmp_path / "b.py").write_text("def beta():\n    return 2\n", encoding="utf-8")
     v = evaluate_review_rules(
@@ -51,10 +51,28 @@ def test_confirmed_plan_untouched_file_and_missing_symbol_are_fix(tmp_path):
         plan_symbols=["alpha", "missing_fn"],
         plan_confirmed=True,
     )
-    assert v["approved"] is False
-    assert v["severity"] == "FIX"
-    assert any("b.py" in i and "δεν άλλαξε" in i for i in v["issues"])
-    assert any("missing_fn" in i and "δεν αναφέρεται" in i for i in v["issues"])
+    assert v["approved"] is True
+    assert v["severity"] == "ADVISORY"
+    assert any("b.py" in i and "δεν άλλαξε" in i and "advisory" in i for i in v["issues"])
+    assert any("missing_fn" in i and "δεν αναφέρεται" in i and "advisory" in i for i in v["issues"])
+
+
+def test_confirmed_plan_excludes_new_tests_from_out_of_plan_findings(tmp_path):
+    """Confirmed plan + new tests/test_x.py => ZERO plan findings and PASS."""
+    (tmp_path / "mod.py").write_text("def ok():\n    return True\n", encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    v = evaluate_review_rules(
+        tmp_path,
+        ["mod.py", "tests/test_x.py"],
+        new_files=["tests/test_x.py"],
+        plan_files=["mod.py"],
+        plan_symbols=["ok"],
+        plan_confirmed=True,
+    )
+    assert v["approved"] is True
+    assert v["severity"] == "PASS"
+    assert v["issues"] == []
 
 
 def test_unconfirmed_plan_mismatches_are_advisory_and_do_not_block(tmp_path):
