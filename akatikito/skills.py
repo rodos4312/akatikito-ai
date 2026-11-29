@@ -27,6 +27,11 @@ from .skills_format import (
 )
 
 APP_ROOT = Path(__file__).resolve().parents[1]
+_NON_CODING_BUILTIN_SKILLS = frozenset({
+    "bill-reminders", "content-workflow", "csv", "deep-research",
+    "invoice-audit", "meeting-notes", "morning-briefing", "translate-pro",
+    "weekly-project-summary",
+})
 
 
 class Skills:
@@ -243,42 +248,52 @@ class Skills:
         scored.sort(key=lambda x: (-x["score"], x["name"]))
         return scored[:limit]
 
-    def prompt(self, budget=4000, task="", healing_hints: dict[str, str] | None = None):
+    @staticmethod
+    def _format_prompt_row(row: dict) -> str:
+        cat = f" ({row['category']})" if row.get("category") else ""
+        needs_heal = (row.get("telemetry") or {}).get("needs_healing") and row.get("source") != "builtin"
+        heal_tag = " [⚠️ χρειάζεται patch]" if needs_heal else ""
+        return "/" + row["name"] + cat + heal_tag + ": " + row["description"][:200] + " [" + row["revision"][:12] + "]"
+
+    def prompt(self, budget=4000, task="", healing_hints: dict[str, str] | None = None, *, coding_mode: bool = False):
         rows = self.catalog()
         builtin_names = {r["name"] for r in rows if r.get("source") == "builtin"}
-        lines = []
-        used = 120
-        if healing_hints:
-            for s_name, err_text in list(healing_hints.items())[:2]:
-                if s_name in builtin_names:
-                    continue
-                heal_line = (
-                    f"⚠️ ΑΥΤΟ-ΕΠΙΔΙΟΡΘΩΣΗ SKILL: Το '/{s_name}' συνάντησε σφάλμα ({err_text[:120]}). "
-                    f"Μόλις λύσεις το πρόβλημα, κάλεσε patch_skill(name='{s_name}', add_notes=[...]) "
-                    f"για να αποθηκεύσεις την παγίδα/λύση!"
-                )
-                if used + len(heal_line) <= budget:
-                    lines.append(heal_line)
-                    used += len(heal_line) + 1
-        if task:
-            matched = self.match_for_task(task)
-            if matched:
-                hint_line = "💡 Σχετικά υπάρχοντα skills για την εργασία: " + ", ".join(
-                    f"/{m['name']}" for m in matched
-                ) + " (κάλεσε use_skill για ανάγνωση ή patch_skill για βελτίωση αντί νέου διπλότυπου)."
-                if used + len(hint_line) <= budget:
-                    lines.append(hint_line)
-                    used += len(hint_line) + 1
+        matched = self.match_for_task(task) if task else []
+        matched_names = {m["name"] for m in matched}
+        lines, used = [], 120
+        for s_name, err_text in list((healing_hints or {}).items())[:2]:
+            if s_name in builtin_names:
+                continue
+            heal_line = (
+                f"⚠️ ΑΥΤΟ-ΕΠΙΔΙΟΡΘΩΣΗ SKILL: Το '/{s_name}' συνάντησε σφάλμα ({err_text[:120]}). "
+                f"Μόλις λύσεις το πρόβλημα, κάλεσε patch_skill(name='{s_name}', add_notes=[...]) "
+                f"για να αποθηκεύσεις την παγίδα/λύση!"
+            )
+            if used + len(heal_line) <= budget:
+                lines.append(heal_line)
+                used += len(heal_line) + 1
+        if matched:
+            hint_line = (
+                "💡 Σχετικά υπάρχοντα skills για την εργασία: "
+                + ", ".join(f"/{m['name']}" for m in matched)
+                + " (κάλεσε use_skill για ανάγνωση ή patch_skill για βελτίωση αντί νέου διπλότυπου)."
+            )
+            if used + len(hint_line) <= budget:
+                lines.append(hint_line)
+                used += len(hint_line) + 1
+        non_coding_demoted: list[str] = []
         for row in rows:
-            cat = f" ({row['category']})" if row.get("category") else ""
-            needs_heal = (row.get("telemetry") or {}).get("needs_healing") and row.get("source") != "builtin"
-            heal_tag = " [⚠️ χρειάζεται patch]" if needs_heal else ""
-            line = "/" + row["name"] + cat + heal_tag + ": " + row["description"][:200] + " [" + row["revision"][:12] + "]"
+            if coding_mode and row.get("source") == "builtin" and row["name"] not in matched_names and row["name"] in _NON_CODING_BUILTIN_SKILLS:
+                non_coding_demoted.append("/" + row["name"])
+                continue
+            line = self._format_prompt_row(row)
             if used + len(line) > budget:
                 break
             lines.append(line)
             used += len(line) + 1
-        catalog_lines = sum(1 for l in lines if l.startswith("/"))
+        if non_coding_demoted:
+            lines.append("Άλλα skills (names-only, list_skills/use_skill): " + ", ".join(non_coding_demoted))
+        catalog_lines = sum(1 for l in lines if l.startswith("/")) + len(non_coding_demoted)
         if catalog_lines < len(rows):
             lines.append(f"+{len(rows)-catalog_lines} συνταγές: list_skills (query ή offset). Τα πλήρη βήματα φορτώνονται με use_skill.")
         return "\n".join(lines)
