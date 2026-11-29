@@ -543,19 +543,19 @@
     open.title = s.project ? `${s.title || ''}\n${s.project}` : (s.title || '');
     open.onclick = () => ctx.onOpen(s, source);
     const pin = document.createElement('button');
-    pin.className = 'btn del';
+    pin.className = 'btn sess-act';
     pin.textContent = s.pinned ? '📌' : '📍';
     pin.title = s.pinned ? 'Ξεκαρφίτσωμα' : 'Καρφίτσωμα στην κορυφή';
     pin.onclick = () => ctx.onPin(s);
     const del = document.createElement('button');
-    del.className = 'btn del';
+    del.className = 'btn del sess-act';
     del.textContent = '🗑';
     if (source !== 'desktop') {
       del.disabled = true;
       del.title = 'Νέα συνομιλία με /new στο κανάλι';
     }
     const ren = document.createElement('button');
-    ren.className = 'btn del';
+    ren.className = 'btn sess-act';
     ren.title = 'Μετονομασία συνομιλίας';
     ren.textContent = '✏️';
     ren.onclick = () => ctx.onRename && ctx.onRename(s);
