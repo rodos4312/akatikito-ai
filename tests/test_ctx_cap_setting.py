@@ -128,9 +128,9 @@ def test_auto_compact_trigger_percentage_zero_and_fallback_window():
         msgs = [{"role": "user", "content": "x" * msg_bytes}]
         return SimpleNamespace(config=cfg, context=ctx, model=None, messages=msgs, _last_prompt_tokens=real_prompt)
 
-    # 55% of 100k window with threshold 0.5 -> True; 40% -> False
+    # 55% of 100k window with threshold 0.5 -> True; 40% -> False (even with bulky Greek UTF-8 bytes!)
     assert _auto_compact_trigger(_fake_agent(0.5, 100_000, 55_000))[1] is True
-    assert _auto_compact_trigger(_fake_agent(0.5, 100_000, 40_000))[1] is False
+    assert _auto_compact_trigger(_fake_agent(0.5, 100_000, 40_000, msg_bytes=160_000))[1] is False
 
     # threshold 0 -> never triggers
     assert _auto_compact_trigger(_fake_agent(0.0, 100_000, 99_000)) is None

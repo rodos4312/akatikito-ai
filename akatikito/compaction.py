@@ -266,14 +266,15 @@ def _auto_compact_trigger(agent) -> tuple[int, bool] | None:
     )
     effective_ctx = native_ctx if native_ctx > 0 else _FALLBACK_CTX_TOKENS
     explicit_budget = int(getattr(agent.context, "active_max_bytes", 0) or cfg.context_active_max_bytes or 0)
-    byte_budget = explicit_budget if explicit_budget > 0 else (native_ctx * 3 if native_ctx > 0 else 0)
-    if explicit_budget > 0 and native_ctx > 0:
-        byte_budget = min(explicit_budget, native_ctx * 3)
-    trigger = int(max(8000, byte_budget or (effective_ctx * 3)) * threshold)
-    current_bytes = len(encoded([clean(m) for m in agent.messages]).encode("utf-8"))
-    byte_triggered = bool(byte_budget > 0 and current_bytes >= trigger)
+    trigger = int(max(8000, explicit_budget or (effective_ctx * 3)) * threshold)
     real_prompt = int(getattr(agent, "_last_prompt_tokens", 0) or 0)
     token_triggered = bool(real_prompt > 0 and real_prompt >= int(effective_ctx * threshold))
+    if native_ctx > 0 and explicit_budget <= 0:
+        return trigger, token_triggered
+    byte_triggered = False
+    if explicit_budget > 0:
+        current_bytes = len(encoded([clean(m) for m in agent.messages]).encode("utf-8"))
+        byte_triggered = current_bytes >= trigger
     return trigger, (token_triggered or byte_triggered)
 
 
