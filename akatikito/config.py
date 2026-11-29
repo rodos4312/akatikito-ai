@@ -5,6 +5,11 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+# Ενιαία σημεία αλήθειας για τα όρια της παρτίδας (τα μοιράζονται Config και Settings).
+DEFAULT_MAX_STEPS = 50
+DEFAULT_MAX_STEPS_CEILING = 200
+DEFAULT_TURN_BUDGET_SECONDS = 600
+
 
 @dataclass
 class Config:
@@ -28,9 +33,9 @@ class Config:
     reasoning_effort: str = ""  # "", "low", "medium", "high"
 
     # Όρια ασφαλείας
-    max_steps: int = 50
-    max_steps_ceiling: int = 200  # auto-extends +50 when actively making progress (MEU-style)
-    turn_budget_seconds: int = 600  # 10m wall-clock turn deadline with 85% wrap-up nudge (0=off)
+    max_steps: int = DEFAULT_MAX_STEPS
+    max_steps_ceiling: int = DEFAULT_MAX_STEPS_CEILING  # auto-extends +50 when actively making progress (MEU-style)
+    turn_budget_seconds: int = DEFAULT_TURN_BUDGET_SECONDS  # 10m wall-clock turn deadline with 85% wrap-up nudge (0=off)
     max_retries: int = 5
     command_timeout: int = 120
     parallel_tool_workers: int = 4  # independent reads only; writes/commands are barriers

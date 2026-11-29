@@ -1,6 +1,8 @@
 """Single tool-call dispatch, guards, policy checks, and post-call accounting."""
 from __future__ import annotations
 
+import time
+
 from . import modes
 from .audit_log import AuditLog
 from .editing import EditResult
@@ -165,6 +167,25 @@ def _record_call_effects(agent, name: str, args: dict, result, checking: bool, c
     return result, checking
 
 
+def _clamp_command_timeout(agent, name: str, args: dict) -> None:
+    """Κόβει το timeout της εντολής στο υπόλοιπο της χρονικής παρτίδας, ώστε μια μεγάλη
+    εντολή να μην ξεπεράσει το turn_budget_seconds κατά λεπτά."""
+    if name != "run_command":
+        return
+    deadline = getattr(agent, "_turn_deadline", None)
+    if not deadline:
+        return
+    remaining = int(deadline - time.monotonic())
+    if remaining <= 0:
+        return
+    try:
+        current = int(args.get("timeout")) if args.get("timeout") is not None else None
+    except (TypeError, ValueError):
+        current = None
+    if current is None or current > remaining:
+        args["timeout"] = max(5, remaining)
+
+
 def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[str, bool]:
     name = call["name"]
     if agent._stop or getattr(agent, "_owner_denied", False):
@@ -203,6 +224,7 @@ def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[
         if profile_denial:
             _safe_audit(agent.ws.root, "tool_denied", tool=name, mode=agent.mode, status="denied", summary=profile_denial)
             return profile_denial, False
+        _clamp_command_timeout(agent, name, args)
         result = _dispatch_tool(agent, name, args, proj_profile, dispatch_fn)
         return _record_call_effects(agent, name, args, result, checking, command, learning_key)
     except PermissionError as exc:

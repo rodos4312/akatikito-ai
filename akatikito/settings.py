@@ -14,6 +14,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .config import DEFAULT_MAX_STEPS, DEFAULT_MAX_STEPS_CEILING, DEFAULT_TURN_BUDGET_SECONDS
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PATH = Path(os.getenv("AKATIKITO_SETTINGS_FILE", str(ROOT / "data" / "settings.json")))
 
@@ -75,9 +77,13 @@ def _load_routing_fields(settings: Settings, data: dict) -> None:
     except (TypeError, ValueError):
         settings.code_engine_workers = 2
     try:
-        settings.turn_budget_seconds = max(0, min(3600, int(data.get("turn_budget_seconds", 600))))
+        settings.turn_budget_seconds = max(0, min(3600, int(data.get("turn_budget_seconds", DEFAULT_TURN_BUDGET_SECONDS))))
     except (TypeError, ValueError):
-        settings.turn_budget_seconds = 600
+        settings.turn_budget_seconds = DEFAULT_TURN_BUDGET_SECONDS
+    try:
+        settings.max_steps_ceiling = max(50, min(500, int(data.get("max_steps_ceiling", DEFAULT_MAX_STEPS_CEILING))))
+    except (TypeError, ValueError):
+        settings.max_steps_ceiling = DEFAULT_MAX_STEPS_CEILING
 
 
 def short_key(key: str) -> str:
@@ -103,8 +109,9 @@ class Settings:
     code_engine_mode: str = "classic"
     reasoning_effort: str = ""
     code_engine_workers: int = 2
-    max_steps: int = 50
-    turn_budget_seconds: int = 600
+    max_steps: int = DEFAULT_MAX_STEPS
+    max_steps_ceiling: int = DEFAULT_MAX_STEPS_CEILING
+    turn_budget_seconds: int = DEFAULT_TURN_BUDGET_SECONDS
     verify_command: str = ""
     project: str = ""
     keys: dict[str, str] = field(default_factory=dict)  # πάροχος -> συγκαλυμμένο κλειδί
@@ -244,6 +251,7 @@ class Settings:
         payload = {
             'onboarding_complete':self.onboarding_complete,
             'turn_budget_seconds':self.turn_budget_seconds,
+            'max_steps_ceiling':self.max_steps_ceiling,
             'voice_model':self.voice_model,'voice_language':self.voice_language,'ui_language':self.ui_language,
             'ui_theme':self.ui_theme,'ui_font_size':int(self.ui_font_size),'sidebar_collapsed':bool(self.sidebar_collapsed),'recent_projects':list(self.recent_projects[:10]),
             'projects_root':self.projects_root,

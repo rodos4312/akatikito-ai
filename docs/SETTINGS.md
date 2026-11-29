@@ -49,3 +49,4 @@ Checked automatically against `Settings` by `scripts/release_check.py` (Q11 docs
 
 - `reasoning_effort` (`""` | `"low"` | `"medium"` | `"high"`): Controls model reasoning depth sent to OpenAI-compatible reasoning models (toggled from the topbar pill).
 - `turn_budget_seconds` (`int`, default `600`, `0` = off): Wall-clock deadline per turn (seconds) with an automatic wrap-up nudge at 85% elapsed time; pairs with progress-gated step auto-extension (up to 200 steps) so large multi-round app builds finish cleanly without hitting an artificial 50-step wall.
+- `max_steps_ceiling` (`int`, default `200`, clamp `50`-`500`): ανώτατο όριο βημάτων όταν η παρτίδα αυτοεπεκτείνεται ανά +50 όσο υπάρχει πραγματική πρόοδος· μοιράζεται το default με το `Config` (ενιαίο σημείο αλήθειας).
