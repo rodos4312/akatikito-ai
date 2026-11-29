@@ -17,7 +17,7 @@ def _by_id(report: dict) -> dict[str, dict]:
     return {c["id"]: c for c in report["checks"]}
 
 
-def test_diagnose_is_readonly_and_returns_all_24_checks(tmp_path):
+def test_diagnose_is_readonly_and_returns_all_26_checks(tmp_path):
     data_dir = tmp_path / "data"
     proj_dir = tmp_path / "proj"
     data_dir.mkdir()
@@ -31,9 +31,12 @@ def test_diagnose_is_readonly_and_returns_all_24_checks(tmp_path):
 
     doc = Doctor(app_root=tmp_path, data_dir=data_dir, project_root=proj_dir, lock_dir=tmp_path / "locks")
     rep = doc.diagnose(check_api=False)
-    assert len(rep["checks"]) == 24
+    assert len(rep["checks"]) == 26
     by_id = _by_id(rep)
-    assert {"memory_db", "skills_security", "context_archive", "ui_assets", "subagents_runtime", "mcp_servers"} <= set(by_id)
+    assert {
+        "memory_db", "skills_security", "context_archive", "ui_assets",
+        "subagents_runtime", "v26_subsystems", "android_apk_toolchain", "mcp_servers",
+    } <= set(by_id)
     assert by_id["json_integrity"]["status"] == "error"
     assert by_id["temp_partials"]["status"] == "warn"
     assert by_id["api_key_live"]["meta"].get("checked") is False
@@ -306,7 +309,7 @@ def test_doctor_is_human_only_never_exposed_as_llm_tool_and_cli_runs(tmp_path, c
     rc = _cli(["--project", str(tmp_path), "--json"])
     out = capsys.readouterr().out
     parsed = json.loads(out)
-    assert "checks" in parsed and len(parsed["checks"]) == 24
+    assert "checks" in parsed and len(parsed["checks"]) == 26
     assert rc in (0, 1)
 
 
@@ -555,3 +558,62 @@ def test_doctor_v26_subagents_runtime_detects_missing_fast_provider_key(tmp_path
     warn_chk = _by_id(doc.diagnose())["subagents_runtime"]
     assert warn_chk["status"] == "warn"
     assert any("OpenRouter" in m for m in warn_chk["meta"]["missing_keys"])
+
+
+def test_doctor_v26_subsystems_verifies_modules_and_detects_missing_tool_search(tmp_path, monkeypatch):
+    from akatikito import doctor_checks_v26, modes
+
+    data_dir = tmp_path / "data"
+    proj_dir = tmp_path / "proj"
+    data_dir.mkdir()
+    proj_dir.mkdir()
+
+    doc = Doctor(app_root=tmp_path, data_dir=data_dir, project_root=proj_dir, lock_dir=tmp_path / "locks")
+    ok_chk = _by_id(doc.diagnose())["v26_subsystems"]
+    assert ok_chk["status"] == "ok"
+    assert ok_chk["meta"]["checked"] == 5
+    assert ok_chk["meta"]["code_core_tools"] <= 35
+    assert ok_chk["meta"]["broken"] == []
+
+    # Simulate broken subsystem or missing tool_search in code mode -> error
+    monkeypatch.setattr(modes, "allowed_tools", lambda _m: ["read_file"])
+    monkeypatch.setattr(doctor_checks_v26, "_probe_v26_module", lambda mod, _a: mod if mod == "clarify" else "")
+    err_chk = _by_id(doc.diagnose())["v26_subsystems"]
+    assert err_chk["status"] == "error"
+    assert "clarify" in err_chk["meta"]["broken"]
+    assert "modes.code:tool_search" in err_chk["meta"]["broken"]
+
+
+def test_doctor_android_apk_toolchain_ready_optional_and_partial(tmp_path, monkeypatch):
+    from akatikito import apk_builder
+
+    data_dir = tmp_path / "data"
+    proj_dir = tmp_path / "proj"
+    data_dir.mkdir()
+    proj_dir.mkdir()
+    doc = Doctor(app_root=tmp_path, data_dir=data_dir, project_root=proj_dir, lock_dir=tmp_path / "locks")
+
+    # 1. Full toolchain ready -> ok
+    fake_tools = {
+        "javac": tmp_path / "jdk" / "bin" / "javac.exe",
+        "keytool": tmp_path / "jdk" / "bin" / "keytool.exe",
+        "android_jar": tmp_path / "sdk" / "platforms" / "android-35" / "android.jar",
+        "aapt2": tmp_path / "sdk" / "build-tools" / "34.0.0" / "aapt2.exe",
+        "d8": tmp_path / "sdk" / "build-tools" / "34.0.0" / "d8.bat",
+        "zipalign": tmp_path / "sdk" / "build-tools" / "34.0.0" / "zipalign.exe",
+        "apksigner": tmp_path / "sdk" / "build-tools" / "34.0.0" / "apksigner.bat",
+    }
+    monkeypatch.setattr(apk_builder, "discover_android_tools", lambda ws=None: (fake_tools, ""))
+    chk_ready = _by_id(doc.diagnose())["android_apk_toolchain"]
+    assert chk_ready["status"] == "ok" and chk_ready["meta"]["ready"] is True
+    assert "android-35" in chk_ready["details"]
+
+    # 2. No JDK installed (optional developer toolchain) -> ok with optional_missing=True
+    monkeypatch.setattr(apk_builder, "discover_android_tools", lambda ws=None: (None, "Δεν βρέθηκε τοπικό JDK (javac / keytool)."))
+    chk_opt = _by_id(doc.diagnose())["android_apk_toolchain"]
+    assert chk_opt["status"] == "ok" and chk_opt["meta"]["optional_missing"] is True
+
+    # 3. JDK present but Android SDK missing/incomplete -> warn
+    monkeypatch.setattr(apk_builder, "discover_android_tools", lambda ws=None: (None, "Λείπουν τα Android build-tools ή το android.jar."))
+    chk_warn = _by_id(doc.diagnose())["android_apk_toolchain"]
+    assert chk_warn["status"] == "warn" and chk_warn["meta"]["ready"] is False

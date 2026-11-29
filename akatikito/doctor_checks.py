@@ -509,6 +509,8 @@ def run_extended_checks(doc, make_item, *, check_api: bool = False) -> list[dict
         _v26_checks.check_context_archive(doc, make_item),
         _v26_checks.check_ui_assets(doc, make_item),
         _v26_checks.check_subagents_runtime(doc, make_item),
+        _v26_checks.check_v26_subsystems(doc, make_item),
+        _v26_checks.check_android_apk_toolchain(doc, make_item),
         _mcp_checks.check_mcp_servers(doc, make_item),
     ]
 

@@ -360,3 +360,94 @@ def check_subagents_runtime(doc, make_item) -> dict[str, Any]:
             "fast_model": fast_ask, "bg_max": MAX_RUNNING_PROCESSES, "pin_max": MAX_PINNED_FILES, "dev_tools": dev_cnt,
         },
     )
+
+
+def _probe_v26_module(mod_name: str, attr: str) -> str:
+    import importlib
+
+    try:
+        mod = importlib.import_module(f".{mod_name}", package=__package__)
+        if not hasattr(mod, attr):
+            return f"{mod_name}.{attr}"
+    except (ImportError, SyntaxError, AttributeError, OSError):
+        return mod_name
+    return ""
+
+
+def check_v26_subsystems(doc, make_item) -> dict[str, Any]:
+    """Read-only verification of v2.6 subsystems: tool_search, clarify, preview_server, /btw, web_cache."""
+    from .modes import allowed_tools
+    from .tool_search import CORE_CODE_TOOLS
+    from .web_cache import WEB_FETCH_CACHE, WEB_SEARCH_CACHE
+
+    targets = (
+        ("tool_search", "tool_search"),
+        ("clarify", "ClarifyBroker"),
+        ("preview_server", "resolve_preview_file"),
+        ("side_question", "answer_side_question"),
+        ("web_cache", "WEB_FETCH_CACHE"),
+    )
+    broken = [err for mod, attr in targets if (err := _probe_v26_module(mod, attr))]
+    code_allowed = allowed_tools("code")
+    if "tool_search" not in code_allowed or "tool_search" not in CORE_CODE_TOOLS:
+        broken.append("modes.code:tool_search")
+    cache_entries = len(WEB_FETCH_CACHE._entries) + len(WEB_SEARCH_CACHE._entries)
+    meta = {
+        "checked": len(targets),
+        "broken": broken,
+        "code_core_tools": len(CORE_CODE_TOOLS),
+        "web_cache_entries": cache_entries,
+    }
+    if broken:
+        return make_item(
+            "v26_subsystems",
+            "Υποσυστήματα v2.6 (Tool Search, Clarify, Preview, /btw)",
+            "error",
+            f"Πρόβλημα φόρτωσης υποσυστημάτων v2.6: {', '.join(broken)}.",
+            fixable=False,
+            meta=meta,
+        )
+    return make_item(
+        "v26_subsystems",
+        "Υποσυστήματα v2.6 (Tool Search, Clarify, Preview, /btw)",
+        "ok",
+        f"Όλα τα 5 υποσυστήματα ενεργά (Slim Core code: {len(CORE_CODE_TOOLS)} εργαλεία · Web Cache: {cache_entries} εγγραφές).",
+        meta=meta,
+    )
+
+
+def check_android_apk_toolchain(doc, make_item) -> dict[str, Any]:
+    """Read-only check of local JDK + Android SDK readiness for 5s native APK builds."""
+    from .apk_builder import discover_android_tools
+    from .toolchain_env import build_command_env
+
+    tools, err = discover_android_tools()
+    env = build_command_env()
+    has_flutter = bool(shutil.which("flutter", path=env.get("PATH")))
+    if tools:
+        platform = tools["android_jar"].parent.name
+        build_tools = tools["aapt2"].parent.name
+        flutter_note = " + Flutter" if has_flutter else ""
+        return make_item(
+            "android_apk_toolchain",
+            "Android APK Builder (JDK / Android SDK)",
+            "ok",
+            f"Έτοιμο για signed APK (JDK + SDK {platform}, build-tools {build_tools}{flutter_note}).",
+            meta={"ready": True, "platform": platform, "build_tools": build_tools, "flutter": has_flutter},
+        )
+    if "JDK" in err:
+        return make_item(
+            "android_apk_toolchain",
+            "Android APK Builder (JDK / Android SDK)",
+            "ok",
+            "Προαιρετικό: δεν βρέθηκε τοπικό JDK/Android SDK (το Android APK build είναι ανενεργό σε αυτό το PC).",
+            meta={"ready": False, "optional_missing": True, "flutter": has_flutter, "reason": err},
+        )
+    return make_item(
+        "android_apk_toolchain",
+        "Android APK Builder (JDK / Android SDK)",
+        "warn",
+        f"Μερική ρύθμιση Android APK Builder: {err}",
+        fixable=False,
+        meta={"ready": False, "optional_missing": False, "flutter": has_flutter, "reason": err},
+    )
