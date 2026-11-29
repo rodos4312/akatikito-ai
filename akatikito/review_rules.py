@@ -173,6 +173,22 @@ def _collect_plan_findings(
     return issues, needs_fix
 
 
+def _collect_scope_advisories(files: list[str], scopes: list[str] | None) -> list[str]:
+    from .task_scope import top_subfolder
+
+    active = [str(s).strip() for s in (scopes or ()) if str(s).strip()]
+    if not active:
+        return []
+    allowed = {s.casefold() for s in active}
+    foreign = [f for f in files if (sub := top_subfolder(f)) is not None and sub.casefold() not in allowed]
+    if not foreign:
+        return []
+    return [
+        f"Άλλαξες αρχείο σε άλλη εφαρμογή ({', '.join(foreign[:6])}, "
+        f"εκτός φακέλου {', '.join(active)}) (advisory, δεν μπλοκάρει)."
+    ]
+
+
 def evaluate_review_rules(
     root: Path,
     changed_files: list[str],
@@ -183,6 +199,7 @@ def evaluate_review_rules(
     plan_files: list[str] | None = None,
     plan_symbols: list[str] | None = None,
     plan_confirmed: bool = False,
+    task_scopes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run deterministic review rules and return BLOCK / FIX / ADVISORY / PASS verdict."""
     files = [_norm(f) for f in (changed_files or []) if _norm(f)]
@@ -200,9 +217,10 @@ def evaluate_review_rules(
     block_issues = _collect_block_issues(Path(root), files)
     adv_issues, needs_fix = _collect_advisories(files, new_set, rewritten_set, _goal_requests_new_test(goal))
     plan_issues, plan_fix = _collect_plan_findings(Path(root), files, plan_files, plan_symbols, plan_confirmed)
-    issues = block_issues + plan_issues + adv_issues
+    scope_issues = _collect_scope_advisories(files, task_scopes)
+    issues = block_issues + plan_issues + scope_issues + adv_issues
     severity = "PASS"
-    if adv_issues or plan_issues:
+    if adv_issues or plan_issues or scope_issues:
         severity = _worst(severity, "ADVISORY")
     if needs_fix or plan_fix:
         severity = _worst(severity, "FIX")

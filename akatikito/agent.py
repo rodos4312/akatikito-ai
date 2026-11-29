@@ -144,6 +144,7 @@ class Akatikito:
             self._turn_id += 1
             self._pending_steer.clear()
         self._session_route_tier = ""; self._ask_unlocked_tools = set()
+        self._task_scope = None; self._task_scopes = []
         self.ws._unlocked_tools = self._ask_unlocked_tools
         self.messages = []
         self.cache_id = uuid.uuid4().hex

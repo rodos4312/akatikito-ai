@@ -209,6 +209,7 @@ def _extract_subtask_reply(raw_result: str) -> str:
 def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
     """Run deterministic review rules in every mode; add LLM reviewer subtask only in advanced mode."""
     from .review_rules import evaluate_review_rules, merge_review_verdicts
+    from .task_scope import task_scopes
 
     changed = sorted(str(p) for p in (getattr(agent, "_task_writes", set()) or ()) if str(p).strip())
     new_writes = sorted(str(p) for p in (getattr(agent, "_task_new_writes", set()) or ()) if str(p).strip())
@@ -225,6 +226,7 @@ def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
         plan_files=plan.get("files"),
         plan_symbols=plan.get("symbols"),
         plan_confirmed=bool(plan.get("confirmed")),
+        task_scopes=task_scopes(agent),
     )
     if is_advanced_engine(agent.config):
         verify_summary = str(pending.get("evidence") or "")

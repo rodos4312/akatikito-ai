@@ -11,6 +11,7 @@ from typing import Any
 
 from .code_engine import extract_symbols
 from .relevance import rank_project_files
+from .task_scope import extend_scope_from_plan, in_task_scope, task_scopes
 
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 _WRITE_TOOLS = frozenset({"write_file", "edit_file", "replace_symbol"})
@@ -91,27 +92,36 @@ def _extract_matching_symbols(ws: Any, files: list[str], goal: str) -> list[str]
 
 def build_task_plan(agent: Any, goal: str) -> dict[str, Any]:
     """Deterministically build a task plan from repo_map / relevance signals (0 LLM calls)."""
-    ranked = rank_project_files(agent.ws, str(goal or ""), max_results=8)
-    files = _dedup_clean([item.path for item in ranked], is_path=True)
+    scopes = task_scopes(agent)
+    ranked = rank_project_files(agent.ws, str(goal or ""), max_results=20 if scopes else 8)
+    raw_paths = [item.path for item in ranked if in_task_scope(item.path, scopes)]
+    files = _dedup_clean(raw_paths[:8], is_path=True)
     symbols = _extract_matching_symbols(agent.ws, files, str(goal or ""))
     verify = str(getattr(agent.config, "verify_command", "") or "").strip()
-    return {
+    plan: dict[str, Any] = {
         "files": files,
         "symbols": symbols,
         "verify": verify,
         "confirmed": False,
     }
+    if scopes:
+        plan["scopes"] = list(scopes)
+    return plan
 
 
 def confirm_task_plan(agent: Any, files: list[str] | None = None, symbols: list[str] | None = None) -> dict[str, Any]:
     """Confirm or update the active task plan via the plan_task tool."""
     base = getattr(agent, "_task_plan", None) or build_task_plan(agent, getattr(agent, "_current_task", ""))
-    plan = {
-        "files": _dedup_clean(files if files is not None else base.get("files"), is_path=True),
+    cleaned_files = _dedup_clean(files if files is not None else base.get("files"), is_path=True)
+    scopes = extend_scope_from_plan(agent, cleaned_files)
+    plan: dict[str, Any] = {
+        "files": cleaned_files,
         "symbols": _dedup_clean(symbols if symbols is not None else base.get("symbols")),
         "verify": str(getattr(agent.config, "verify_command", "") or base.get("verify") or "").strip(),
         "confirmed": True,
     }
+    if scopes:
+        plan["scopes"] = list(scopes)
     agent._task_plan = plan
     agent.events.emit("task_plan", **plan)
     return plan
@@ -119,6 +129,9 @@ def confirm_task_plan(agent: Any, files: list[str] | None = None, symbols: list[
 
 def format_task_plan_line(plan: dict[str, Any]) -> str:
     files = ", ".join(plan.get("files") or ()) or "(νέα αρχεία)"
+    scopes = plan.get("scopes") or ()
+    if scopes:
+        return f"Πλάνο εργασίας (φάκελος: {', '.join(scopes)}): {files} — αν διαφωνείς, κάλεσε plan_task."
     return f"Πλάνο εργασίας: {files} — αν διαφωνείς, κάλεσε plan_task."
 
 

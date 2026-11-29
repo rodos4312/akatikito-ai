@@ -374,7 +374,10 @@ def _append_step_budget_hint(agent, step: int, content: str) -> str:
 
 
 def _record_write_paths(agent, name: str, paths: tuple[str, ...] | list[str], result) -> None:
+    from .task_scope import lock_scope_on_write
+
     agent._task_writes.update(paths)
+    lock_scope_on_write(agent, paths)
     if name == "write_file":
         if "γράφτηκε νέο αρχείο" in str(result):
             agent._task_new_writes = getattr(agent, "_task_new_writes", set()) | set(paths)
