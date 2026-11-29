@@ -130,6 +130,48 @@ def _collect_advisories(files: list[str], new_set: set[str], rewritten_set: set[
     return issues, needs_fix
 
 
+def _symbol_mentioned_in_files(root: Path, files: list[str], symbol: str) -> bool:
+    pat = re.compile(r"\b" + re.escape(symbol) + r"\b")
+    for rel in files:
+        target = root / rel
+        if not target.is_file():
+            continue
+        try:
+            if pat.search(target.read_text(encoding="utf-8-sig", errors="replace")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _collect_plan_findings(
+    root: Path,
+    files: list[str],
+    plan_files: list[str] | None,
+    plan_symbols: list[str] | None,
+    plan_confirmed: bool,
+) -> tuple[list[str], bool]:
+    p_files = [_norm(f) for f in (plan_files or []) if _norm(f)]
+    p_syms = [str(s or "").strip() for s in (plan_symbols or []) if str(s or "").strip()]
+    if not p_files and not p_syms:
+        return [], False
+    issues: list[str] = []
+    tag = "" if plan_confirmed else " (advisory, δεν μπλοκάρει)"
+    file_set = set(files)
+    plan_set = set(p_files)
+    if p_files:
+        extra = [f for f in files if f not in plan_set]
+        if extra:
+            issues.append(f"Άλλαξες {', '.join(extra[:6])} που δεν είναι στο πλάνο· ενημέρωσε το πλάνο ή επίστρεψε την αλλαγή{tag}.")
+        untouched = [f for f in p_files if f not in file_set]
+        if untouched:
+            issues.append(f"Το πλάνο έλεγε {', '.join(untouched[:6])}, αλλά δεν άλλαξε{tag}.")
+    missing_syms = [s for s in p_syms if not _symbol_mentioned_in_files(root, files, s)]
+    if missing_syms:
+        issues.append(f"Σύμβολο του πλάνου δεν αναφέρεται σε καμία αλλαγή ({', '.join(missing_syms[:6])}){tag}.")
+    return issues, bool(issues and plan_confirmed)
+
+
 def evaluate_review_rules(
     root: Path,
     changed_files: list[str],
@@ -137,6 +179,9 @@ def evaluate_review_rules(
     new_files: list[str] | None = None,
     rewritten_files: list[str] | None = None,
     goal: str = "",
+    plan_files: list[str] | None = None,
+    plan_symbols: list[str] | None = None,
+    plan_confirmed: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic review rules and return BLOCK / FIX / ADVISORY / PASS verdict."""
     files = [_norm(f) for f in (changed_files or []) if _norm(f)]
@@ -153,11 +198,12 @@ def evaluate_review_rules(
 
     block_issues = _collect_block_issues(Path(root), files)
     adv_issues, needs_fix = _collect_advisories(files, new_set, rewritten_set, _goal_requests_new_test(goal))
-    issues = block_issues + adv_issues
+    plan_issues, plan_fix = _collect_plan_findings(Path(root), files, plan_files, plan_symbols, plan_confirmed)
+    issues = block_issues + plan_issues + adv_issues
     severity = "PASS"
-    if adv_issues:
+    if adv_issues or plan_issues:
         severity = _worst(severity, "ADVISORY")
-    if needs_fix:
+    if needs_fix or plan_fix:
         severity = _worst(severity, "FIX")
     if block_issues:
         severity = _worst(severity, "BLOCK")

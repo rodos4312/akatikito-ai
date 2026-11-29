@@ -215,8 +215,16 @@ def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
     rewrites = sorted(str(p) for p in (getattr(agent, "_task_full_rewrites", set()) or ()) if str(p).strip())
     pending = getattr(agent, "_pending_completion", None) or {}
     goal = str(getattr(agent, "_current_task", "") or "")
+    plan = getattr(agent, "_task_plan", None) or {}
     rules_verdict = evaluate_review_rules(
-        agent.ws.root, changed, new_files=new_writes, rewritten_files=rewrites, goal=goal,
+        agent.ws.root,
+        changed,
+        new_files=new_writes,
+        rewritten_files=rewrites,
+        goal=goal,
+        plan_files=plan.get("files"),
+        plan_symbols=plan.get("symbols"),
+        plan_confirmed=bool(plan.get("confirmed")),
     )
     if is_advanced_engine(agent.config):
         verify_summary = str(pending.get("evidence") or "")
