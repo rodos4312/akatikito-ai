@@ -370,6 +370,7 @@ def _process_tool_result(agent, call: dict, result, checking: bool, step: int, d
     if guardrails is not None:
         outcome = guardrails.observe(name, args, result)
         llm_content = outcome.content
+        agent._last_tool_deduplicated = bool(outcome.deduplicated)
         if outcome.kind:
             agent.events.emit("guardrail", guardrail_kind=outcome.kind, tool=name, step=step, text=outcome.notice)
     llm_content = _append_step_budget_hint(agent, step, llm_content)
@@ -595,6 +596,60 @@ def _progress_sig(agent) -> tuple[int, int]:
     return (int(getattr(agent, "_mutation_generation", 0) or 0), int(getattr(agent, "_task_checks", 0) or 0))
 
 
+def _tool_result_sig(call: dict, result) -> tuple[str, str, str]:
+    import hashlib
+
+    raw_args = call.get("arguments")
+    args_str = raw_args if isinstance(raw_args, str) else json.dumps(raw_args or {}, sort_keys=True, ensure_ascii=False)
+    digest = hashlib.sha256(str(result or "").encode("utf-8", errors="replace")).hexdigest()[:16]
+    return (str(call.get("name") or ""), args_str, digest)
+
+
+def _check_no_progress(agent, step: int, last_progress_step: int, recent_tools: list[str]) -> str | None:
+    """Stop the loop early when N consecutive steps make no mutation, check, or new tool result."""
+    limit = int(getattr(agent.config, "no_progress_steps", 12) or 0)
+    if limit <= 0 or (step - last_progress_step) < limit:
+        return None
+    agent.events.emit("limit", steps=step, reason="no_progress", last_progress_step=last_progress_step)
+    tried = ", ".join(dict.fromkeys(recent_tools[-4:])) if recent_tools else "καμία νέα ενέργεια"
+    return agent._progress_report(
+        f"Σταμάτησα: {limit} βήματα χωρίς πρόοδο "
+        f"(τελευταία πρόοδος στο βήμα {last_progress_step}· "
+        f"δοκιμάστηκαν επαναλαμβανόμενα: {tried} χωρίς αλλαγή αρχείων, ελέγχων ή νέου αποτελέσματος)."
+    )
+
+
+def _pre_step_abort(agent, turn_started: float, step: int, budget_nudged: set[str]) -> str | None:
+    if agent._filesystem_failure:
+        agent.events.emit("checkpoint")
+        return agent._progress_report(agent._filesystem_failure)
+    if agent._stop:
+        agent.events.emit("stopped", step=step)
+        return agent._stopped_report()
+    return _check_time_budget(agent, turn_started, step, budget_nudged)
+
+
+def _run_tool_batch(
+    agent,
+    calls: list[dict],
+    step: int,
+    dirty: bool,
+    feedback: list[str],
+    seen_tool_sigs: set[tuple[str, str, str]],
+    recent_tools: list[str],
+) -> tuple[bool, bool]:
+    batch_new_result = False
+    for call, result, checking in agent._execute_calls(calls, agent._turn_tools, step):
+        agent._last_tool_deduplicated = False
+        dirty = _process_tool_result(agent, call, result, checking, step, dirty, feedback)
+        recent_tools.append(str(call.get("name") or ""))
+        rsig = _tool_result_sig(call, result)
+        if not getattr(agent, "_last_tool_deduplicated", False) and rsig not in seen_tool_sigs:
+            seen_tool_sigs.add(rsig)
+            batch_new_result = True
+    return dirty, batch_new_result
+
+
 def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     from .tool_guardrails import ToolLoopGuardrails
 
@@ -608,18 +663,16 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     agent._turn_deadline = (turn_started + turn_budget) if turn_budget > 0 else None
     effective_limit = max(1, int(getattr(agent.config, "hard_step_ceiling", 400) or 400))
     agent._effective_step_limit = effective_limit
+    last_progress_sig = _progress_sig(agent)
+    last_progress_step = 0
+    seen_tool_sigs: set[tuple[str, str, str]] = set()
+    recent_tools: list[str] = []
     step = 0
     while step < effective_limit:
         step += 1
-        if agent._filesystem_failure:
-            agent.events.emit("checkpoint")
-            return agent._progress_report(agent._filesystem_failure)
-        if agent._stop:
-            agent.events.emit("stopped", step=step)
-            return agent._stopped_report()
-        timed_out = _check_time_budget(agent, turn_started, step, budget_nudged)
-        if timed_out is not None:
-            return timed_out
+        aborted = _pre_step_abort(agent, turn_started, step, budget_nudged)
+        if aborted is not None:
+            return aborted
         _maybe_step_budget_nudge(agent, step, budget_nudged)
         request, tools, early = _prepare_step_request(agent, step)
         if early is not None:
@@ -637,11 +690,16 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
             agent.events.emit("thinking", text=content)
         feedback: list[str] = []
         agent._batch_failed = False
-        for call, result, checking in agent._execute_calls(calls, agent._turn_tools, step):
-            dirty = _process_tool_result(agent, call, result, checking, step, dirty, feedback)
+        dirty, batch_new_result = _run_tool_batch(agent, calls, step, dirty, feedback, seen_tool_sigs, recent_tools)
+        sig = _progress_sig(agent)
+        if sig != last_progress_sig or batch_new_result:
+            last_progress_sig, last_progress_step = sig, step
         done, dirty = _post_batch_decision(agent, step, dirty, can_repair, feedback)
         if done is not None:
             return done
+        stalled_msg = _check_no_progress(agent, step, last_progress_step, recent_tools)
+        if stalled_msg is not None:
+            return stalled_msg
     agent.events.emit("limit", steps=effective_limit)
     if agent.repair.pending:
         return agent._repair_report()

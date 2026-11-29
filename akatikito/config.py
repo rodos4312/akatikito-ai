@@ -34,6 +34,7 @@ class Config:
 
     # Όρια ασφαλείας
     hard_step_ceiling: int = 400  # εσωτερικό ταβάνι ασφαλείας, ΔΕΝ είναι ρύθμιση χρήστη
+    no_progress_steps: int = 12  # σταματάει αν περάσουν N βήματα χωρίς πρόοδο (0=off)
     max_steps: int = DEFAULT_MAX_STEPS  # deprecated: kept for legacy settings.json compatibility
     max_steps_ceiling: int = DEFAULT_MAX_STEPS_CEILING  # deprecated: kept for legacy settings.json compatibility
     turn_budget_seconds: int = DEFAULT_TURN_BUDGET_SECONDS  # 10m wall-clock turn deadline with 85% wrap-up nudge (0=off)

@@ -48,7 +48,7 @@ def test_steps_left_budget_hint_on_last_10_steps(tmp_path):
     ws = Workspace(tmp_path)
     agent = SimpleNamespace(
         ws=ws,
-        config=SimpleNamespace(max_steps=50),
+        config=SimpleNamespace(hard_step_ceiling=50),
         events=SimpleNamespace(emit=lambda *a, **k: None),
         messages=[],
         activity=SimpleNamespace(record=lambda *a, **k: False),
