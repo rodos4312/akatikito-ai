@@ -35,7 +35,7 @@ def test_step_budget_nudges_fire_once_at_65_and_85_percent(tmp_path):
                 }, {"prompt_tokens": 10, "completion_tokens": 5}
             return {"content": "Ολοκληρώθηκε εγκαίρως.", "tool_calls": []}, {"prompt_tokens": 10, "completion_tokens": 5}
 
-    agent = Akatikito(str(tmp_path), Config(auto_mode=False, max_steps=10), TenStepModel())
+    agent = Akatikito(str(tmp_path), Config(auto_mode=False, hard_step_ceiling=10), TenStepModel())
     ans = agent.chat("Κάνε έλεγχο")
     assert "Ολοκληρώθηκε εγκαίρως." in ans
     # With max_steps=10: warn_at=6, wrap_at=8
@@ -72,7 +72,7 @@ def test_grace_call_runs_with_empty_tools_when_max_steps_reached(tmp_path):
                 "tool_calls": [],
             }, {"prompt_tokens": 15, "completion_tokens": 12}
 
-    agent = Akatikito(str(tmp_path), Config(auto_mode=False, max_steps=5), ExhaustedModel())
+    agent = Akatikito(str(tmp_path), Config(auto_mode=False, hard_step_ceiling=5), ExhaustedModel())
     ans = agent.chat("Έλεγξε όλα τα αρχεία")
     assert "Σύνοψη: Διάβασα 5 αρχεία" in ans
     assert len(seen_tools) == 6

@@ -33,7 +33,7 @@ def fixture(script, max_retries=5, max_steps=16):
     (root/'test_calc.py').write_text(test,encoding='utf-8')
     command=f'"{sys.executable}" -B test_calc.py'
     replies=script(command)
-    agent=Akatikito(str(root),Config(api_key='test',verify_command=command,auto_mode=False,max_steps=max_steps,max_retries=max_retries),ScriptedModel(replies))
+    agent=Akatikito(str(root),Config(api_key='test',verify_command=command,auto_mode=False,hard_step_ceiling=max_steps,max_retries=max_retries),ScriptedModel(replies))
     agent.set_mode('code')
     return root,agent,command,test
 

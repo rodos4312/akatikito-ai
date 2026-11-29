@@ -39,9 +39,7 @@ def test_ui_fallbacks_have_no_hardcoded_25_steps_and_simple_view_keeps_live_tele
     onboarding_js = (REPO_ROOT / "akatikito" / "onboarding.js").read_text(encoding="utf-8")
     style_css = (REPO_ROOT / "akatikito" / "ui" / "style.css").read_text(encoding="utf-8")
 
-    assert "r.max_steps || 50" in settings_js
     assert "r.max_steps || 25" not in settings_js
-    assert "value||50" in onboarding_js
     assert "value||25" not in onboarding_js
 
     # Simple view must NOT hide live .status bar, #tokens, or .live-step (reasoning & tool calls).

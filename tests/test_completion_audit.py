@@ -33,7 +33,7 @@ def fixture(tmp_path,script,verify='',max_steps=12):
         calls=[NS(id=f'c{len(sent)}-{i}',function=NS(name=c['name'],arguments=json.dumps(c['arguments'],ensure_ascii=False))) for i,c in enumerate(item.get('tool_calls',[]))]
         return NS(choices=[NS(message=NS(content=item.get('content',''),tool_calls=calls,reasoning_content=''))],usage=NS(prompt_tokens=10,completion_tokens=5))
     model=OpenAIModel.__new__(OpenAIModel)
-    model.config=Config(model='production-adapter-synthetic',base_url='https://unit.invalid',api_key='synthetic',auto_mode=False,stream_responses=False,verify_command=verify,max_steps=max_steps)
+    model.config=Config(model='production-adapter-synthetic',base_url='https://unit.invalid',api_key='synthetic',auto_mode=False,stream_responses=False,verify_command=verify,hard_step_ceiling=max_steps)
     model._client=NS(chat=NS(completions=NS(create=create)))
     agent=Akatikito(str(tmp_path),model.config,model)
     return agent,sent

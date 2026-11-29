@@ -72,6 +72,7 @@ def test_app_state_connect_and_providers_use_auto_compact_threshold(tmp_path, mo
     ui_html = (REPO_ROOT / "akatikito" / "ui.html").read_text(encoding="utf-8")
     settings_js = (REPO_ROOT / "akatikito" / "ui" / "settings.js").read_text(encoding="utf-8")
     assert 'id="ctx_cap"' in ui_html
+    assert 'id="max_steps"' not in ui_html
     assert "auto_compact_threshold" in settings_js
 
 
@@ -102,9 +103,10 @@ def test_post_settings_save_accepts_percent_updates_live_and_deprecates_bytes(tm
     res = handler(state, {"auto_compact_threshold": 50, "max_steps": 80, "verify_command": "pytest -q"})
     assert res["ok"] is True
     assert res["auto_compact_threshold"] == 0.5
+    assert "max_steps" not in res
     assert state.agent is orig_agent
     assert state.agent.config.auto_compact_threshold == 0.5
-    assert state.agent.config.max_steps == 80
+    assert state.agent.config.max_steps == 50  # max_steps ignored by /api/settings/save
     assert state.agent.config.verify_command == "pytest -q"
     assert state.session_id == "sess-keep-123"
     assert len(state.transcript) == 1

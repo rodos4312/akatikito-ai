@@ -62,7 +62,7 @@ def test_chat_loop_max_steps_and_before_model_hook(tmp_path):
         {"content": "", "tool_calls": [_tc("c1", "list_files")]},
         {"content": "", "tool_calls": [_tc("c2", "list_files")]},
     ])
-    ag = Akatikito(str(tmp_path), Config(verify_command=" ", max_steps=1, auto_mode=False), loop_model)
+    ag = Akatikito(str(tmp_path), Config(verify_command=" ", hard_step_ceiling=1, auto_mode=False), loop_model)
     out = ag.chat("Δες αρχεία")
     assert "όριο των 1 βημάτων" in out
 

@@ -123,7 +123,7 @@ def test_real_ask_agent_learns_repeated_research_without_additional_calls(tmp_pa
 def test_step_limit_does_not_turn_partial_research_into_learning(tmp_path):
     for p in ('a.txt','b.txt','c.txt'):(tmp_path/p).write_text(p)
     model=ScriptedModel([{'tool_calls':[tool_call('read_file',path=p) for p in ('a.txt','b.txt','c.txt')]}])
-    a=Akatikito(str(tmp_path),Config(auto_mode=False,max_steps=1),model);a.set_mode('ask')
+    a=Akatikito(str(tmp_path),Config(auto_mode=False,hard_step_ceiling=1),model);a.set_mode('ask')
     a.chat('Σύγκρινε τα αρχεία.')
     assert model.calls==1 and not Skills(tmp_path).hints()
 

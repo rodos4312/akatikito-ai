@@ -72,6 +72,7 @@ assert.strictEqual(ctx.ctxIsDirty("ctx_cap"), true);
   assert.strictEqual(apiCalls[0].url, "/api/settings/save");
   assert.strictEqual(apiCalls[0].payload.auto_compact_threshold, 0.35);
   assert.strictEqual("context_active_max_bytes" in apiCalls[0].payload, false);
+  assert.strictEqual("max_steps" in apiCalls[0].payload, false);
   assert.strictEqual(byId.ctx_cap.value, 35);
   assert.strictEqual(ctx.ctxIsDirty("ctx_cap"), false);
   assert.strictEqual(notices[0].kind, "ok");

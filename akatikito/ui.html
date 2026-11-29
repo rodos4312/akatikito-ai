@@ -246,16 +246,12 @@
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
               <div class="field">
-                <label data-i18n="prov_lbl_steps">Μέγιστα βήματα</label>
-                <input id="max_steps" type="number" value="50" min="1" max="150">
-              </div>
-              <div class="field">
                 <label data-i18n="prov_lbl_verify">Αυτόματος έλεγχος (προαιρετικό)</label>
                 <input id="verify" placeholder="π.χ. python -m pytest -q">
                 <span class="hint" id="verify-hint"></span>
               </div>
+              <div class="field"><label data-i18n="prov_lbl_ctx_cap">Συμπίεση στο % του παραθύρου</label><input id="ctx_cap" type="number" value="50" min="0" max="95" step="5"><span class="hint">50 = μισό του παραθύρου (προτείνεται). 0 = απενεργοποιημένο.</span></div>
             </div>
-            <div class="field"><label data-i18n="prov_lbl_ctx_cap">Συμπίεση στο % του παραθύρου</label><input id="ctx_cap" type="number" value="50" min="0" max="95" step="5"><span class="hint">50 = μισό του παραθύρου (προτείνεται). 0 = απενεργοποιημένο.</span></div>
             <button class="btn primary" data-i18n="prov_btn_connect" onclick="connect()">⚡ Σύνδεση</button>
           </div>
         </div>

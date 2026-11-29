@@ -337,7 +337,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             return {'error': f'Δεν λήφθηκε στιγμιότυπο οθόνης: {exc}'}
 
     def connect(self, provider: str, base_url: str, model: str, api_key: str,
-                project: str, max_steps: int, verify: str, confirm_key_destination: bool = False,
+                project: str, max_steps: int = 50, verify: str = "", confirm_key_destination: bool = False,
                 context_active_max_bytes: int | None = None, auto_compact_threshold: float | None = None) -> dict:
         from .agent import Akatikito  # τοπικό import: αποφεύγει κύκλο
 

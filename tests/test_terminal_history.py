@@ -37,7 +37,7 @@ def test_loop_report_is_saved_and_visible_to_next_question(agent):
 
 
 def test_limit_report_survives_session_roundtrip(agent):
-    agent.config.max_steps = 1
+    agent.config.hard_step_ceiling = 1
     answer = agent.chat('Διάβασε και ολοκλήρωσε τη δουλειά.')
     assert 'όριο των 1' in answer and agent.messages[-1]['content'] == answer
     store = SessionStore(agent.ws.root)
@@ -58,7 +58,7 @@ def test_normal_answer_is_not_duplicated_or_marked_as_interruption(agent):
 def test_passing_baseline_check_does_not_hide_incomplete_work(agent):
     (agent.ws.root / 'check.py').write_text('print("BASELINE PASSED")\n', encoding='utf-8')
     agent.config.verify_command = f'"{sys.executable}" -B check.py'
-    agent.config.max_steps = 1
+    agent.config.hard_step_ceiling = 1
     agent.model = ScriptedModel([{'tool_calls': [tool_call('run_command', command=agent.config.verify_command)]}])
     answer = agent.chat('Υλοποίησε το ζητούμενο χαρακτηριστικό.')
     assert 'Ο τελευταίος έλεγχος πέρασε' in answer

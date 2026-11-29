@@ -25,7 +25,7 @@ def _agent(**overrides):
         yield {"name": "noop", "arguments": "{}"}, "ok", False
 
     agent = SimpleNamespace(
-        config=Config(max_steps=50, max_steps_ceiling=100, turn_budget_seconds=0),
+        config=Config(hard_step_ceiling=100, max_steps=50, turn_budget_seconds=0),
         events=events, messages=[], mode="code", repair=SimpleNamespace(pending=False),
         _stop=False, _filesystem_failure=None, _turn_tools=set(), _turn_guardrails=None,
         _task_writes=set(), _task_checks=0, _mutation_generation=0, _task_reads=set(),
@@ -64,49 +64,52 @@ def _patch_loop(monkeypatch, seen: list[int] | None = None, progress: bool = Tru
     monkeypatch.setattr(agent_loop, "_grace_final_summary", lambda a, s: None)
 
 
-def test_run_chat_turn_extends_limit_and_helpers_see_it(monkeypatch):
-    agent, log = _agent()
+def test_run_chat_turn_exceeds_legacy_50_steps_with_progress(monkeypatch):
+    agent, _log = _agent(config=Config(hard_step_ceiling=400, max_steps=50, turn_budget_seconds=0))
     seen: list[int] = []
-    _patch_loop(monkeypatch, seen)
+    _patch_loop(monkeypatch, seen, progress=True)
+    monkeypatch.setattr(
+        agent_loop,
+        "_post_batch_decision",
+        lambda a, s, d, cr, f: ("Ολοκληρώθηκε στα 60 βήματα." if s >= 60 else None, d),
+    )
 
-    result = run_chat_turn(agent, "φτιάξε κάτι")
+    result = run_chat_turn(agent, "φτιάξε μεγάλη εφαρμογή")
 
-    assert result == "Έφτασα το όριο των 100 βημάτων."
-    assert agent._effective_step_limit == 100
-    assert seen[0] == 50 and seen[-1] == 100, "οι helpers πρέπει να βλέπουν το επεκταμένο όριο"
-    assert len(seen) == 100
-    assert any(kind == "budget_extended" and kw.get("steps") == 100 for kind, kw in log)
+    assert result == "Ολοκληρώθηκε στα 60 βήματα."
+    assert len(seen) == 60
+    assert agent._effective_step_limit == 400
+    assert seen[0] == 400 and seen[-1] == 400
 
 
-def test_run_chat_turn_does_not_extend_without_progress(monkeypatch):
-    agent, log = _agent()
+def test_run_chat_turn_stops_at_hard_step_ceiling(monkeypatch):
+    agent, _log = _agent(config=Config(hard_step_ceiling=75, max_steps=50, turn_budget_seconds=0))
     seen: list[int] = []
-    _patch_loop(monkeypatch, seen, progress=False)
+    _patch_loop(monkeypatch, seen, progress=True)
 
-    result = run_chat_turn(agent, "κοιτάζει χωρίς να κάνει τίποτα")
+    result = run_chat_turn(agent, "τρέξε μέχρι το ταβάνι")
 
-    assert result == "Έφτασα το όριο των 50 βημάτων."
-    assert agent._effective_step_limit == 50
-    assert not any(kind == "budget_extended" for kind, kw in log)
-    assert seen == [50] * 50
+    assert result == "Έφτασα το όριο των 75 βημάτων."
+    assert agent._effective_step_limit == 75
+    assert seen == [75] * 75
 
 
 def test_run_chat_turn_sets_and_clears_turn_deadline(monkeypatch):
-    agent, _ = _agent(config=Config(max_steps=1, turn_budget_seconds=600))
+    agent, _ = _agent(config=Config(hard_step_ceiling=1, turn_budget_seconds=600))
     _patch_loop(monkeypatch)
     run_chat_turn(agent, "γεια")
     assert agent._turn_deadline > time.monotonic()
 
-    agent, _ = _agent(config=Config(max_steps=1, turn_budget_seconds=0))
+    agent, _ = _agent(config=Config(hard_step_ceiling=1, turn_budget_seconds=0))
     _patch_loop(monkeypatch)
     run_chat_turn(agent, "γεια")
     assert agent._turn_deadline is None
 
 
-def test_current_step_limit_falls_back_to_config():
-    assert _current_step_limit(SimpleNamespace(config=Config(max_steps=37))) == 37
-    assert _current_step_limit(SimpleNamespace(config=Config(max_steps=37), _effective_step_limit=0)) == 37
-    assert _current_step_limit(SimpleNamespace(config=Config(max_steps=37), _effective_step_limit=120)) == 120
+def test_current_step_limit_falls_back_to_hard_step_ceiling():
+    assert _current_step_limit(SimpleNamespace(config=Config(hard_step_ceiling=37))) == 37
+    assert _current_step_limit(SimpleNamespace(config=Config(hard_step_ceiling=37), _effective_step_limit=0)) == 37
+    assert _current_step_limit(SimpleNamespace(config=Config(hard_step_ceiling=37), _effective_step_limit=120)) == 120
 
 
 def test_clamp_command_timeout_cuts_to_remaining_budget():

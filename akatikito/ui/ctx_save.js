@@ -1,6 +1,6 @@
 /* Quick Settings Save button + dirty-field guard (prevents async loadProviders overwrite). */
 (function () {
-  const TRACKED = ["ctx_cap", "max_steps", "verify"];
+  const TRACKED = ["ctx_cap", "verify"];
   const dirty = new Set();
 
   function ctxIsDirty(name) {
@@ -24,13 +24,11 @@
 
   async function saveQuickSettings() {
     const ccEl = document.getElementById("ctx_cap");
-    const msEl = document.getElementById("max_steps");
     const vfEl = document.getElementById("verify");
     const rawPct = ccEl ? String(ccEl.value).trim() : "";
     const pct = rawPct === "" ? 50 : (parseInt(rawPct, 10) || 0);
     const payload = {
       auto_compact_threshold: Math.max(0, Math.min(95, pct)) / 100,
-      max_steps: parseInt((msEl && msEl.value) || "50", 10) || 50,
       verify_command: ((vfEl && vfEl.value) || "").trim(),
     };
     const r = await api("/api/settings/save", payload);

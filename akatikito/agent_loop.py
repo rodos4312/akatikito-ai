@@ -204,7 +204,7 @@ def _select_advertised_specs(agent, allowed: set[str]) -> list[dict]:
 
 
 def _prepare_step_request(agent, step: int):
-    agent.events.emit("step", step=step, of=agent.config.max_steps, phase="think")
+    agent.events.emit("step", step=step, of=_current_step_limit(agent), phase="think")
     agent.events.emit("plan_step", step=step)
     allowed = set(agent.allowed_tools()) & agent._turn_tools
     agent.context.reasoning_identity = (agent.config.model, agent.config.base_url)
@@ -330,8 +330,8 @@ def _update_turn_tracking(agent, name: str, args: dict, result: str) -> None:
 
 
 def _current_step_limit(agent) -> int:
-    """Effective step limit for this turn: max_steps, or the auto-extended limit while progress continues."""
-    return int(getattr(agent, "_effective_step_limit", 0) or getattr(agent.config, "max_steps", 0) or 0)
+    """Internal safety step ceiling for this turn (hard_step_ceiling, not user-facing max_steps)."""
+    return int(getattr(agent, "_effective_step_limit", 0) or getattr(agent.config, "hard_step_ceiling", 400) or 400)
 
 
 def _append_step_budget_hint(agent, step: int, content: str) -> str:
@@ -590,19 +590,6 @@ def _check_time_budget(agent, turn_started: float, step: int, nudged: set[str]) 
     return None
 
 
-def _maybe_extend_step_limit(agent, step: int, limit: int, last_progress_step: int) -> int:
-    """MEU-style progress-gated extension: extend +50 up to max_steps_ceiling while making real progress."""
-    base = int(getattr(agent.config, "max_steps", 0) or 0)
-    ceiling = int(getattr(agent.config, "max_steps_ceiling", base) or base)
-    if step < limit or base < 50 or limit >= ceiling:
-        return limit
-    if step - last_progress_step <= 10:
-        new_limit = min(ceiling, limit + 50)
-        agent.events.emit("budget_extended", steps=new_limit, at_step=step)
-        return new_limit
-    return limit
-
-
 def _progress_sig(agent) -> tuple[int, int]:
     """Πρόοδος = πραγματικές μεταλλάξεις αρχείων + επιτυχείς έλεγχοι (όχι πλήθος διαφορετικών paths)."""
     return (int(getattr(agent, "_mutation_generation", 0) or 0), int(getattr(agent, "_task_checks", 0) or 0))
@@ -619,10 +606,8 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     turn_started = time.monotonic()
     turn_budget = int(getattr(agent.config, "turn_budget_seconds", 0) or 0)
     agent._turn_deadline = (turn_started + turn_budget) if turn_budget > 0 else None
-    effective_limit = max(1, int(agent.config.max_steps or 1))
+    effective_limit = max(1, int(getattr(agent.config, "hard_step_ceiling", 400) or 400))
     agent._effective_step_limit = effective_limit
-    last_progress_sig = _progress_sig(agent)
-    last_progress_step = 0
     step = 0
     while step < effective_limit:
         step += 1
@@ -654,14 +639,9 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
         agent._batch_failed = False
         for call, result, checking in agent._execute_calls(calls, agent._turn_tools, step):
             dirty = _process_tool_result(agent, call, result, checking, step, dirty, feedback)
-        sig = _progress_sig(agent)
-        if sig != last_progress_sig:
-            last_progress_sig, last_progress_step = sig, step
         done, dirty = _post_batch_decision(agent, step, dirty, can_repair, feedback)
         if done is not None:
             return done
-        effective_limit = _maybe_extend_step_limit(agent, step, effective_limit, last_progress_step)
-        agent._effective_step_limit = effective_limit
     agent.events.emit("limit", steps=effective_limit)
     if agent.repair.pending:
         return agent._repair_report()

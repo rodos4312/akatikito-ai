@@ -4,7 +4,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from akatikito import agent_loop
-from akatikito.agent_loop import _check_time_budget, _maybe_extend_step_limit
+from akatikito.agent_loop import _check_time_budget
 from akatikito.config import Config
 from akatikito.settings import Settings
 
@@ -12,6 +12,7 @@ from akatikito.settings import Settings
 def test_settings_and_config_turn_budget_defaults_and_roundtrip(tmp_path):
     cfg = Config()
     assert cfg.turn_budget_seconds == 600
+    assert cfg.hard_step_ceiling == 400
     assert cfg.max_steps_ceiling == 200
 
     p = tmp_path / "settings.json"
@@ -51,27 +52,6 @@ def test_current_step_limit_progress_sig_and_command_timeout_clamping(monkeypatc
     other = {"path": "a.py"}
     agent_dispatch._clamp_command_timeout(agent, "read_file", other)
     assert "timeout" not in other
-
-
-def test_progress_gated_step_extension_extends_when_active_and_stops_when_idle():
-    events: list[tuple[str, dict]] = []
-    agent = SimpleNamespace(
-        config=Config(max_steps=50, max_steps_ceiling=200),
-        events=SimpleNamespace(emit=lambda kind, **kw: events.append((kind, kw))),
-    )
-    # Active progress within last 10 steps -> extends +50 (50 -> 100)
-    assert _maybe_extend_step_limit(agent, step=50, limit=50, last_progress_step=47) == 100
-    assert any(k == "budget_extended" and kw.get("steps") == 100 for k, kw in events)
-
-    # Idle (no writes/checks in last 10 steps) -> does NOT extend
-    assert _maybe_extend_step_limit(agent, step=100, limit=100, last_progress_step=80) == 100
-
-    # Small explicit max_steps (e.g. test with max_steps=5) -> never auto-extends
-    small = SimpleNamespace(
-        config=Config(max_steps=5, max_steps_ceiling=200),
-        events=SimpleNamespace(emit=lambda kind, **kw: None),
-    )
-    assert _maybe_extend_step_limit(small, step=5, limit=5, last_progress_step=5) == 5
 
 
 def test_wall_clock_turn_budget_nudges_at_85_pct_and_stops_at_100_pct(monkeypatch):

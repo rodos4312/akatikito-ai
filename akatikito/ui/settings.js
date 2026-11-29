@@ -187,7 +187,6 @@ async function loadProviders() {
   if (r.model) providerModels[sel.value] = r.model;
   document.getElementById("base_url").value = r.base_url || "";
   document.getElementById("project").value = r.project || "";
-  _setCleanField("max_steps", r.max_steps || 50);
   _setCleanField("ctx_cap", Math.round((r.auto_compact_threshold ?? 0.5) * 100));
   _setCleanField("verify", r.verify || "");
 
@@ -254,7 +253,6 @@ async function connect(confirmDestination=false) {
     provider: p, base_url: base, model: model,
     api_key: document.getElementById("api_key").value,
     project: document.getElementById("project").value,
-    max_steps: document.getElementById("max_steps").value,
     auto_compact_threshold: (parseInt((document.getElementById("ctx_cap") || {}).value || 50, 10) || 0) / 100,
     verify: document.getElementById("verify").value,
     confirm_key_destination:confirmDestination === true,

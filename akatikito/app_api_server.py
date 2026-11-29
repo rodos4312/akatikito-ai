@@ -31,7 +31,6 @@ def _post_connect(state: AppState, d: dict) -> dict:
         model=d.get("model", ""),
         api_key=d.get("api_key", ""),
         project=d.get("project", ""),
-        max_steps=d.get("max_steps", 50),
         verify=d.get("verify", ""),
         confirm_key_destination=d.get("confirm_key_destination") is True,
         context_active_max_bytes=d.get("context_active_max_bytes"),
@@ -301,14 +300,6 @@ def _post_settings_save(state: AppState, d: dict) -> dict:
             state.settings.context_active_max_bytes = 0
             if state.agent is not None:
                 state.agent.config.context_active_max_bytes = 0
-        if "max_steps" in d:
-            try:
-                steps = max(1, min(150, int(d.get("max_steps"))))
-            except (TypeError, ValueError):
-                steps = state.settings.max_steps
-            state.settings.max_steps = steps
-            if state.agent is not None:
-                state.agent.config.max_steps = steps
         if "verify_command" in d:
             vcmd = str(d.get("verify_command") or "").strip()
             state.settings.verify_command = vcmd
@@ -319,7 +310,6 @@ def _post_settings_save(state: AppState, d: dict) -> dict:
         "ok": True,
         "auto_compact_threshold": state.settings.auto_compact_threshold,
         "context_active_max_bytes": state.settings.context_active_max_bytes,
-        "max_steps": state.settings.max_steps,
         "verify_command": state.settings.verify_command,
     }
 
