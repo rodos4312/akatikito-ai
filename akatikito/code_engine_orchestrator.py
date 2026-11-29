@@ -198,6 +198,8 @@ def parse_review_verdict(text: str) -> dict[str, Any]:
 
 def _extract_subtask_reply(raw_result: str) -> str:
     text = str(raw_result or "").strip()
+    if text.startswith("Απάντηση:\n"):
+        return text[len("Απάντηση:\n"):].strip()
     marker = "\nΑπάντηση:\n"
     if marker in text:
         return text.split(marker, 1)[1].strip()
@@ -205,17 +207,23 @@ def _extract_subtask_reply(raw_result: str) -> str:
 
 
 def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
-    """Run read-only Independent Reviewer subtask for changed files and record verdict on agent."""
+    """Run deterministic review rules + read-only Independent Reviewer subtask and merge verdicts."""
+    from .review_rules import evaluate_review_rules, merge_review_verdicts
+
     changed = sorted(str(p) for p in (getattr(agent, "_task_writes", set()) or ()) if str(p).strip())
     pending = getattr(agent, "_pending_completion", None) or {}
+    declared = [str(p).strip() for p in (pending.get("changed_files") or []) if str(p).strip()] or None
+    rules_verdict = evaluate_review_rules(agent.ws.root, changed, declared_files=declared)
     verify_summary = str(pending.get("evidence") or "")
     spec = build_review_subtask_spec(getattr(agent, "_current_task", ""), changed, verify_summary=verify_summary)
     raw = agent._run_subtask(spec["goal"], "ask", declared_files=spec["files"], workload="review")
-    verdict = parse_review_verdict(_extract_subtask_reply(raw))
+    model_verdict = parse_review_verdict(_extract_subtask_reply(raw))
+    verdict = merge_review_verdicts(rules_verdict, model_verdict)
     round_num = int(getattr(agent, "_review_rounds", 0) or 0) + 1
     result = {
         "approved": bool(verdict.get("approved")),
         "verdict": str(verdict.get("verdict") or "changes_required"),
+        "severity": str(verdict.get("severity") or "FIX"),
         "issues": list(verdict.get("issues") or []),
         "round": round_num,
         "files": changed,
