@@ -282,8 +282,41 @@ def _post_reasoning_effort(state: AppState, d: dict) -> dict:
     return {"ok": True, "reasoning_effort": state.settings.reasoning_effort}
 
 
+def _post_settings_save(state: AppState, d: dict) -> dict:
+    """Save whitelisted settings live without reconnecting or touching active chat/session."""
+    from .settings import clamp_context_active_max_bytes
+
+    with state._lock:
+        if "context_active_max_bytes" in d:
+            val = clamp_context_active_max_bytes(d.get("context_active_max_bytes"))
+            state.settings.context_active_max_bytes = val
+            if state.agent is not None:
+                state.agent.config.context_active_max_bytes = val
+        if "max_steps" in d:
+            try:
+                steps = max(1, min(150, int(d.get("max_steps"))))
+            except (TypeError, ValueError):
+                steps = state.settings.max_steps
+            state.settings.max_steps = steps
+            if state.agent is not None:
+                state.agent.config.max_steps = steps
+        if "verify_command" in d:
+            vcmd = str(d.get("verify_command") or "").strip()
+            state.settings.verify_command = vcmd
+            if state.agent is not None:
+                state.agent.config.verify_command = vcmd
+        state._save_settings()
+    return {
+        "ok": True,
+        "context_active_max_bytes": state.settings.context_active_max_bytes,
+        "max_steps": state.settings.max_steps,
+        "verify_command": state.settings.verify_command,
+    }
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
+    "/api/settings/save": _post_settings_save,
     "/api/plugins/action": lambda s, d: s.plugin_action(d),
     "/api/channel/session": lambda s, d: s.channel_session(d.get("id", ""), d.get("project", "")),
     "/api/send": lambda s, d: s.send(d.get("text", ""), d.get("attachments")),
@@ -410,6 +443,7 @@ UI_ASSETS = {
     '/ui/attachments.js': ('attachments.js', 'text/javascript; charset=utf-8'),
     '/ui/learning.js': ('learning.js', 'text/javascript; charset=utf-8'),
     '/ui/settings.js': ('settings.js', 'text/javascript; charset=utf-8'),
+    '/ui/ctx_save.js': ('ctx_save.js', 'text/javascript; charset=utf-8'),
     '/ui/mcp_oauth.js': ('mcp_oauth.js', 'text/javascript; charset=utf-8'),
     '/ui/mcp_health.js': ('mcp_health.js', 'text/javascript; charset=utf-8'),
     '/ui/projects_hub.js': ('projects_hub.js', 'text/javascript; charset=utf-8'),

@@ -187,9 +187,9 @@ async function loadProviders() {
   if (r.model) providerModels[sel.value] = r.model;
   document.getElementById("base_url").value = r.base_url || "";
   document.getElementById("project").value = r.project || "";
-  document.getElementById("max_steps").value = r.max_steps || 50;
-  const _cc = document.getElementById("ctx_cap"); if (_cc) _cc.value = Math.round((r.context_active_max_bytes || 0) / 1024);
-  document.getElementById("verify").value = r.verify || "";
+  _setCleanField("max_steps", r.max_steps || 50);
+  _setCleanField("ctx_cap", Math.round((r.context_active_max_bytes || 0) / 1024));
+  _setCleanField("verify", r.verify || "");
 
   suggestedModels = (r.suggested || {})[sel.value] || [];
   document.getElementById("provider-hint").textContent = (r.hints || {})[sel.value] || "";
@@ -225,7 +225,7 @@ function onProvider() {
   document.getElementById("model-pick").replaceChildren();
   fillModelPick(providerModels[p] || "");
 }
-let hints = {}, suggested = {}, savedKeys = {};
+let hints = {}, suggested = {}, savedKeys = {}; function _setCleanField(id, v) { const e = document.getElementById(id); if (e && !(window.ctxIsDirty && window.ctxIsDirty(id))) e.value = v; }
 function fillModelPick(preferred = "") {
   const sel = document.getElementById("model-pick");
   const previous = preferred || document.getElementById("model-other").value.trim() || sel.value;
