@@ -55,6 +55,10 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("μάθε", "μαθε", "learn", "skill", "συνταγ", "μνήμ", "μνημ", "συνεδρ", "παλι", "pin"),
         ("list_memory", "propose_memory", "propose_skill", "patch_skill", "search_past_sessions", "pin_context_file"),
     ),
+    (
+        ("coordinator", "συντονισ", "παράλληλ", "παραλληλ", "βοηθ", "subtask", "pipeline", "πολλαπλ"),
+        ("coordinate_project",),
+    ),
 )
 
 

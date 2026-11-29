@@ -571,7 +571,7 @@ def test_doctor_v26_subsystems_verifies_modules_and_detects_missing_tool_search(
     doc = Doctor(app_root=tmp_path, data_dir=data_dir, project_root=proj_dir, lock_dir=tmp_path / "locks")
     ok_chk = _by_id(doc.diagnose())["v26_subsystems"]
     assert ok_chk["status"] == "ok"
-    assert ok_chk["meta"]["checked"] == 5
+    assert ok_chk["meta"]["checked"] == 6
     assert ok_chk["meta"]["code_core_tools"] <= 35
     assert ok_chk["meta"]["broken"] == []
 

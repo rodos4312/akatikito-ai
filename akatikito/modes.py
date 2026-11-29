@@ -194,3 +194,5 @@ for _name in ('code', 'debug', 'assistant'):
     MODES[_name]['tools'] += ['propose_note_edit', 'build_content_draft', 'email_draft_reply']
 for _name in ('code', 'debug'):
     MODES[_name]['tools'] += ['git_prepare_commit', 'git_commit', 'prepare_draft_pr']
+for _name in ('architect', 'code', 'debug'):
+    MODES[_name]['tools'] += ['coordinate_project']

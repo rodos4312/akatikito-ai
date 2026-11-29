@@ -33,6 +33,7 @@ class Akatikito:
         self.ws.config = self.config
         self.ws.notes_folder = str(getattr(self.config, "notes_folder", "") or "").strip()
         self.ws.search_stopped = lambda: self._stop
+        self.ws._run_subtasks_fn = self._run_subtasks
         self.ws.email_account_path = self.config.email_account_path
         self.context = ContextWindow(self.ws, self.config.context_max_chars, self.config.context_recent_groups, self.config.context_economy)
         self.activity = ActivityGuard(self.ws)

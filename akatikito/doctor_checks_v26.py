@@ -386,6 +386,7 @@ def check_v26_subsystems(doc, make_item) -> dict[str, Any]:
         ("preview_server", "resolve_preview_file"),
         ("side_question", "answer_side_question"),
         ("web_cache", "WEB_FETCH_CACHE"),
+        ("coordinator", "ProjectCoordinator"),
     )
     broken = [err for mod, attr in targets if (err := _probe_v26_module(mod, attr))]
     code_allowed = allowed_tools("code")
@@ -409,9 +410,9 @@ def check_v26_subsystems(doc, make_item) -> dict[str, Any]:
         )
     return make_item(
         "v26_subsystems",
-        "Υποσυστήματα v2.6 (Tool Search, Clarify, Preview, /btw)",
+        "Υποσυστήματα v2.6 (Tool Search, Clarify, Preview, /btw, Coordinator)",
         "ok",
-        f"Όλα τα 5 υποσυστήματα ενεργά (Slim Core code: {len(CORE_CODE_TOOLS)} εργαλεία · Web Cache: {cache_entries} εγγραφές).",
+        f"Όλα τα {len(targets)} υποσυστήματα ενεργά (Slim Core code: {len(CORE_CODE_TOOLS)} εργαλεία · Web Cache: {cache_entries} εγγραφές).",
         meta=meta,
     )
 
