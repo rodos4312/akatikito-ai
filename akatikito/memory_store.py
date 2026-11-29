@@ -445,6 +445,51 @@ class MemoryStore:
         self._db.execute("INSERT INTO history(memory_id, action, before_json, after_json, actor, at) "
                          "VALUES (?, ?, ?, ?, ?, ?)", (memory_id, action, dump(before), dump(after), actor, time.time()))
 
+    def topic_timeline(self, topic: str, *, scope: str | None = None, limit: int = 20) -> list[dict]:
+        """Return chronological fact lifecycle (active, superseded='άλλαξε', expired='έπαψε να ισχύει') for a topic."""
+        target = _clean(topic, MAX_TOPIC, "θέμα").casefold()
+        if not target:
+            return []
+        sql = "SELECT * FROM memories WHERE lower(topic) = ?"
+        params: list[Any] = [target]
+        if scope is not None:
+            sql += " AND scope = ?"
+            params.append(scope)
+        sql += " ORDER BY created_at ASC, id ASC LIMIT ?"
+        params.append(max(1, min(100, int(limit or 20))))
+        with self._lock:
+            rows = self._db.execute(sql, params).fetchall()
+        out: list[dict] = []
+        for r in rows:
+            item = {k: r[k] for k in _COLUMNS}
+            if item["forgotten"]:
+                state = "expired"
+            elif item["superseded_by"] is not None:
+                state = "superseded"
+            else:
+                state = "active"
+            item["state"] = state
+            item["created_iso"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(item["created_at"]))
+            item["updated_iso"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(item["updated_at"]))
+            out.append(item)
+        return out
+
+    def format_topic_timeline(self, topic: str, *, scope: str | None = None, limit: int = 20) -> str:
+        """Human-readable Greek timeline showing active, superseded ('άλλαξε'), and expired ('έπαψε να ισχύει') facts."""
+        rows = self.topic_timeline(topic, scope=scope, limit=limit)
+        if not rows:
+            return f"Δεν υπάρχει ιστορικό για το θέμα «{topic}»."
+        lines = [f"Ιστορικό γεγονότων για «{topic}»:"]
+        for r in rows:
+            if r["state"] == "active":
+                tag = "[ΕΝΕΡΓΟ]"
+            elif r["state"] == "superseded":
+                tag = f"[ΑΛΛΑΞΕ → #{r['superseded_by']}]"
+            else:
+                tag = "[ΕΠΑΨΕ ΝΑ ΙΣΧΥΕΙ]"
+            lines.append(f"- #{r['id']} {tag} ({r['updated_iso']} · {r['scope']}): {r['text']}")
+        return "\n".join(lines)
+
     def _transaction(self):
         return _Transaction(self._db)
 
