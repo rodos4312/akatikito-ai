@@ -75,24 +75,67 @@ def test_confirmed_plan_excludes_new_tests_from_out_of_plan_findings(tmp_path):
     assert v["issues"] == []
 
 
-def test_unconfirmed_plan_mismatches_are_advisory_and_do_not_block(tmp_path):
-    """Test 4: Unconfirmed plan (wrote without plan_task) => mismatches are ADVISORY, turn completes."""
+def test_unconfirmed_plan_out_of_plan_non_test_is_fix(tmp_path):
+    """Unconfirmed plan (seen by model before turn 1) + non-test file outside plan => FIX."""
     (tmp_path / "billing.py").write_text("def compute_invoice(x):\n    return x\n", encoding="utf-8")
     (tmp_path / "extra.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
-    model = ScriptedModel([
-        {"content": "", "tool_calls": [tool_call("edit_file", path="extra.py", edits=[{"search": "return 1", "replace": "return 2"}])]},
-        {"content": "", "tool_calls": [tool_call("complete_task", outcome="completed", summary="Έγινε.", evidence="extra.py")]},
-    ])
+    v = evaluate_review_rules(
+        tmp_path,
+        ["extra.py"],
+        plan_files=["billing.py"],
+        plan_symbols=["compute_invoice"],
+        plan_confirmed=False,
+    )
+    assert v["approved"] is False
+    assert v["severity"] == "FIX"
+    assert any("extra.py" in i and "δεν είναι στο πλάνο" in i for i in v["issues"])
+
+
+def test_unconfirmed_plan_new_test_file_has_zero_plan_findings(tmp_path):
+    """Unconfirmed plan + new tests/test_x.py => ZERO plan findings."""
+    (tmp_path / "billing.py").write_text("def compute_invoice(x):\n    return x\n", encoding="utf-8")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    v = evaluate_review_rules(
+        tmp_path,
+        ["billing.py", "tests/test_x.py"],
+        new_files=["tests/test_x.py"],
+        plan_files=["billing.py"],
+        plan_symbols=["compute_invoice"],
+        plan_confirmed=False,
+    )
+    assert v["approved"] is True
+    assert v["severity"] == "PASS"
+    assert v["issues"] == []
+
+
+def test_code_mode_builds_and_shows_plan_in_first_turn_prompt(tmp_path):
+    """Code mode builds plan at turn start and injects 'Πλάνο εργασίας:' into the first model prompt."""
+    (tmp_path / "billing.py").write_text("def compute_invoice(x):\n    return x\n", encoding="utf-8")
+    model = ScriptedModel([{"content": "Κατάλαβα το πλάνο."}])
     agent = Akatikito(str(tmp_path), Config(auto_mode=False, verify_command=" ", turn_budget_seconds=0), model)
     agent._set_mode("code", reason="test")
 
-    ans = agent.chat("Διόρθωσε το compute_invoice στο billing.py")
-    assert "Έγινε." in ans
-    assert agent.task.status == "complete"
-    assert agent._task_plan is not None and agent._task_plan["confirmed"] is False
-    assert agent._last_review["approved"] is True
-    assert agent._last_review["severity"] == "ADVISORY"
-    assert any("advisory, δεν μπλοκάρει" in i for i in agent._last_review["issues"])
+    agent.chat("Διόρθωσε το compute_invoice στο billing.py")
+    assert agent._task_plan is not None
+    assert "billing.py" in agent._task_plan["files"]
+    first_prompt = "\n".join(str(m.get("content", "")) for m in model.seen[0])
+    assert "Πλάνο εργασίας:" in first_prompt
+    assert "billing.py" in first_prompt
+
+
+def test_ask_mode_builds_no_plan_and_adds_no_plan_line(tmp_path):
+    """Ask mode builds NO plan and does not add 'Πλάνο εργασίας:' to the prompt."""
+    (tmp_path / "billing.py").write_text("def compute_invoice(x):\n    return x\n", encoding="utf-8")
+    model = ScriptedModel([{"content": "Εξήγηση."}])
+    agent = Akatikito(str(tmp_path), Config(auto_mode=False, verify_command=" ", turn_budget_seconds=0), model)
+    agent._set_mode("ask", reason="test")
+
+    ans = agent.chat("Τι κάνει το compute_invoice στο billing.py;")
+    assert ans == "Εξήγηση."
+    assert agent._task_plan is None
+    first_prompt = "\n".join(str(m.get("content", "")) for m in model.seen[0])
+    assert "Πλάνο εργασίας:" not in first_prompt
 
 
 def test_no_plan_produces_zero_plan_findings(tmp_path):

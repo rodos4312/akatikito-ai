@@ -117,6 +117,21 @@ def confirm_task_plan(agent: Any, files: list[str] | None = None, symbols: list[
     return plan
 
 
+def format_task_plan_line(plan: dict[str, Any]) -> str:
+    files = ", ".join(plan.get("files") or ()) or "(νέα αρχεία)"
+    return f"Πλάνο εργασίας: {files} — αν διαφωνείς, κάλεσε plan_task."
+
+
+def init_turn_task_plan(agent: Any, goal: str) -> dict[str, Any] | None:
+    """Build the deterministic task plan at turn start in code/debug mode (0 model calls)."""
+    if getattr(agent, "mode", "") not in ("code", "debug") or getattr(agent, "_child_depth", 0) > 0:
+        return None
+    plan = build_task_plan(agent, goal)
+    agent._task_plan = plan
+    agent.events.emit("task_plan", **plan)
+    return plan
+
+
 def ensure_task_plan_before_write(agent: Any, tool_name: str) -> dict[str, Any] | None:
     """Auto-build an unconfirmed plan before the first write if the agent skipped plan_task."""
     if tool_name not in _WRITE_TOOLS:
