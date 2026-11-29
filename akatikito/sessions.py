@@ -166,6 +166,18 @@ class SessionStore:
         self._write(rec)
         return rec
 
+    def rename(self, session_id: str, title: str) -> dict | None:
+        clean = " ".join(str(title or "").split()).strip()[:TITLE_MAX]
+        if not clean:
+            return None
+        rec = self.load(session_id)
+        if rec is None:
+            return None
+        rec["title"] = clean
+        rec["updated_at"] = time.time()
+        self._write(rec)
+        return rec
+
     def search(self, query: str, limit: int = 20) -> list[dict]:
         """Full-text diacritic-insensitive search across session titles and user/assistant transcripts."""
         tokens = [t for t in _fold_text(query).split() if t]

@@ -131,8 +131,8 @@ def format_task_plan_line(plan: dict[str, Any]) -> str:
     files = ", ".join(plan.get("files") or ()) or "(νέα αρχεία)"
     scopes = plan.get("scopes") or ()
     if scopes:
-        return f"Πλάνο εργασίας (φάκελος: {', '.join(scopes)}): {files} — αν διαφωνείς, κάλεσε plan_task."
-    return f"Πλάνο εργασίας: {files} — αν διαφωνείς, κάλεσε plan_task."
+        return f"Πλάνο εργασίας (φάκελος: {', '.join(scopes)}): {files} — ομαδοποίησε σχετικά edits/ελέγχους, αν διαφωνείς κάλεσε plan_task."
+    return f"Πλάνο εργασίας: {files} — ομαδοποίησε σχετικά edits/ελέγχους, αν διαφωνείς κάλεσε plan_task."
 
 
 def init_turn_task_plan(agent: Any, goal: str) -> dict[str, Any] | None:

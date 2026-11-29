@@ -4,6 +4,7 @@ async function stopAgent() {
   try { await api("/api/stop", {}); } finally { if (b && !busy) { b.disabled = false; b.textContent = "■"; } }
 }
 
+async function _renameSession(s) { const t = prompt("Νέο όνομα συνομιλίας:", s.title || ""); if (!t || !t.trim()) return; const st = await api("/api/session/rename", {id: s.id, project: s.project, title: t.trim()}); if (st.error) showNotice("err", st.error); else await loadSessions(); }
 async function newSession() {
   const s = await api("/api/session/new", {});
   if (s.error) { showNotice("err", s.error); return; }
@@ -57,10 +58,8 @@ async function loadSessions() {
       updateBadges(st);
       await loadSessions();
     },
-    onPin: async (s) => {
-      const st = await api("/api/session/pin", {id: s.id, project: s.project, pinned: !s.pinned});
-      if (st.error) showNotice("err", st.error); else await loadSessions();
-    },
+    onPin: async (s) => { const st = await api("/api/session/pin", {id: s.id, project: s.project, pinned: !s.pinned}); if (st.error) showNotice("err", st.error); else await loadSessions(); },
+    onRename: _renameSession,
     onDelete: async (s) => {
       if (!confirm("Να διαγραφεί η συνομιλία «" + s.title + "»;")) return;
       const st = await api("/api/session/delete", {id: s.id, project: s.project});

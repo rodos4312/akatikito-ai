@@ -78,3 +78,42 @@ def test_greeklish_new_app_request_auto_isolates_and_respects_stay_here(tmp_path
     assert should_auto_isolate_new_project(hub, "kalispera , ftiaksemou ena paixnidi air tycoon") is True
     assert suggest_new_project_name("kalispera , ftiaksemou ena paixnidi air tycoon") == "air-tycoon"
     assert should_auto_isolate_new_project(hub, "ftiakse ena paixnidi se auton ton fakelo") is False
+
+
+def test_session_rename_endpoint_and_new_session_returns_to_projects_hub(tmp_path, monkeypatch):
+    from akatikito.app_api_server import POST_ROUTES
+    from akatikito.review_rules import evaluate_review_rules
+
+    hub = tmp_path / "Hub"
+    (hub / "courier").mkdir(parents=True)
+    (hub / "souvlatzidiko").mkdir(parents=True)
+    settings_path = tmp_path / "settings.json"
+    monkeypatch.setenv("AKATIKITO_SETTINGS_FILE", str(settings_path))
+
+    state = AppState()
+    state._save_settings = lambda updated=None: (updated or state.settings).save(settings_path)
+    state.connect(
+        provider="DeepSeek", base_url="", model="deepseek-chat", api_key="sk-test-1234",
+        project=str(hub), max_steps=50, verify="",
+    )
+    assert suggest_new_project_name("kalispera , fftiaksemou ena game air tycoon") == "air-tycoon"
+    assert maybe_auto_isolate_new_project(state, "kalispera , fftiaksemou ena game air tycoon") is True
+    assert state.agent.ws.root.name == "air-tycoon"
+
+    # Rename current chat via /api/session/rename
+    state._save_session()
+    ren = POST_ROUTES["/api/session/rename"](state, {"id": state.session_id, "project": str(state.agent.ws.root), "title": "Air Tycoon v1"})
+    assert ren["ok"] is True and ren["title"] == "Air Tycoon v1"
+
+    # New chat (/api/session/new) returns to Projects Hub so all folders are visible again
+    res_new = POST_ROUTES["/api/session/new"](state, {})
+    assert not res_new.get("error")
+    assert state.agent.ws.root == hub.resolve()
+
+    # Singular test/ folder is recognized as a test path
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "test").mkdir()
+    (tmp_path / "app" / "app.js").write_text("function f(){return 1;}\n", encoding="utf-8")
+    (tmp_path / "app" / "test" / "sim.js").write_text("console.log('ok');\n", encoding="utf-8")
+    rv = evaluate_review_rules(tmp_path, ["app/app.js", "app/test/sim.js"], new_files=["app/app.js", "app/test/sim.js"])
+    assert rv["approved"] is True and rv["issues"] == []

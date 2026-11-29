@@ -38,8 +38,9 @@ def _is_test_path(rel: str) -> bool:
     name = low.rsplit("/", 1)[-1]
     stem = name.rsplit(".", 1)[0] if "." in name else name
     return (
-        low.startswith("tests/")
+        low.startswith(("tests/", "test/"))
         or "/tests/" in low
+        or "/test/" in low
         or name.startswith("test_")
         or stem.endswith("_test")
         or stem.endswith("_spec")

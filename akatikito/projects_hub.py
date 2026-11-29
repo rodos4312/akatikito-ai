@@ -298,7 +298,7 @@ def suggest_new_project_name(text: str) -> str:
 
     norm = normal(str(text or "")).translate(_GREEK_TO_LATIN)
     tokens = re.findall(r"[a-z0-9]{2,}", norm)
-    picked = [t for t in tokens if t not in _SLUG_STOPWORDS][:3]
+    picked = [t for t in tokens if t not in _SLUG_STOPWORDS and not re.match(r"^f+tia", t)][:3]
     base = "-".join(picked) if picked else "new-app"
     return normalize_project_name(base[:40])
 

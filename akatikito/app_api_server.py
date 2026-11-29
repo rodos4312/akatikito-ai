@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -339,6 +340,39 @@ def _post_approvals_revoke_all(state: AppState, _d: dict) -> dict:
     return {"ok": True, "removed": removed}
 
 
+def _post_session_new(state: AppState, d: dict) -> dict:
+    if not (isinstance(d, dict) and d.get("keep_project")) and not state.busy and state.agent is not None:
+        raw_hub = str(getattr(state.settings, "projects_root", "") or "").strip()
+        if raw_hub:
+            try:
+                hub = Path(raw_hub).expanduser().resolve()
+                cur = state.agent.ws.root.resolve()
+                if hub.is_dir() and cur != hub and cur.parent == hub:
+                    sw = state.switch_project(str(hub))
+                    if isinstance(sw, dict) and not sw.get("error"):
+                        return sw
+            except OSError as exc:
+                logging.getLogger(__name__).debug("new_session hub return skipped: %s", exc)
+    return state.new_session()
+
+
+def _post_session_rename(state: AppState, d: dict) -> dict:
+    from .sessions import SessionStore
+
+    sid = str(d.get("id") or "").strip()
+    title = " ".join(str(d.get("title") or "").split()).strip()
+    if not sid or not title:
+        return {"error": "Χρειάζεται αναγνωριστικό και νέο όνομα συνομιλίας."}
+    proj = str(d.get("project") or "").strip() or (str(state.agent.ws.root) if state.agent is not None else "")
+    if not proj:
+        return {"error": "Δεν βρέθηκε project για τη συνομιλία."}
+    store = state.store if (state.store is not None and state.agent is not None and str(state.agent.ws.root) == proj) else SessionStore(proj)
+    rec = store.rename(sid, title)
+    if rec is None:
+        return {"error": "Η συνομιλία δεν βρέθηκε."}
+    return {"ok": True, "id": sid, "title": rec["title"], "sessions": state.sessions()}
+
+
 POST_ROUTES = {
     "/api/connect": _post_connect,
     "/api/settings/save": _post_settings_save,
@@ -355,7 +389,8 @@ POST_ROUTES = {
     "/api/model": lambda s, d: s.change_model(d.get("model", "")),
     "/api/models": lambda s, d: s.load_models(d.get("provider", ""), d.get("base_url", ""), d.get("api_key", "")),
     "/api/session/open": lambda s, d: s.open_session(d.get("id", ""), d.get("project", "")),
-    "/api/session/new": lambda s, _d: s.new_session(),
+    "/api/session/new": _post_session_new,
+    "/api/session/rename": _post_session_rename,
     "/api/session/delete": lambda s, d: s.delete_session(d.get("id", ""), d.get("project", "")),
     "/api/session/pin": lambda s, d: s.pin_session(d.get("id", ""), d.get("pinned") is True, d.get("project", "")),
     "/api/compact": lambda s, d: s.compact_session(d.get("use_llm", True) is not False),

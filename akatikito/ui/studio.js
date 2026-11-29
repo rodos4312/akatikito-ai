@@ -554,14 +554,19 @@
       del.disabled = true;
       del.title = 'Νέα συνομιλία με /new στο κανάλι';
     }
+    const ren = document.createElement('button');
+    ren.className = 'btn del';
+    ren.title = 'Μετονομασία συνομιλίας';
+    ren.textContent = '✏️';
+    ren.onclick = () => ctx.onRename && ctx.onRename(s);
     del.onclick = () => ctx.onDelete(s);
     const statusDot = s.running
       ? Object.assign(document.createElement('span'), { className: 'sess-spin', title: 'Εκτελείται στο παρασκήνιο' })
       : s.unread
         ? Object.assign(document.createElement('span'), { className: 'sess-unread', title: 'Νέα απάντηση' })
         : null;
-    if (statusDot) row.append(open, statusDot, pin, del);
-    else row.append(open, pin, del);
+    if (statusDot) row.append(open, statusDot, pin, ren, del);
+    else row.append(open, pin, ren, del);
     return row;
   }
 
