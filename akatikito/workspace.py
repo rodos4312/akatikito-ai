@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -122,12 +124,15 @@ class Workspace:
         return "\n\n".join(f"--- {name} ---\n{body}" for name, body in sections)
 
 
+def _verify_python(root: Path) -> str:
+    venv_py = root / ".venv" / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
+    return str(venv_py) if venv_py.is_file() else (sys.executable or "python")
+
+
 def detect_verify(root: str | Path) -> str:
     """Μαντεύει την εντολή ελέγχου του project (tests), ώστε να μη τη γράφει ο χρήστης."""
     root = Path(root)
-    py = str(root / ".venv" / "Scripts" / "python.exe")
-    if not Path(py).is_file():
-        py = "python"
+    py = _verify_python(root)
     tests = root / "tests"
     if tests.is_dir():
         import ast
