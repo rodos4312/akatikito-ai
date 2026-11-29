@@ -26,11 +26,11 @@ CORE_CODE_TOOLS: frozenset[str] = frozenset({
 # Topic-gated deferred tool groups (auto-unlocked when user mentions matching keywords).
 _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
-        ("apk", "android", "flutter", "κινητ", "εφαρμογ"),
+        ("apk", "android", "flutter", "κινητ", "kinit", "εφαρμογ", "efarmog"),
         ("build_web_apk",),
     ),
     (
-        ("word", "docx", "excel", "xlsx", "pdf", "csv", "έγγραφ", "εγγραφ", "πίνακ", "πινακ", "τιμολόγ", "τιμολογ", "μετατροπ"),
+        ("word", "docx", "excel", "xlsx", "pdf", "csv", "έγγραφ", "εγγραφ", "eggr", "πίνακ", "πινακ", "pinak", "τιμολόγ", "τιμολογ", "timolog", "μετατροπ"),
         ("read_document", "search_documents", "create_word_document", "create_excel_sheet", "create_pdf_document", "convert_data_file", "pdf_toolkit"),
     ),
     (
@@ -38,7 +38,8 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("email_summary", "email_draft_reply", "search_notes", "propose_note_edit", "list_reminders", "add_reminder", "done_reminder", "build_content_draft"),
     ),
     (
-        ("github", "repo", "issue", "clone", "είδησ", "ειδησ", "news", "youtube", "βίντεο", "βιντεο", "browser", "chromium", "screenshot", "σελίδ", "σελιδ"),
+        ("github", "repo", "issue", "clone", "είδησ", "ειδησ", "news", "youtube", "βίντεο", "βιντεο",
+         "browser", "chromium", "screenshot", "σελίδ", "σελιδ", "selid"),
         ("github_search", "github_read", "github_issues", "github_clone", "web_news", "youtube_transcript", "browser_fetch"),
     ),
     (
@@ -46,17 +47,17 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("git_prepare_commit", "git_commit", "prepare_draft_pr", "file_operation_history"),
     ),
     (
-        ("ασφάλει", "ασφαλει", "security", "audit", "cve", "πόρτ", "πορτ", "δίσκ", "δισκ", "disk", "clean", "zip",
-         "εικόν", "εικον", "image", "υπολογ", "calc", "οργάνωσ", "οργανωσ", "ταξινόμ", "ταξινομ", "μετακίν", "μετακιν"),
+        ("ασφάλει", "ασφαλει", "asfalei", "security", "audit", "cve", "πόρτ", "πορτ", "δίσκ", "δισκ", "disk", "clean", "zip",
+         "εικόν", "εικον", "eikon", "image", "υπολογ", "calc", "οργάνωσ", "οργανωσ", "ταξινόμ", "ταξινομ", "μετακίν", "μετακιν"),
         ("security_audit", "disk_cleanup", "zip_manager", "image_tools", "calculator", "system_info",
          "plan_file_operations", "apply_file_operations", "plan_file_undo", "undo_file_operations"),
     ),
     (
-        ("μάθε", "μαθε", "learn", "skill", "συνταγ", "μνήμ", "μνημ", "συνεδρ", "παλι", "pin"),
+        ("μάθε", "μαθε", "learn", "skill", "συνταγ", "syntag", "μνήμ", "μνημ", "mnim", "συνεδρ", "παλι", "pin"),
         ("list_memory", "propose_memory", "propose_skill", "patch_skill", "search_past_sessions", "pin_context_file"),
     ),
     (
-        ("coordinator", "συντονισ", "παράλληλ", "παραλληλ", "βοηθ", "subtask", "pipeline", "πολλαπλ"),
+        ("coordinator", "συντονισ", "παράλληλ", "παραλληλ", "parallil", "βοηθ", "subtask", "pipeline", "πολλαπλ"),
         ("coordinate_project",),
     ),
 )
@@ -109,15 +110,15 @@ def build_tool_search_spec(allowed: set[str], advertised: set[str]) -> dict[str,
         "function": {
             "name": "tool_search",
             "description": (
-                "Search and unlock deferred tools by keyword (e.g. 'apk', 'pdf', 'excel', 'email', "
-                "'github', 'security', 'zip', 'image', 'git commit'). Matched tools are unlocked "
-                "immediately for the next step." + extra
+                "Search and unlock ALL deferred tools needed for the project in ONE call using comma- or "
+                "space-separated keywords/names (e.g. 'browser_fetch, build_web_apk, image_tools' instead of "
+                "one tool at a time). Matched tools are unlocked immediately for the next step." + extra
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Keyword(s) or exact tool name(s) to search and unlock"},
-                    "limit": {"type": "integer", "description": "Max tools to unlock (default 6, max 12)"},
+                    "query": {"type": "string", "description": "Comma/space-separated keywords or exact tool names to unlock together"},
+                    "limit": {"type": "integer", "description": "Max tools to unlock in this batch (default 10, max 12)"},
                 },
                 "required": ["query"],
             },
@@ -125,13 +126,13 @@ def build_tool_search_spec(allowed: set[str], advertised: set[str]) -> dict[str,
     }
 
 
-def tool_search(ws, query: str = "", limit: int = 6) -> str:
+def tool_search(ws, query: str = "", limit: int = 10) -> str:
     """Search allowed deferred tools by keyword/name and unlock matches into the active session."""
     raw = str(query or "").strip().casefold()
     if not raw:
         return "ΣΦΑΛΜΑ: δώσε λέξη-κλειδί ή όνομα εργαλείου (π.χ. 'apk', 'pdf', 'email', 'github')."
     tokens = [tok for tok in re.split(r"[\s,;]+", raw) if tok]
-    cap = max(1, min(12, int(limit or 6)))
+    cap = max(1, min(12, int(limit or 10)))
     allowed = set(getattr(ws, "turn_allowed_tools", None) or ())
     unlocked = getattr(ws, "_unlocked_tools", None)
     if unlocked is None:

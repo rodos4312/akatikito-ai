@@ -263,9 +263,11 @@ _GREEK_TO_LATIN = str.maketrans({
 })
 _SLUG_STOPWORDS = frozenset({
     "kalispera", "kalimera", "geia", "gia", "sou", "ftiakse", "ftiaxe", "ftiaksemou", "ftiaxemou",
-    "ftiaxo", "ftiaxoume", "dimiourgise", "schediase", "sxediase", "chtise", "xtise", "xekinise", "grapse",
+    "ftiaxo", "ftiaxoume", "ftiaxnoume", "dimiourgise", "schediase", "sxediase", "chtise", "xtise", "xekinise", "grapse",
     "build", "create", "make", "start",
-    "ena", "mia", "enan", "neo", "nea", "kainourgio", "kainourgia", "new", "for", "me", "kai", "pou",
+    "ena", "mia", "enan", "enas", "neo", "nea", "kainourgio", "kainourgia", "new", "for", "me", "kai", "pou",
+    "opou", "tha", "einai", "ine", "kanoume", "kane", "kaneis", "exo", "exei", "san", "pos", "oti", "apo",
+    "mporeis", "boreis", "kati", "allo", "otan", "se", "tou",
     "na", "thelo", "parakalo", "efarmogi", "paixnidi", "paichnidi", "programma", "ergaleio", "ergo", "project", "app",
     "application", "game", "site", "website", "tool", "the", "and", "with", "that", "this", "mou", "mas",
     "sto", "sti", "stin", "ton", "tin", "to", "ta", "tis", "tous", "apli", "aplo", "kalo", "oraio",

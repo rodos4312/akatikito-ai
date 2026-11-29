@@ -117,3 +117,24 @@ def test_session_rename_endpoint_and_new_session_returns_to_projects_hub(tmp_pat
     (tmp_path / "app" / "test" / "sim.js").write_text("console.log('ok');\n", encoding="utf-8")
     rv = evaluate_review_rules(tmp_path, ["app/app.js", "app/test/sim.js"], new_files=["app/app.js", "app/test/sim.js"])
     assert rv["approved"] is True and rv["issues"] == []
+
+
+def test_slug_strips_greeklish_connectors_and_tool_search_unlocks_greeklish():
+    from types import SimpleNamespace
+    from akatikito.tool_search import select_slim_tools, tool_search
+
+    assert suggest_new_project_name(
+        "kalispera , ftiaxnoume ena paixnidi opou tha einai eteria pitsas stratigikis"
+    ) == "eteria-pitsas-stratigikis"
+    assert suggest_new_project_name("ftiakse ena game eteria pitsa") == "eteria-pitsa"
+
+    sticky: set[str] = set()
+    allowed = {"read_file", "write_file", "edit_file", "run_command", "tool_search", "browser_fetch", "build_web_apk", "image_tools"}
+    selected = select_slim_tools("code", "ftiaxnoume mia selida eteria pitsas gia kinito", allowed, sticky)
+    assert "browser_fetch" in selected
+    assert "build_web_apk" in selected
+
+    ws = SimpleNamespace(turn_allowed_tools=allowed, _unlocked_tools=set())
+    out = tool_search(ws, "browser_fetch, build_web_apk, image_tools")
+    assert {"browser_fetch", "build_web_apk", "image_tools"}.issubset(ws._unlocked_tools)
+    assert "Ξεκλειδώθηκαν" in out
