@@ -223,6 +223,7 @@ class BrowserReader:
         stopped=lambda: False,
         document_html: str | None = None,
         capture_screenshot: bool = False,
+        actions: list[dict] | None = None,
     ):
         if stopped():
             raise NetworkError("Η ανάγνωση Chromium ακυρώθηκε.")
@@ -321,6 +322,7 @@ class BrowserReader:
                 if stopped():
                     raise NetworkError("Η ανάγνωση Chromium ακυρώθηκε.")
                 time.sleep(0.05)
+            action_results = run_cdp_actions(cdp, normalize_browser_actions(actions), stopped, deadline)
             expression = "JSON.stringify({url:location.href,title:document.title,text:document.body?document.body.innerText:''})"
             result = cdp.command("Runtime.evaluate", {"expression": expression, "returnByValue": True})
             if result.get("exceptionDetails"):
@@ -337,7 +339,7 @@ class BrowserReader:
                 shot = cdp.command("Page.captureScreenshot", {"format": "png"})
                 if shot.get("data"):
                     shot_bytes = base64.b64decode(shot["data"], validate=True)
-            return {**data, "blocked_requests": proxy.blocked, "screenshot": shot_bytes}
+            return {**data, "blocked_requests": proxy.blocked, "screenshot": shot_bytes, "action_results": action_results}
         except NetworkError:
             raise
         except Exception as exc:
@@ -363,6 +365,90 @@ class BrowserReader:
                 proxy.close()
             work.resolve().relative_to(base.resolve())
             temporary.cleanup()
+
+
+MAX_BROWSER_ACTIONS = 10
+_VALID_ACTION_TYPES = frozenset({"click", "fill", "select", "wait", "extract"})
+
+
+def normalize_browser_actions(actions: list[dict] | None) -> list[dict]:
+    """Validate and bound interactive browser actions (click, fill, select, wait, extract)."""
+    if not actions:
+        return []
+    if not isinstance(actions, list):
+        raise NetworkError("Το actions πρέπει να είναι λίστα βημάτων.")
+    out: list[dict] = []
+    for item in actions[:MAX_BROWSER_ACTIONS]:
+        if not isinstance(item, dict):
+            raise NetworkError("Κάθε action πρέπει να είναι αντικείμενο {type, selector?, value?, ms?}.")
+        kind = str(item.get("type") or "").strip().lower()
+        if kind not in _VALID_ACTION_TYPES:
+            raise NetworkError(f"Μη υποστηριζόμενο browser action: {kind!r}.")
+        if kind == "wait":
+            out.append({"type": "wait", "ms": _integer(item.get("ms", 500), 500, 50, 3000)})
+            continue
+        selector = str(item.get("selector") or "").strip()[:300]
+        if not selector:
+            raise NetworkError(f"Το action '{kind}' απαιτεί CSS selector.")
+        step: dict[str, object] = {"type": kind, "selector": selector}
+        if kind in ("fill", "select"):
+            step["value"] = str(item.get("value") or "")[:2000]
+        out.append(step)
+    return out
+
+
+def _build_action_js(step: dict) -> str:
+    sel = json.dumps(step["selector"])
+    kind = step["type"]
+    if kind == "click":
+        return (
+            f"(()=>{{const el=document.querySelector({sel});"
+            "if(!el)return JSON.stringify({ok:false,error:'not_found'});"
+            "el.scrollIntoView({block:'center'});el.click();"
+            "return JSON.stringify({ok:true});})()"
+        )
+    if kind in ("fill", "select"):
+        val = json.dumps(step.get("value", ""))
+        return (
+            f"(()=>{{const el=document.querySelector({sel});"
+            "if(!el)return JSON.stringify({ok:false,error:'not_found'});"
+            f"el.focus();el.value={val};"
+            "el.dispatchEvent(new Event('input',{bubbles:true}));"
+            "el.dispatchEvent(new Event('change',{bubbles:true}));"
+            "return JSON.stringify({ok:true});})()"
+        )
+    return (
+        f"(()=>{{const els=[...document.querySelectorAll({sel})].slice(0,20);"
+        "if(!els.length)return JSON.stringify({ok:false,error:'not_found'});"
+        "const txt=els.map(e=>(e.innerText||e.value||'').trim()).filter(Boolean).join('\\n');"
+        "return JSON.stringify({ok:true,text:txt.slice(0,2000)});})()"
+    )
+
+
+def run_cdp_actions(cdp, actions: list[dict], stopped, deadline: float) -> list[dict]:
+    """Execute normalized interactive DOM actions over an active CDP session."""
+    results: list[dict] = []
+    for idx, step in enumerate(actions, start=1):
+        if stopped() or time.monotonic() > deadline:
+            raise NetworkError("Η εκτέλεση browser actions ακυρώθηκε ή έληξε ο χρόνος.")
+        if step["type"] == "wait":
+            until = min(deadline, time.monotonic() + int(step["ms"]) / 1000.0)
+            while time.monotonic() < until:
+                if stopped():
+                    raise NetworkError("Η ανάγνωση Chromium ακυρώθηκε.")
+                time.sleep(0.05)
+            results.append({"step": idx, "type": "wait", "ms": step["ms"], "ok": True})
+            continue
+        res = cdp.command("Runtime.evaluate", {"expression": _build_action_js(step), "returnByValue": True})
+        raw_val = (res.get("result") or {}).get("value")
+        parsed = json.loads(raw_val) if isinstance(raw_val, str) and raw_val.startswith("{") else {"ok": False, "error": "eval_failed"}
+        entry = {"step": idx, "type": step["type"], "selector": step["selector"], "ok": bool(parsed.get("ok"))}
+        if parsed.get("text"):
+            entry["text"] = str(parsed["text"])
+        if parsed.get("error"):
+            entry["error"] = str(parsed["error"])
+        results.append(entry)
+    return results
 
 
 _BROWSER_SLOTS = threading.BoundedSemaphore(2)

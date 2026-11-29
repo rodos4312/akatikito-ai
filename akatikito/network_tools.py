@@ -297,7 +297,11 @@ def _run_chromium_dom(binary: str, url: str, wait_ms: int = 2500, screenshot_tar
 _DEFAULT_RUN_CHROMIUM_DOM = _run_chromium_dom
 
 
-def browser_fetch(ws, url: str, wait_ms: int = 2500, screenshot_path: str = '', start_char: int = 0, max_chars: int = 8000):
+def _format_browser_actions(action_results: list[dict]) -> str:
+    return ('\nBrowser actions: ' + json.dumps(action_results, ensure_ascii=False)[:1200]) if action_results else ''
+
+
+def browser_fetch(ws, url: str, wait_ms: int = 2500, screenshot_path: str = '', start_char: int = 0, max_chars: int = 8000, actions: list[dict] | None = None):
     """Render a JavaScript/SPA webpage via isolated headless Chromium (DNS-pinned PublicProxy + CDP) and extract visible text."""
     start = _integer(start_char, 0, 0, MAX_BYTES)
     length = _integer(max_chars, 8000, 100, 12000)
@@ -324,6 +328,7 @@ def browser_fetch(ws, url: str, wait_ms: int = 2500, screenshot_path: str = '', 
 
     shot_saved = False
     blocked_requests = None
+    action_results: list[dict] = []
     final_url = url.strip()
 
     if _run_chromium_dom is _DEFAULT_RUN_CHROMIUM_DOM and subprocess.run is _ORIG_SUBPROCESS_RUN:
@@ -338,9 +343,11 @@ def browser_fetch(ws, url: str, wait_ms: int = 2500, screenshot_path: str = '', 
                 wait_ms=wait_val,
                 stopped=stopped,
                 capture_screenshot=(shot_target is not None),
+                actions=actions,
             )
         finally:
             _BROWSER_SLOTS.release()
+        action_results = data.get('action_results', [])
         final_url = str(data.get('url') or final_url)
         page_title = str(data.get('title') or '')
         text = str(data.get('text') or '').strip()
@@ -389,6 +396,7 @@ def browser_fetch(ws, url: str, wait_ms: int = 2500, screenshot_path: str = '', 
         header += f'\nΑποκλεισμένα αιτήματα: {blocked_requests}'
     if shot_saved and shot_target is not None:
         header += f'\nΣτιγμιότυπο σελίδας αποθηκεύτηκε: {ws.relative(shot_target)}'
+    header += _format_browser_actions(action_results)
     header += f'\nΧαρακτήρες {start}-{end} από {len(text)} · next_start_char={next_pos}\n'
     result = header + text[start:end]
     if start or next_pos is not None:
@@ -778,7 +786,7 @@ S={'type':'string'};I={'type':'integer'}
 NETWORK_SPECS=[
     _spec('web_search','Search the public web by query (DuckDuckGo + Wikipedia, no API key required). Returns titles, URLs and snippets. Then call web_fetch or browser_fetch on relevant URLs.',{'query':S,'max_results':I},['query']),
     _spec('web_fetch','Read public HTTP/HTTPS text/HTML quickly without executing scripts. If a dynamic page requires JavaScript, use browser_fetch instead.',{'url':S,'start_char':I,'max_chars':I},['url']),
-    _spec('browser_fetch','Render a dynamic JavaScript/SPA webpage using the local headless Chromium engine (Edge/Chrome/Chromium), extract the rendered text, and optionally save a webpage screenshot (.png) in the project.',{'url':S,'wait_ms':I,'screenshot_path':S,'start_char':I,'max_chars':I},['url']),
+    _spec('browser_fetch','Render a dynamic JavaScript/SPA webpage via isolated headless Chromium (CDP), optionally run interactive actions (click/fill/select/wait/extract), and save a .png screenshot.',{'url':S,'wait_ms':I,'screenshot_path':S,'start_char':I,'max_chars':I,'actions':{'type':'array','items':{'type':'object'}}},['url']),
     _spec('web_news','Search live news articles via Google News RSS (Greek or international) or read any public RSS/Atom XML feed URL directly without API keys.',{'query':S,'language':S,'max_results':I},[]),
     _spec('youtube_transcript','Extract title, channel, description, and timestamped spoken transcript (subtitles/captions) from a YouTube video URL or video ID.',{'url':S,'language':S,'max_chars':I},['url']),
     _spec('github_search','Search public GitHub repositories (no API key required). For a known repository use github_read directly.',{'query':S,'per_page':I,'page':I},['query']),
