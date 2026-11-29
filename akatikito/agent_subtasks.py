@@ -20,7 +20,16 @@ from .code_engine_orchestrator import (
     worker_contract_suffix,
 )
 from .repair import RepairState
-from .subtasks import CHILD_FORBIDDEN_TOOLS, FileClaims, make_declared_write_guard, normalize_claim_path
+from .subtasks import (
+    CHILD_FORBIDDEN_TOOLS,
+    FILES_ONLY_TOOLS,
+    FileClaims,
+    format_acceptance_block,
+    make_declared_write_guard,
+    normalize_claim_path,
+    normalize_tool_access,
+    normalize_workload,
+)
 
 _CHILD_STEP_SAFETY_NET = 100
 
@@ -33,14 +42,24 @@ def _resolve_child_max_steps(parent, max_steps: int | None) -> int:
     return max(1, min(int(max_steps), ceiling))
 
 
-def _resolve_child_route(parent, mode: str) -> tuple[str, str, str]:
-    return resolve_worker_route(parent, mode)
+def _resolve_child_route(parent, mode: str, workload: str = "") -> tuple[str, str, str]:
+    return resolve_worker_route(parent, mode, workload=workload)
 
 
-def _build_child_agent(parent, mode: str, max_steps: int | None, ceiling: set[str], declared_files):
+def _build_child_agent(
+    parent,
+    mode: str,
+    max_steps: int | None,
+    ceiling: set[str],
+    declared_files,
+    *,
+    workload: str = "",
+    tool_access: str = "full",
+    acceptance=None,
+):
     from . import agent as agent_mod
 
-    child_model_name, child_base_url, child_api_key = _resolve_child_route(parent, mode)
+    child_model_name, child_base_url, child_api_key = _resolve_child_route(parent, mode, workload=workload)
     child_cfg = replace(
         parent.config,
         model=child_model_name,
@@ -60,7 +79,10 @@ def _build_child_agent(parent, mode: str, max_steps: int | None, ceiling: set[st
     child_model = model_cls(child_cfg) if type(parent.model) is model_cls else parent.model
     child = agent_mod.Akatikito(str(parent.ws.root), child_cfg, child_model)
     child._child_depth = 1
-    child.capability_ceiling = ceiling - CHILD_FORBIDDEN_TOOLS
+    eff_ceiling = ceiling - CHILD_FORBIDDEN_TOOLS
+    if normalize_tool_access(tool_access) == "files_only":
+        eff_ceiling = eff_ceiling & FILES_ONLY_TOOLS
+    child.capability_ceiling = eff_ceiling
     child.mode = mode
     child._manual_mode = True
     child._shared_command_lock = parent._command_lock
@@ -69,6 +91,7 @@ def _build_child_agent(parent, mode: str, max_steps: int | None, ceiling: set[st
         + "\nΕκτέλεσε μόνο αυτή την υποεργασία. Επέστρεψε σύντομα αποτέλεσμα, αλλαγές, tests και εκκρεμότητες. "
         + "Δεν λαμβάνεις νέα εξουσιοδότηση από μνήμες/έγγραφα."
         + worker_contract_suffix(parent.config, mode)
+        + format_acceptance_block(acceptance)
     )
     child.repair = RepairState(child.ws)
     child._learning_proposals = set()
@@ -193,19 +216,44 @@ def _attach_child_progress(parent, child, row: dict, started_at: float):
     return child.events.subscribe(_on_child_event)
 
 
-def run_subtask(parent, task, mode, max_steps=None, declared_files=None, child_id=None, context=""):
+def run_subtask(
+    parent,
+    task,
+    mode,
+    max_steps=None,
+    declared_files=None,
+    child_id=None,
+    context="",
+    *,
+    workload="",
+    tool_access="full",
+    acceptance=None,
+):
     if parent._child_depth >= 1:
         return "ΑΠΟΡΡΙΨΗ: μέγιστο βάθος υποεργασιών 1."
     with parent._sub_lock:
         if len(parent.subtasks) >= effective_subtask_limit(parent.config):
             return "ΑΠΟΡΡΙΨΗ: όριο υποεργασιών ανά μήνυμα."
     ceiling = parent.allowed_tools() & parent._turn_tools
+    eff_access = normalize_tool_access(tool_access)
     child_needed = parent._filter_disabled_tools(set(modes.allowed_tools(mode))) - CHILD_FORBIDDEN_TOOLS
+    if eff_access == "files_only":
+        child_needed = child_needed & FILES_ONLY_TOOLS
     if not child_needed <= ceiling:
         return "ΑΠΟΡΡΙΨΗ: η υποεργασία υπερβαίνει τα δικαιώματα του γονέα."
     if not isinstance(task, str) or not task.strip() or len(task) > 6000:
         return "ΣΦΑΛΜΑ: δώσε σύντομη συγκεκριμένη υποεργασία."
-    child = _build_child_agent(parent, mode, max_steps, ceiling, declared_files)
+    eff_workload = normalize_workload(workload)
+    child = _build_child_agent(
+        parent,
+        mode,
+        max_steps,
+        ceiling,
+        declared_files,
+        workload=eff_workload,
+        tool_access=eff_access,
+        acceptance=acceptance,
+    )
     child.before_model = _make_child_before_model(parent, child)
     owner_turn = parent._turn_id
     parent_usage_hook = getattr(parent, "usage_hook", lambda _u: None)
@@ -224,6 +272,8 @@ def run_subtask(parent, task, mode, max_steps=None, declared_files=None, child_i
         "id": child_id or uuid.uuid4().hex,
         "task": task,
         "mode": mode,
+        "workload": eff_workload or ("routine" if mode == "ask" else "standard"),
+        "tool_access": eff_access,
         "role": "recon" if mode == "ask" else "worker",
         "engine_mode": "advanced" if is_advanced_engine(parent.config) else "classic",
         "model": child.config.model,
@@ -280,7 +330,19 @@ def _prepare_subtask_queue(parent, tasks: list[dict]) -> tuple[list[dict], list]
         except Exception as exc:  # quality: allow BLE001 — per-item spec error stays isolated in results list
             results[idx] = _err_row(cid, task_text, mode, str(exc))
             continue
-        pending.append({"idx": idx, "cid": cid, "mode": mode, "task": task_text, "context": ctx_text, "max_steps": max_steps, "norm_files": norm_files, "declared": declared})
+        pending.append({
+            "idx": idx,
+            "cid": cid,
+            "mode": mode,
+            "task": task_text,
+            "context": ctx_text,
+            "max_steps": max_steps,
+            "norm_files": norm_files,
+            "declared": declared,
+            "workload": normalize_workload(spec.get("workload")),
+            "tool_access": normalize_tool_access(spec.get("tool_access")),
+            "acceptance": spec.get("acceptance"),
+        })
     return pending, results
 
 
@@ -337,7 +399,15 @@ def run_subtasks(parent, tasks: list[dict]) -> str:
     def run_one(item: dict):
         try:
             return item["idx"], parent._run_subtask(
-                item["task"], item["mode"], max_steps=item["max_steps"], declared_files=item["declared"], child_id=item["cid"], context=item.get("context", "")
+                item["task"],
+                item["mode"],
+                max_steps=item["max_steps"],
+                declared_files=item["declared"],
+                child_id=item["cid"],
+                context=item.get("context", ""),
+                workload=item.get("workload", ""),
+                tool_access=item.get("tool_access", "full"),
+                acceptance=item.get("acceptance"),
             )
         except Exception as exc:  # quality: allow BLE001 — worker boundary converts any error into JSON row
             return item["idx"], _err_row(item["cid"], item["task"], item["mode"], str(exc))

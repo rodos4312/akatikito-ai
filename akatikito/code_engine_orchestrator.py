@@ -52,27 +52,35 @@ def _is_local_url(url: str) -> bool:
     return ("127.0.0.1" in low) or ("localhost" in low)
 
 
-def resolve_worker_route(parent: Any, mode: str) -> tuple[str, str, str]:
-    """Return (model, base_url, api_key) for a child worker without leaking primary keys."""
+def _resolve_tier_route(cfg: Any, tier: str, default_model: str, default_url: str, default_key: str) -> tuple[str, str, str]:
+    """Resolve fast or smart tier route safely without leaking primary provider API keys."""
+    model = str(getattr(cfg, f"{tier}_model", "") or "").strip()
+    if not model:
+        return default_model, default_url, default_key
+    url = str(getattr(cfg, f"{tier}_base_url", "") or "").strip()
+    key = str(getattr(cfg, f"{tier}_api_key", "") or "").strip()
+    is_diff_endpoint = bool(url and url != default_url)
+    if is_diff_endpoint and not key and not _is_local_url(url):
+        return default_model, default_url, default_key
+    target_url = url or default_url
+    target_key = key if is_diff_endpoint else (key or default_key)
+    return model, target_url, target_key
+
+
+def resolve_worker_route(parent: Any, mode: str, workload: str = "") -> tuple[str, str, str]:
+    """Return (model, base_url, api_key) for a child worker using semantic workload or mode."""
     cfg = parent.config
     default_model = getattr(parent, "_default_model_name", cfg.model)
     default_url = getattr(parent, "_default_base_url", cfg.base_url)
     default_key = getattr(parent, "_default_api_key", cfg.api_key)
-
-    fast_model = str(getattr(cfg, "fast_model", "") or "").strip()
-    use_fast = bool(fast_model) and (mode == "ask" or is_advanced_engine(cfg))
-    if not use_fast:
-        return default_model, default_url, default_key
-
-    fast_url = str(getattr(cfg, "fast_base_url", "") or "").strip()
-    fast_key = str(getattr(cfg, "fast_api_key", "") or "").strip()
-    is_diff_endpoint = bool(fast_url and fast_url != default_url)
-    if is_diff_endpoint and not fast_key and not _is_local_url(fast_url):
-        # Never send the primary provider's API key to a different host.
-        return default_model, default_url, default_key
-    target_url = fast_url or default_url
-    target_key = fast_key if is_diff_endpoint else (fast_key or default_key)
-    return fast_model, target_url, target_key
+    wl = str(workload or "").strip().casefold()
+    if wl == "complex":
+        return _resolve_tier_route(cfg, "smart", default_model, default_url, default_key)
+    if wl == "routine":
+        return _resolve_tier_route(cfg, "fast", default_model, default_url, default_key)
+    if mode == "ask" or is_advanced_engine(cfg):
+        return _resolve_tier_route(cfg, "fast", default_model, default_url, default_key)
+    return default_model, default_url, default_key
 
 
 def preflight_subtask_spec(config: Any, mode: str, raw_files: list[str]) -> str | None:
