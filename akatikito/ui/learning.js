@@ -111,6 +111,14 @@ async function learningAction(action,id,text,review){
   await loadLearning(learningOffset);
 }
 function _enhanceSkillsView(panel,skills){if(typeof ChatUX!=='undefined'&&ChatUX.renderSkillsMasterDetail)ChatUX.renderSkillsMasterDetail(panel,skills);}
+function _renderReviewLine(el, ce) {
+  const rev = ce && ce.last_review;
+  if (!rev) return;
+  const line = document.createElement('div');
+  line.className = 'hint';
+  line.textContent = rev.approved ? '✅ Review: Εγκρίθηκε' : ('⚠️ Review: Δεν εγκρίθηκε — ' + (rev.issues || []).slice(0, 2).join(' · '));
+  el.appendChild(line);
+}
 async function loadLearning(offset=0){
   const result=await api('/api/learning',{offset});
   let panel=document.getElementById('learning-content');panel.replaceChildren();
@@ -540,6 +548,7 @@ function updateBadges(s) {
   for(const row of (s.reminders||[])){const item=document.createElement('div');item.className='hint';item.textContent='Υπενθύμιση: '+row.date+' '+row.time+' '+row.title+' ';const done=document.createElement('button');done.textContent='Έγινε';done.disabled=s.busy;done.onclick=()=>api('/api/reminder/done',{id:row.id});item.appendChild(done);reminderPanel.appendChild(item);}
   if (Array.isArray(s.agenda)) renderAgendaList(s.agenda);
   const children=document.getElementById('subtask-panel');children.replaceChildren();for(const row of(s.subtasks||[])){const line=document.createElement('div');line.className='hint';line.textContent='Υποεργασία: '+row.task+' · '+row.status+' · '+(row.tokens?.prompt_tokens||0)+' in / '+(row.tokens?.completion_tokens||0)+' out';children.appendChild(line);}
+  _renderReviewLine(children, s.code_engine);
   const taskPanel=document.getElementById('task-panel');taskPanel.replaceChildren();
   for(const row of (s.todos||[])){const item=document.createElement('div');item.className='hint';item.textContent=({pending:'○',in_progress:'◉',done:'✓'}[row.status]||'○')+' '+row.text;taskPanel.appendChild(item);}
 

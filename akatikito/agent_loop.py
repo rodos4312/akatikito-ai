@@ -75,6 +75,8 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent.activity.begin_turn()
     agent._stop = False
     agent._verify_failures = 0
+    agent._review_rounds = 0
+    agent._last_review = None
     agent.repair.attempts = 0
 
 
@@ -396,6 +398,40 @@ def _process_tool_result(agent, call: dict, result, checking: bool, step: int, d
     return dirty
 
 
+def _maybe_run_code_engine_review(agent, step: int) -> str | None:
+    """Gate complete_task in advanced code-engine mode behind the Independent Reviewer (max 2 rounds)."""
+    from .code_engine_orchestrator import is_advanced_engine, run_independent_review
+
+    pending = getattr(agent, "_pending_completion", None) or {}
+    if (
+        not is_advanced_engine(agent.config)
+        or getattr(agent, "_child_depth", 0) > 0
+        or agent.mode not in ("code", "debug")
+        or pending.get("outcome") != "completed"
+    ):
+        return None
+    verdict = run_independent_review(agent, step)
+    if verdict.get("approved"):
+        return None
+    agent._review_rounds = int(getattr(agent, "_review_rounds", 0) or 0) + 1
+    agent._pending_completion = None
+    issues = verdict.get("issues") or ["Απαιτούνται διορθώσεις."]
+    bullets = "\n".join(f"- {item}" for item in issues)
+    if agent._review_rounds >= 2:
+        return agent._progress_report(
+            f"Η εργασία δεν εγκρίθηκε από τον Independent Reviewer (2/2 γύροι):\n{bullets}"
+        )
+    agent.messages.append({
+        "role": "user",
+        "content": (
+            f"[INDEPENDENT REVIEW — ΔΕΝ ΕΓΚΡΙΘΗΚΕ (γύρος {agent._review_rounds}/2)]\n"
+            f"{bullets}\nΔιόρθωσε τα ευρήματα και κάλεσε ξανά complete_task."
+        ),
+        "_origin": "internal",
+    })
+    return None
+
+
 def _post_batch_decision(agent, step: int, dirty: bool, can_repair: bool, feedback: list[str]) -> tuple[str | None, bool]:
     if agent._filesystem_failure:
         agent.events.emit("checkpoint")
@@ -415,7 +451,11 @@ def _post_batch_decision(agent, step: int, dirty: bool, can_repair: bool, feedba
     if agent._trusted_blocker:
         return agent._progress_report("Ο έλεγχος εμποδίζεται από το περιβάλλον ή την κατάσταση του υποψηφίου: " + agent._trusted_blocker), dirty
     if agent._pending_completion and not agent.repair.pending:
-        return agent._finish_completion(), dirty
+        review_stop = _maybe_run_code_engine_review(agent, step)
+        if review_stop is not None:
+            return review_stop, dirty
+        if agent._pending_completion:
+            return agent._finish_completion(), dirty
     if agent.activity.stalled:
         agent.events.emit("loop_guard", text=agent.activity.last_reason)
         return agent._progress_report("Σταμάτησα επαναλαμβανόμενες κλήσεις χωρίς νέα στοιχεία."), dirty

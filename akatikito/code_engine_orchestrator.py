@@ -196,6 +196,36 @@ def parse_review_verdict(text: str) -> dict[str, Any]:
     }
 
 
+def _extract_subtask_reply(raw_result: str) -> str:
+    text = str(raw_result or "").strip()
+    marker = "\nΑπάντηση:\n"
+    if marker in text:
+        return text.split(marker, 1)[1].strip()
+    return text
+
+
+def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
+    """Run read-only Independent Reviewer subtask for changed files and record verdict on agent."""
+    changed = sorted(str(p) for p in (getattr(agent, "_task_writes", set()) or ()) if str(p).strip())
+    pending = getattr(agent, "_pending_completion", None) or {}
+    verify_summary = str(pending.get("evidence") or "")
+    spec = build_review_subtask_spec(getattr(agent, "_current_task", ""), changed, verify_summary=verify_summary)
+    raw = agent._run_subtask(spec["goal"], "ask", declared_files=spec["files"], workload="review")
+    verdict = parse_review_verdict(_extract_subtask_reply(raw))
+    round_num = int(getattr(agent, "_review_rounds", 0) or 0) + 1
+    result = {
+        "approved": bool(verdict.get("approved")),
+        "verdict": str(verdict.get("verdict") or "changes_required"),
+        "issues": list(verdict.get("issues") or []),
+        "round": round_num,
+        "files": changed,
+        "step": step,
+    }
+    agent._last_review = result
+    agent.events.emit("review", **result)
+    return result
+
+
 def worker_contract_suffix(config: Any, mode: str) -> str:
     if not is_advanced_engine(config):
         return ""
@@ -370,4 +400,5 @@ def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
         "fallback_provider": fallback_provider_raw,
         "fallback_model": fallback_model,
         "configured_providers": configured_providers,
+        "last_review": getattr(agent, "_last_review", None),
     }
