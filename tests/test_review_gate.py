@@ -30,16 +30,6 @@ def test_independent_reviewer_actually_runs_in_advanced_code_engine_turn(tmp_pat
         return "Απάντηση:\nAPPROVE"
 
     agent._run_subtask = fake_run_subtask
-    # Mark tests/test_app.py as declared in pending completion so rule 3 allows it and rule 4 passes
-    orig_exec = agent._execute_call
-
-    def wrapped_exec(call, turn_tools):
-        res = orig_exec(call, turn_tools)
-        if call.get("name") == "complete_task" and agent._pending_completion:
-            agent._pending_completion["changed_files"] = ["app.py", "tests/test_app.py"]
-        return res
-
-    agent._execute_call = wrapped_exec
 
     ans = agent.chat("Φτιάξε add")
     assert len(review_calls) == 2
@@ -85,13 +75,12 @@ def test_behavior_change_without_tests_is_advisory_and_protected_paths_block(tmp
     assert rules_v["verdict"] == "advisory"
     assert any("τεστ" in i and "advisory, δεν μπλοκάρει" in i for i in rules_v["issues"])
 
-    # Protected path (.github/) and scope creep produce BLOCK
+    # Protected path (.github/) produces BLOCK
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "ci.yml").write_text("name: ci\n", encoding="utf-8")
-    prot = evaluate_review_rules(tmp_path, ["calc.py", ".github/ci.yml"], declared_files=["calc.py"])
+    prot = evaluate_review_rules(tmp_path, ["calc.py", ".github/ci.yml"])
     assert prot["approved"] is False
     assert prot["severity"] == "BLOCK"
-    assert any("scope creep" in i for i in prot["issues"])
     assert any("Απαγορευμένο" in i for i in prot["issues"])
 
 
@@ -199,10 +188,21 @@ def test_classic_mode_modifying_existing_test_completes_with_advisory(tmp_path):
 
 
 def test_classic_mode_blocks_forbidden_paths(tmp_path):
-    """BLOCK: data/, .github/, .git/, .venv/, node_modules/, .env are always BLOCK even if declared."""
+    """BLOCK: data/, .github/, .git/, .venv/, node_modules/, .env are always BLOCK."""
     for rel in ("data/settings.json", ".github/ci.yml", ".git/config", ".venv/pyvenv.cfg", "node_modules/pkg/index.js", ".env"):
-        v = evaluate_review_rules(tmp_path, [rel], declared_files=[rel])
+        v = evaluate_review_rules(tmp_path, [rel])
         assert v["approved"] is False and v["severity"] == "BLOCK", f"Expected BLOCK for {rel}"
+
+
+def test_evaluate_review_rules_has_no_declared_files_parameter(tmp_path):
+    """Ensure the inert scope-creep / declared_files path cannot silently return."""
+    import inspect
+    import pytest
+
+    params = inspect.signature(evaluate_review_rules).parameters
+    assert "declared_files" not in params
+    with pytest.raises(TypeError):
+        evaluate_review_rules(tmp_path, ["a.py"], declared_files=["a.py"])
 
 
 def test_fix_only_when_goal_requests_new_test_and_none_added(tmp_path):

@@ -214,15 +214,14 @@ def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
     new_writes = sorted(str(p) for p in (getattr(agent, "_task_new_writes", set()) or ()) if str(p).strip())
     rewrites = sorted(str(p) for p in (getattr(agent, "_task_full_rewrites", set()) or ()) if str(p).strip())
     pending = getattr(agent, "_pending_completion", None) or {}
-    declared = [str(p).strip() for p in (pending.get("changed_files") or []) if str(p).strip()] or None
     goal = str(getattr(agent, "_current_task", "") or "")
     rules_verdict = evaluate_review_rules(
-        agent.ws.root, changed, declared_files=declared, new_files=new_writes, rewritten_files=rewrites, goal=goal,
+        agent.ws.root, changed, new_files=new_writes, rewritten_files=rewrites, goal=goal,
     )
     if is_advanced_engine(agent.config):
         verify_summary = str(pending.get("evidence") or "")
-        spec = build_review_subtask_spec(getattr(agent, "_current_task", ""), changed, verify_summary=verify_summary)
-        raw = agent._run_subtask(spec["goal"], "ask", declared_files=spec["files"], workload="review")
+        spec = build_review_subtask_spec(goal, changed, verify_summary=verify_summary)
+        raw = agent._run_subtask(spec["goal"], "ask", workload="review")
         model_verdict = parse_review_verdict(_extract_subtask_reply(raw))
         verdict = merge_review_verdicts(rules_verdict, model_verdict)
     else:

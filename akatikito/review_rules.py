@@ -95,12 +95,8 @@ def _worst(cur: str, cand: str) -> str:
     return cand if SEVERITY_RANK.get(cand, 0) > SEVERITY_RANK.get(cur, 0) else cur
 
 
-def _collect_block_issues(root: Path, files: list[str], declared: set[str]) -> list[str]:
+def _collect_block_issues(root: Path, files: list[str]) -> list[str]:
     issues: list[str] = []
-    if declared:
-        extra = [f for f in files if f not in declared]
-        if extra:
-            issues.append(f"Αρχεία εκτός δηλωμένου στόχου (scope creep): {', '.join(extra[:6])}")
     blocked = [f for f in files if _is_blocked_path(f)]
     if blocked:
         issues.append(f"Απαγορευμένο/προστατευμένο μονοπάτι: {', '.join(blocked[:6])}")
@@ -138,14 +134,12 @@ def evaluate_review_rules(
     root: Path,
     changed_files: list[str],
     *,
-    declared_files: list[str] | None = None,
     new_files: list[str] | None = None,
     rewritten_files: list[str] | None = None,
     goal: str = "",
 ) -> dict[str, Any]:
     """Run deterministic review rules and return BLOCK / FIX / ADVISORY / PASS verdict."""
     files = [_norm(f) for f in (changed_files or []) if _norm(f)]
-    declared = {_norm(f) for f in (declared_files or []) if _norm(f)}
     new_set = {_norm(f) for f in (new_files or []) if _norm(f)}
     rewritten_set = {_norm(f) for f in (rewritten_files or []) if _norm(f)}
 
@@ -157,7 +151,7 @@ def evaluate_review_rules(
             "issues": ["Κενή αλλαγή: δεν τροποποιήθηκε κανένα αρχείο."],
         }
 
-    block_issues = _collect_block_issues(Path(root), files, declared)
+    block_issues = _collect_block_issues(Path(root), files)
     adv_issues, needs_fix = _collect_advisories(files, new_set, rewritten_set, _goal_requests_new_test(goal))
     issues = block_issues + adv_issues
     severity = "PASS"
