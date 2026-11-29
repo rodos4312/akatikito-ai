@@ -389,7 +389,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                 api_key=key,
                 max_steps=max(1,min(150,steps)),
                 verify_command=(verify or "").strip(),
-                checkpoints=self.settings.checkpoints, code_engine_mode=self.settings.code_engine_mode, code_engine_workers=self.settings.code_engine_workers, reasoning_effort=self.settings.reasoning_effort,
+                checkpoints=self.settings.checkpoints, code_engine_mode=self.settings.code_engine_mode, code_engine_workers=self.settings.code_engine_workers, reasoning_effort=self.settings.reasoning_effort, turn_budget_seconds=self.settings.turn_budget_seconds,
                 ui_language=self.settings.ui_language,
                 notes_folder=self.settings.notes_folder,
                 email_account_path=self._configured_email_account_str(),

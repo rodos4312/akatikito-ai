@@ -74,6 +74,10 @@ def _load_routing_fields(settings: Settings, data: dict) -> None:
         settings.code_engine_workers = max(1, min(3, int(data.get("code_engine_workers", 2))))
     except (TypeError, ValueError):
         settings.code_engine_workers = 2
+    try:
+        settings.turn_budget_seconds = max(0, min(3600, int(data.get("turn_budget_seconds", 600))))
+    except (TypeError, ValueError):
+        settings.turn_budget_seconds = 600
 
 
 def short_key(key: str) -> str:
@@ -100,6 +104,7 @@ class Settings:
     reasoning_effort: str = ""
     code_engine_workers: int = 2
     max_steps: int = 50
+    turn_budget_seconds: int = 600
     verify_command: str = ""
     project: str = ""
     keys: dict[str, str] = field(default_factory=dict)  # πάροχος -> συγκαλυμμένο κλειδί
@@ -238,6 +243,7 @@ class Settings:
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             'onboarding_complete':self.onboarding_complete,
+            'turn_budget_seconds':self.turn_budget_seconds,
             'voice_model':self.voice_model,'voice_language':self.voice_language,'ui_language':self.ui_language,
             'ui_theme':self.ui_theme,'ui_font_size':int(self.ui_font_size),'sidebar_collapsed':bool(self.sidebar_collapsed),'recent_projects':list(self.recent_projects[:10]),
             'projects_root':self.projects_root,

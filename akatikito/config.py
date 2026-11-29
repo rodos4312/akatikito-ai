@@ -29,6 +29,8 @@ class Config:
 
     # Όρια ασφαλείας
     max_steps: int = 50
+    max_steps_ceiling: int = 200  # auto-extends +50 when actively making progress (MEU-style)
+    turn_budget_seconds: int = 600  # 10m wall-clock turn deadline with 85% wrap-up nudge (0=off)
     max_retries: int = 5
     command_timeout: int = 120
     parallel_tool_workers: int = 4  # independent reads only; writes/commands are barriers

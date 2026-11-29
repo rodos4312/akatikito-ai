@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from . import modes
 from .agent_routing import apply_model_routing
@@ -558,6 +559,41 @@ def _grace_final_summary(agent, step: int) -> str | None:
     return content
 
 
+def _check_time_budget(agent, turn_started: float, step: int, nudged: set[str]) -> str | None:
+    """Enforce wall-clock turn_budget_seconds with an 85% wrap-up nudge and graceful stop."""
+    budget = int(getattr(agent.config, "turn_budget_seconds", 0) or 0)
+    if budget <= 0:
+        return None
+    elapsed = max(0.0, time.monotonic() - turn_started)
+    if elapsed >= budget:
+        agent.events.emit("limit", steps=step, reason="time_budget", elapsed_s=round(elapsed, 1))
+        if agent.repair.pending:
+            return agent._repair_report()
+        grace = _grace_final_summary(agent, step)
+        return grace if grace is not None else agent._progress_report(f"Έφτασα το χρονικό όριο των {budget}s.")
+    if elapsed >= 0.85 * budget and "time_85" not in nudged:
+        nudged.add("time_85")
+        rem = max(5, int(budget - elapsed))
+        agent.messages.append({
+            "role": "user",
+            "content": f"[Χρονικό όριο: απομένουν ~{rem}s — ολοκλήρωσε την επαλήθευση και δώσε καθαρή τελική σύνοψη.]",
+        })
+    return None
+
+
+def _maybe_extend_step_limit(agent, step: int, limit: int, last_progress_step: int) -> int:
+    """MEU-style progress-gated extension: extend +50 up to max_steps_ceiling while making real progress."""
+    base = int(getattr(agent.config, "max_steps", 0) or 0)
+    ceiling = int(getattr(agent.config, "max_steps_ceiling", base) or base)
+    if step < limit or base < 50 or limit >= ceiling:
+        return limit
+    if step - last_progress_step <= 10:
+        new_limit = min(ceiling, limit + 50)
+        agent.events.emit("budget_extended", steps=new_limit, at_step=step)
+        return new_limit
+    return limit
+
+
 def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     from .tool_guardrails import ToolLoopGuardrails
 
@@ -566,13 +602,22 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     recovery_attempted: set[str] = set()
     budget_nudged: set[str] = set()
     agent._turn_guardrails = ToolLoopGuardrails()
-    for step in range(1, agent.config.max_steps + 1):
+    turn_started = time.monotonic()
+    effective_limit = max(1, int(agent.config.max_steps or 1))
+    last_progress_sig = (len(getattr(agent, "_task_writes", ())), int(getattr(agent, "_task_checks", 0)))
+    last_progress_step = 0
+    step = 0
+    while step < effective_limit:
+        step += 1
         if agent._filesystem_failure:
             agent.events.emit("checkpoint")
             return agent._progress_report(agent._filesystem_failure)
         if agent._stop:
             agent.events.emit("stopped", step=step)
             return agent._stopped_report()
+        timed_out = _check_time_budget(agent, turn_started, step, budget_nudged)
+        if timed_out is not None:
+            return timed_out
         _maybe_step_budget_nudge(agent, step, budget_nudged)
         request, tools, early = _prepare_step_request(agent, step)
         if early is not None:
@@ -592,13 +637,17 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
         agent._batch_failed = False
         for call, result, checking in agent._execute_calls(calls, agent._turn_tools, step):
             dirty = _process_tool_result(agent, call, result, checking, step, dirty, feedback)
+        sig = (len(getattr(agent, "_task_writes", ())), int(getattr(agent, "_task_checks", 0)))
+        if sig != last_progress_sig:
+            last_progress_sig, last_progress_step = sig, step
         done, dirty = _post_batch_decision(agent, step, dirty, can_repair, feedback)
         if done is not None:
             return done
-    agent.events.emit("limit", steps=agent.config.max_steps)
+        effective_limit = _maybe_extend_step_limit(agent, step, effective_limit, last_progress_step)
+    agent.events.emit("limit", steps=effective_limit)
     if agent.repair.pending:
         return agent._repair_report()
-    grace = _grace_final_summary(agent, agent.config.max_steps)
+    grace = _grace_final_summary(agent, effective_limit)
     if grace is not None:
         return grace
-    return agent._progress_report(f"Έφτασα το όριο των {agent.config.max_steps} βημάτων.")
+    return agent._progress_report(f"Έφτασα το όριο των {effective_limit} βημάτων.")
