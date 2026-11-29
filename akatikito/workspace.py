@@ -129,33 +129,51 @@ def _verify_python(root: Path) -> str:
     return str(venv_py) if venv_py.is_file() else (sys.executable or "python")
 
 
+def _has_pytest(py: str) -> bool:
+    import importlib.util
+
+    if py == sys.executable:
+        return importlib.util.find_spec("pytest") is not None
+    cand = Path(py).parent / ("pytest.exe" if os.name == "nt" else "pytest")
+    return cand.is_file()
+
+
+def _scan_test_scripts(tests: Path) -> tuple[list[Path], list[Path]]:
+    import ast
+
+    standalone: list[Path] = []
+    collected: list[Path] = []
+    for script in sorted(tests.glob("test_*.py")):
+        try:
+            tree = ast.parse(script.read_text(encoding="utf-8-sig"))
+        except (OSError, SyntaxError):
+            continue
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "main" for n in tree.body):
+            standalone.append(script)
+        if any(
+            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_")
+            or isinstance(n, ast.ClassDef) and n.name.startswith("Test")
+            for n in tree.body
+        ):
+            collected.append(script)
+    return standalone, collected
+
+
 def detect_verify(root: str | Path) -> str:
     """Μαντεύει την εντολή ελέγχου του project (tests), ώστε να μη τη γράφει ο χρήστης."""
     root = Path(root)
     py = _verify_python(root)
+    has_pytest = _has_pytest(py)
     tests = root / "tests"
     if tests.is_dir():
-        import ast
-        scripts = sorted(tests.glob("test_*.py"))
-        standalone = []
-        collected = []
-        for script in scripts:
-            try:
-                tree = ast.parse(script.read_text(encoding="utf-8-sig"))
-            except (OSError, SyntaxError):
-                continue
-            if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "main" for n in tree.body):
-                standalone.append(script)
-            if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test_") or isinstance(n, ast.ClassDef) and n.name.startswith("Test") for n in tree.body):
-                collected.append(script)
+        standalone, collected = _scan_test_scripts(tests)
         commands = [f'"{py}" "{s}"' for s in standalone]
-        if collected:
+        if collected and has_pytest:
             commands.append(f'"{py}" -m pytest ' + " ".join(f'"{s}"' for s in collected) + " -q")
         if commands:
             return " && ".join(commands)
-    for name in ("pytest.ini", "pyproject.toml", "tox.ini"):
-        if (root / name).is_file():
-            return f'"{py}" -m pytest -q'
+    if has_pytest and any((root / name).is_file() for name in ("pytest.ini", "pyproject.toml", "tox.ini")):
+        return f'"{py}" -m pytest -q'
     if (root / "package.json").is_file():
         return "npm test"
     return ""
