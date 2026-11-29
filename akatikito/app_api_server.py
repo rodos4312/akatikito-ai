@@ -289,6 +289,7 @@ POST_ROUTES = {
     "/api/steer": lambda s, d: s.steer(d.get("text", "")),
     "/api/clarify/respond": lambda s, d: {"ok": s.clarify.respond(d.get("id", ""), d.get("answers"), str(d.get("outcome") or "submitted"))},
     "/api/reasoning_effort": _post_reasoning_effort,
+    "/api/btw": lambda s, d: __import__("akatikito.side_question", fromlist=["answer_side_question"]).answer_side_question(s, d.get("text", "")),
     "/api/stop": lambda s, _d: s.stop(),
     "/api/poll": lambda s, d: s.poll(int(d.get("since", 0))),
     "/api/mode": lambda s, d: s.set_mode(d.get("mode", "")),

@@ -263,10 +263,33 @@
     }
   }
 
+  async function sendBtwQuestion(rawText) {
+    const el = document.getElementById('prompt');
+    if (el) { el.value = ''; if (typeof window.grow === 'function') window.grow(el); }
+    if (typeof window.addMsg === 'function') window.addMsg('user', '💬 ' + rawText);
+    if (typeof window.showNotice === 'function') {
+      window.showNotice('ok', t('💬 Απαντάω στο /btw χωρίς να διακόψω την εργασία…', '💬 Answering /btw without interrupting…'));
+    }
+    const r = await window.api('/api/btw', { text: rawText });
+    if (r && r.error) {
+      if (typeof window.showNotice === 'function') window.showNotice('err', r.error);
+      return;
+    }
+    if (typeof window.addMsg === 'function') {
+      window.addMsg('assistant', '💬 **/btw:** ' + (r.answer || ''), r.model || '');
+    }
+  }
+
   function hookSendAndStatus() {
     const origSend = window.send;
     if (typeof origSend === 'function' && !origSend._msgQueueWrapped) {
       const wrappedSend = async function () {
+        const el = document.getElementById('prompt');
+        const txt = el ? el.value.trim() : '';
+        if (/^\/btw(\s|$)/i.test(txt)) {
+          await sendBtwQuestion(txt);
+          return;
+        }
         if (isAgentBusy()) {
           const atts = readAttachments();
           if (atts.length > 0) await enqueueFromPrompt();
