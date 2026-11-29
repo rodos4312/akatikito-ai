@@ -416,4 +416,5 @@ def status_snapshot(settings: Any, agent: Any, *, busy: bool = False) -> dict:
         "fallback_model": fallback_model,
         "configured_providers": configured_providers,
         "last_review": getattr(agent, "_last_review", None),
+        "task_plan": getattr(agent, "_task_plan", None),
     }

@@ -18,7 +18,7 @@ CORE_CODE_TOOLS: frozenset[str] = frozenset({
     "edit_file", "write_file", "read_symbol", "replace_symbol",
     "run_command", "start_background_process", "read_background_process", "stop_background_process",
     "clarify_user", "update_todos", "remember", "recall_context",
-    "record_diagnosis", "complete_task", "use_skill", "list_skills",
+    "record_diagnosis", "complete_task", "plan_task", "use_skill", "list_skills",
     "run_subtasks", "run_subtask", "git_status_diff", "web_search", "web_fetch",
     "set_mode", "tool_search",
 })

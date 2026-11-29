@@ -112,6 +112,14 @@ async function learningAction(action,id,text,review){
 }
 function _enhanceSkillsView(panel,skills){if(typeof ChatUX!=='undefined'&&ChatUX.renderSkillsMasterDetail)ChatUX.renderSkillsMasterDetail(panel,skills);}
 function _renderReviewLine(el, ce) {
+  const plan = ce && ce.task_plan;
+  if (plan) {
+    const pline = document.createElement('div');
+    pline.className = 'hint';
+    const nf = (plan.files || []).length, ns = (plan.symbols || []).length;
+    pline.textContent = '📋 Πλάνο: ' + nf + ' αρχεία, ' + ns + ' σύμβολα — ' + (plan.confirmed ? 'επιβεβαιωμένο' : 'αυτόματο');
+    el.appendChild(pline);
+  }
   const rev = ce && ce.last_review;
   if (!rev) return;
   const line = document.createElement('div');

@@ -79,6 +79,7 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent._verify_failures = 0
     agent._review_rounds = 0
     agent._last_review = None
+    agent._task_plan = None
     agent.repair.attempts = 0
 
 

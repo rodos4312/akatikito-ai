@@ -57,10 +57,22 @@ def _handle_record_diagnosis(agent, args: dict, _turn_tools: set[str]) -> str:
     return result
 
 
+def _handle_plan_task(agent, args: dict, _turn_tools: set[str]) -> str:
+    from .task_plan import confirm_task_plan
+
+    plan = confirm_task_plan(agent, files=args.get("files"), symbols=args.get("symbols"))
+    return (
+        f"ΠΛΑΝΟ ΕΠΙΒΕΒΑΙΩΘΗΚΕ: {len(plan['files'])} αρχεία "
+        f"({', '.join(plan['files'][:6]) or '—'}), "
+        f"{len(plan['symbols'])} σύμβολα ({', '.join(plan['symbols'][:6]) or '—'})."
+    )
+
+
 SPECIAL_HANDLERS = {
     "run_subtask": lambda agent, args, _t: agent._run_subtask(**args),
     "run_subtasks": lambda agent, args, _t: agent._run_subtasks(**args),
     "complete_task": lambda agent, args, _t: agent._accept_completion(args),
+    "plan_task": _handle_plan_task,
     "set_mode": _handle_set_mode,
     "recall_context": _handle_recall_context,
     "record_diagnosis": _handle_record_diagnosis,
@@ -224,6 +236,9 @@ def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[
         if profile_denial:
             _safe_audit(agent.ws.root, "tool_denied", tool=name, mode=agent.mode, status="denied", summary=profile_denial)
             return profile_denial, False
+        from .task_plan import ensure_task_plan_before_write
+
+        ensure_task_plan_before_write(agent, name)
         _clamp_command_timeout(agent, name, args)
         result = _dispatch_tool(agent, name, args, proj_profile, dispatch_fn)
         return _record_call_effects(agent, name, args, result, checking, command, learning_key)

@@ -150,6 +150,7 @@ for _name, _mode in MODES.items():
         _mode["tools"].append("complete_task")
     if _name in ("code", "debug"):
         _mode["tools"].append("github_clone")
+        _mode["tools"].append("plan_task")
 
 DEFAULT_MODE = "code"
 
