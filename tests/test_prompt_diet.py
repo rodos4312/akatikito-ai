@@ -64,8 +64,8 @@ def test_observe_request_state_omits_raw_hints_json_and_compacts_non_coding_skil
     assert len(slim_skills) < len(full_skills)
     assert "Άλλα skills (names-only" in slim_skills
     assert "/android-apk-builder" in slim_skills
-    # New engineering skills stay full (not demoted) in coding_mode=True
-    for name in ("/tdd-verify", "/ui-design-craft", "/dogfood-qa"):
+    # New engineering & self-map skills stay full (not demoted) in coding_mode=True
+    for name in ("/tdd-verify", "/ui-design-craft", "/dogfood-qa", "/akatikito-feature-map"):
         assert name in slim_skills
 
 
@@ -74,7 +74,20 @@ def test_builtin_engineering_skills_pass_security_guard():
     from akatikito.skills_guard import scan_skill_text
 
     skills_dir = Path(__file__).resolve().parents[1] / "skills"
-    for stem in ("tdd-verify", "ui-design-craft", "dogfood-qa"):
+    for stem in ("tdd-verify", "ui-design-craft", "dogfood-qa", "akatikito-feature-map"):
         text = (skills_dir / f"{stem}.md").read_text(encoding="utf-8")
         res = scan_skill_text(stem, text)
         assert res.verdict == "safe", f"{stem} flagged: {res.verdict}"
+
+
+def test_akatikito_feature_map_referenced_paths_all_exist():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "skills" / "akatikito-feature-map.md").read_text(encoding="utf-8")
+    # Every backticked repo-relative file path in the feature map must exist (zero drift!)
+    refs = re.findall(r"`((?:akatikito|scripts|docs|skills)/[A-Za-z0-9_./-]+\.(?:py|js|html|md))`", text)
+    assert len(refs) >= 20
+    missing = [rel for rel in refs if not (root / rel).is_file()]
+    assert missing == [], f"Missing paths in akatikito-feature-map.md: {missing}"
