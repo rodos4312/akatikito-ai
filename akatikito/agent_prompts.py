@@ -49,9 +49,26 @@ def _needs_tool_enforcement(agent) -> bool:
     return any(tok in model_name for tok in _TOOL_ENFORCEMENT_MODELS)
 
 
+def _frozen_workspace_snapshot(agent) -> str:
+    if agent.mode not in ("code", "debug", "architect"):
+        return ""
+    key = str(agent.ws.root)
+    cache = getattr(agent, "_workspace_snapshot_cache", None)
+    if isinstance(cache, tuple) and len(cache) == 2 and cache[0] == key:
+        return cache[1]
+    from .workspace_snapshot import build_workspace_snapshot
+
+    snap = build_workspace_snapshot(agent.ws.root)
+    agent._workspace_snapshot_cache = (key, snap)
+    return snap
+
+
 def fixed_prompt_parts(agent, about_user: str, include_task: bool = True) -> list[str]:
     """Μη-περικοπτόμενα τμήματα (rules, προτιμήσεις, mode, runtime)."""
     parts = [modes.ASK_SYSTEM_PROMPT if agent.mode == "ask" else SYSTEM_PROMPT, f"\nProject: {agent.ws.root}"]
+    snap = _frozen_workspace_snapshot(agent)
+    if snap:
+        parts.append("\n" + snap)
     from .projects_hub import is_projects_hub_root
 
     if is_projects_hub_root(agent.ws.root, getattr(agent.ws, "advanced_settings", None)):
