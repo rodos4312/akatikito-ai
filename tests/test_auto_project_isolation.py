@@ -68,3 +68,13 @@ def test_duplicate_app_name_gets_numeric_suffix(tmp_path, monkeypatch):
     assert suggest_new_project_name("Φτιάξε μια εφαρμογή Air Tycoon") == "air-tycoon"
     assert maybe_auto_isolate_new_project(state, "Φτιάξε μια εφαρμογή Air Tycoon") is True
     assert state.agent.ws.root.name == "air-tycoon-2"
+
+
+def test_greeklish_new_app_request_auto_isolates_and_respects_stay_here(tmp_path):
+    hub = tmp_path / "Hub"
+    (hub / "courier").mkdir(parents=True)
+    (hub / "souvlatzidiko").mkdir(parents=True)
+
+    assert should_auto_isolate_new_project(hub, "kalispera , ftiaksemou ena paixnidi air tycoon") is True
+    assert suggest_new_project_name("kalispera , ftiaksemou ena paixnidi air tycoon") == "air-tycoon"
+    assert should_auto_isolate_new_project(hub, "ftiakse ena paixnidi se auton ton fakelo") is False

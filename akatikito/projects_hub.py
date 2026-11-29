@@ -245,14 +245,14 @@ _SINGLE_PROJECT_MARKERS = frozenset({
     "go.mod", "pom.xml", "build.gradle", "index.html", "manage.py",
 })
 _NEW_APP_INTENT_RE = re.compile(
-    r"(?:φτιαξ|δημιουργ|σχεδιασ|χτισ|ξεκινησ|γραψ|build|create|make|start)\w*\s+"
-    r"(?:(?:ενα|μια|εναν|νεο|νεα|καινουργι[οα]|a|an|new)\s+){0,3}"
-    r"(?:εφαρμογ|παιχνιδ|προγραμμα|ιστοσελιδ|εργαλει|εργο|project|app|application|game|site|website|tool|bot)\w*",
+    r"(?:ftia[xk]|dimiourg|schedias|sxedias|chtis|xtis|xekinis|ksekinis|graps|build|create|make|start)\w*\s+"
+    r"(?:(?:ena|mia|enan|mou|mas|neo|nea|kainourgi[oa]|a|an|new)\s+){0,3}"
+    r"(?:efarmog|paixnid|paichnid|programm|istoselid|ergalei|ergo|project|app|application|game|site|website|tool|bot)\w*",
     re.IGNORECASE,
 )
 _STAY_HERE_RE = re.compile(
-    r"(?:σε\s+αυτ(?:ον|ο|η)\s+τ(?:ον|ο|ην)\s+(?:φακελο|εργο|project)|"
-    r"εδω\s+μεσα|στο\s+ιδιο\s+(?:εργο|project|φακελο)|"
+    r"(?:se\s+a[ufy]t(?:on|o|i)\s+t(?:on|o|in)\s+(?:fakel|erg|project)|"
+    r"edo\s+mesa|sto\s+idio\s+(?:ergo|project|fakelo)|"
     r"\bin\s+this\s+(?:folder|project|directory|repo)\b)",
     re.IGNORECASE,
 )
@@ -262,10 +262,11 @@ _GREEK_TO_LATIN = str.maketrans({
     "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "y", "φ": "f", "χ": "ch", "ψ": "ps", "ω": "o",
 })
 _SLUG_STOPWORDS = frozenset({
-    "ftiakse", "ftiaxe", "ftiaxo", "ftiaxoume", "dimiourgise", "schediase", "chtise", "xekinise", "grapse",
+    "kalispera", "kalimera", "geia", "gia", "sou", "ftiakse", "ftiaxe", "ftiaksemou", "ftiaxemou",
+    "ftiaxo", "ftiaxoume", "dimiourgise", "schediase", "sxediase", "chtise", "xtise", "xekinise", "grapse",
     "build", "create", "make", "start",
-    "ena", "mia", "enan", "neo", "nea", "kainourgio", "kainourgia", "new", "for", "gia", "me", "kai", "pou",
-    "na", "thelo", "parakalo", "efarmogi", "paixnidi", "programma", "ergaleio", "ergo", "project", "app",
+    "ena", "mia", "enan", "neo", "nea", "kainourgio", "kainourgia", "new", "for", "me", "kai", "pou",
+    "na", "thelo", "parakalo", "efarmogi", "paixnidi", "paichnidi", "programma", "ergaleio", "ergo", "project", "app",
     "application", "game", "site", "website", "tool", "the", "and", "with", "that", "this", "mou", "mas",
     "sto", "sti", "stin", "ton", "tin", "to", "ta", "tis", "tous", "apli", "aplo", "kalo", "oraio",
 })
@@ -303,11 +304,11 @@ def suggest_new_project_name(text: str) -> str:
 
 
 def should_auto_isolate_new_project(root: Path, text: str, settings=None) -> bool:
-    """True when a new-app request is sent while connected to a multi-project container folder."""
+    """True when a new-app request (Greek, Greeklish, or English) is sent in a Projects Hub folder."""
     from .intent import normal
 
-    norm = normal(str(text or ""))
-    if not norm or _STAY_HERE_RE.search(norm) or not _NEW_APP_INTENT_RE.search(norm):
+    latin = normal(str(text or "")).translate(_GREEK_TO_LATIN)
+    if not latin or _STAY_HERE_RE.search(latin) or not _NEW_APP_INTENT_RE.search(latin):
         return False
     return is_projects_container(root, settings)
 
