@@ -543,7 +543,7 @@ function updateBadges(s) {
   const taskPanel=document.getElementById('task-panel');taskPanel.replaceChildren();
   for(const row of (s.todos||[])){const item=document.createElement('div');item.className='hint';item.textContent=({pending:'○',in_progress:'◉',done:'✓'}[row.status]||'○')+' '+row.text;taskPanel.appendChild(item);}
 
-  if (typeof renderApprovals === 'function') renderApprovals(s.approvals, s.approval_breaker === true);
+  renderApprovals(s.approvals, s.approval_breaker === true);
   document.getElementById('autonomous').checked=!!s.preferences?.autonomous;
   document.getElementById('cautious-edits').checked=!!s.preferences?.cautious_edits;
   if (s.preferences?.ui_theme && s.preferences.ui_theme !== currentTheme) applyTheme(s.preferences.ui_theme);
