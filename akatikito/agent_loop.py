@@ -9,6 +9,7 @@ from . import modes
 from .agent_routing import apply_model_routing
 from .execution import mutation_paths
 from .intent import implementation_requested, normal, read_only
+from .revert import record_pre_task_backup as _record_pre_task_backup, revert_on_block as _revert_on_block
 from .pacing import (
     append_note as _append_internal_nudge,
     is_test_file as _is_test_file,
@@ -79,6 +80,7 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent._new_tests = set()
     agent._green_checks = 0
     agent._effort_nudged = set()
+    agent._task_pre_backup = {}
     agent._task_checks = agent._mutation_generation = 0
     agent._verified_generation = -1
     agent.subtasks = []
@@ -400,6 +402,8 @@ def _record_write_paths(agent, name: str, paths: tuple[str, ...] | list[str], re
             for path in paths:
                 counts[path] = int(counts.get(path, 0)) + 1
             agent._rewrite_counts = counts
+    for path in paths:
+        _record_pre_task_backup(agent, str(path))
     agent._mutation_generation += 1
     _maybe_effort_nudge(agent)
 
@@ -487,6 +491,9 @@ def _maybe_run_code_engine_review(agent, step: int) -> str | None:
                 "_origin": "internal",
             })
         return None
+    revert_note = _revert_on_block(agent, verdict)
+    if revert_note:
+        _append_internal_nudge(agent, "[REVIEW BLOCK] " + revert_note)
     agent._review_rounds = int(getattr(agent, "_review_rounds", 0) or 0) + 1
     agent._pending_completion = None
     issues = verdict.get("issues") or ["Απαιτούνται διορθώσεις."]
