@@ -65,6 +65,20 @@ def clamp_context_active_max_bytes(raw: object, fallback: int = 0) -> int:
         return 0
 
 
+def clamp_auto_compact_threshold(raw: object, fallback: float = 0.50, *, accept_percent: bool = False) -> float:
+    if raw is None or raw == "":
+        return fallback
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return fallback
+    if val <= 0:
+        return 0.0
+    if accept_percent and val > 1.0:
+        val = val / 100.0
+    return round(max(0.20, min(0.95, val)), 4)
+
+
 def _load_routing_fields(settings: Settings, data: dict) -> None:
     for field_name in (
         "fast_provider",
@@ -92,7 +106,10 @@ def _load_routing_fields(settings: Settings, data: dict) -> None:
         settings.max_steps_ceiling = max(50, min(500, int(data.get("max_steps_ceiling", DEFAULT_MAX_STEPS_CEILING))))
     except (TypeError, ValueError):
         settings.max_steps_ceiling = DEFAULT_MAX_STEPS_CEILING
-    settings.context_active_max_bytes = clamp_context_active_max_bytes(data.get("context_active_max_bytes", 0))
+    has_thr = "auto_compact_threshold" in data
+    settings.auto_compact_threshold = clamp_auto_compact_threshold(data.get("auto_compact_threshold"), 0.50)
+    legacy_bytes = clamp_context_active_max_bytes(data.get("context_active_max_bytes", 0))
+    settings.context_active_max_bytes = 0 if (legacy_bytes > 0 and not has_thr) else legacy_bytes
 
 
 def short_key(key: str) -> str:
@@ -121,6 +138,7 @@ class Settings:
     max_steps: int = DEFAULT_MAX_STEPS
     max_steps_ceiling: int = DEFAULT_MAX_STEPS_CEILING
     turn_budget_seconds: int = DEFAULT_TURN_BUDGET_SECONDS
+    auto_compact_threshold: float = 0.50
     context_active_max_bytes: int = 0
     verify_command: str = ""
     project: str = ""
@@ -262,6 +280,7 @@ class Settings:
             'onboarding_complete':self.onboarding_complete,
             'turn_budget_seconds':self.turn_budget_seconds,
             'max_steps_ceiling':self.max_steps_ceiling,
+            'auto_compact_threshold':float(self.auto_compact_threshold),
             'context_active_max_bytes':int(self.context_active_max_bytes),
             'voice_model':self.voice_model,'voice_language':self.voice_language,'ui_language':self.ui_language,
             'ui_theme':self.ui_theme,'ui_font_size':int(self.ui_font_size),'sidebar_collapsed':bool(self.sidebar_collapsed),'recent_projects':list(self.recent_projects[:10]),

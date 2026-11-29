@@ -19,7 +19,7 @@ function makeEl(id, initial = "") {
 }
 
 const byId = {
-  ctx_cap: makeEl("ctx_cap", "0"),
+  ctx_cap: makeEl("ctx_cap", "50"),
   max_steps: makeEl("max_steps", "50"),
   verify: makeEl("verify", ""),
 };
@@ -41,11 +41,11 @@ const ctx = {
     readyState: "complete",
     getElementById(id) { return byId[id] || null; },
     querySelector(sel) { return sel.includes("connect()") ? connectBtn : null; },
-    createElement(tag) { return makeEl("", ""); },
+    createElement() { return makeEl("", ""); },
   },
   api: async (url, payload) => {
     apiCalls.push({ url, payload });
-    return { ok: true, context_active_max_bytes: payload.context_active_max_bytes };
+    return { ok: true, auto_compact_threshold: payload.auto_compact_threshold };
   },
   showNotice: (kind, msg) => notices.push({ kind, msg }),
 };
@@ -61,17 +61,24 @@ assert.ok(inserted[0].textContent.includes("Αποθήκευση"));
 
 // 2. Typing sets dirty flag so async loadProviders won't overwrite
 assert.strictEqual(ctx.ctxIsDirty("ctx_cap"), false);
-byId.ctx_cap.value = "150";
+byId.ctx_cap.value = "35";
 byId.ctx_cap.trigger("input");
 assert.strictEqual(ctx.ctxIsDirty("ctx_cap"), true);
 
-// 3. Clicking save posts /api/settings/save with 153600 and clears dirty
+// 3. Clicking save posts /api/settings/save with percentage (0.35), NOT bytes
 (async () => {
   await ctx.saveQuickSettings();
   assert.strictEqual(apiCalls.length, 1);
   assert.strictEqual(apiCalls[0].url, "/api/settings/save");
-  assert.strictEqual(apiCalls[0].payload.context_active_max_bytes, 153600);
+  assert.strictEqual(apiCalls[0].payload.auto_compact_threshold, 0.35);
+  assert.strictEqual("context_active_max_bytes" in apiCalls[0].payload, false);
+  assert.strictEqual(byId.ctx_cap.value, 35);
   assert.strictEqual(ctx.ctxIsDirty("ctx_cap"), false);
   assert.strictEqual(notices[0].kind, "ok");
+
+  // 4. Value 0 sends auto_compact_threshold: 0 (disabled)
+  byId.ctx_cap.value = "0";
+  await ctx.saveQuickSettings();
+  assert.strictEqual(apiCalls[1].payload.auto_compact_threshold, 0);
   console.log("ctx_save UI test OK");
 })().catch((err) => { console.error(err); process.exit(1); });

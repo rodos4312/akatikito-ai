@@ -188,7 +188,7 @@ async function loadProviders() {
   document.getElementById("base_url").value = r.base_url || "";
   document.getElementById("project").value = r.project || "";
   _setCleanField("max_steps", r.max_steps || 50);
-  _setCleanField("ctx_cap", Math.round((r.context_active_max_bytes || 0) / 1024));
+  _setCleanField("ctx_cap", Math.round((r.auto_compact_threshold ?? 0.5) * 100));
   _setCleanField("verify", r.verify || "");
 
   suggestedModels = (r.suggested || {})[sel.value] || [];
@@ -255,7 +255,7 @@ async function connect(confirmDestination=false) {
     api_key: document.getElementById("api_key").value,
     project: document.getElementById("project").value,
     max_steps: document.getElementById("max_steps").value,
-    context_active_max_bytes: (parseInt((document.getElementById("ctx_cap") || {}).value || 0, 10) || 0) * 1024,
+    auto_compact_threshold: (parseInt((document.getElementById("ctx_cap") || {}).value || 50, 10) || 0) / 100,
     verify: document.getElementById("verify").value,
     confirm_key_destination:confirmDestination === true,
   });

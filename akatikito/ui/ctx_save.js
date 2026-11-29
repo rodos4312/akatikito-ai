@@ -26,9 +26,10 @@
     const ccEl = document.getElementById("ctx_cap");
     const msEl = document.getElementById("max_steps");
     const vfEl = document.getElementById("verify");
-    const kb = parseInt((ccEl && ccEl.value) || "0", 10) || 0;
+    const rawPct = ccEl ? String(ccEl.value).trim() : "";
+    const pct = rawPct === "" ? 50 : (parseInt(rawPct, 10) || 0);
     const payload = {
-      context_active_max_bytes: Math.max(0, kb) * 1024,
+      auto_compact_threshold: Math.max(0, Math.min(95, pct)) / 100,
       max_steps: parseInt((msEl && msEl.value) || "50", 10) || 50,
       verify_command: ((vfEl && vfEl.value) || "").trim(),
     };
@@ -38,8 +39,8 @@
       return r;
     }
     dirty.clear();
-    if (ccEl && r && typeof r.context_active_max_bytes === "number") {
-      ccEl.value = Math.round(r.context_active_max_bytes / 1024);
+    if (ccEl && r && typeof r.auto_compact_threshold === "number") {
+      ccEl.value = Math.round(r.auto_compact_threshold * 100);
     }
     if (typeof showNotice === "function") {
       showNotice("ok", "Οι ρυθμίσεις αποθηκεύτηκαν χωρίς επανασύνδεση.");

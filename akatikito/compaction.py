@@ -249,24 +249,32 @@ def compact_conversation(
     return _record_compaction_metrics(agent, before_chars, after_chars, archive_id, method, reason)
 
 
+_FALLBACK_CTX_TOKENS = 128_000
+
+
 def _auto_compact_trigger(agent) -> tuple[int, bool] | None:
-    """Return (byte_trigger, should_compact) or None when no active budget/window is set."""
+    """Return (byte_trigger, should_compact) or None when threshold is disabled (<= 0)."""
     cfg = agent.config
-    explicit_budget = int(getattr(agent.context, "active_max_bytes", 0) or cfg.context_active_max_bytes or 0)
+    raw_thr = float(getattr(cfg, "auto_compact_threshold", 0.50))
+    if raw_thr <= 0:
+        return None
+    threshold = max(0.20, min(0.95, raw_thr))
     native_ctx = int(
         getattr(agent.context, "native_context_tokens", 0)
         or getattr(getattr(agent, "model", None), "context_window_tokens", 0)
         or 0
     )
-    if explicit_budget <= 0 and native_ctx <= 0:
-        return None
-    budget = max(8000, explicit_budget or (native_ctx * 3))
-    threshold = max(0.3, min(0.95, float(getattr(cfg, "auto_compact_threshold", 0.80))))
-    trigger = int(budget * threshold)
+    effective_ctx = native_ctx if native_ctx > 0 else _FALLBACK_CTX_TOKENS
+    explicit_budget = int(getattr(agent.context, "active_max_bytes", 0) or cfg.context_active_max_bytes or 0)
+    byte_budget = explicit_budget if explicit_budget > 0 else (native_ctx * 3 if native_ctx > 0 else 0)
+    if explicit_budget > 0 and native_ctx > 0:
+        byte_budget = min(explicit_budget, native_ctx * 3)
+    trigger = int(max(8000, byte_budget or (effective_ctx * 3)) * threshold)
     current_bytes = len(encoded([clean(m) for m in agent.messages]).encode("utf-8"))
+    byte_triggered = bool(byte_budget > 0 and current_bytes >= trigger)
     real_prompt = int(getattr(agent, "_last_prompt_tokens", 0) or 0)
-    token_triggered = bool(real_prompt > 0 and native_ctx > 0 and real_prompt >= int(native_ctx * threshold))
-    return trigger, (current_bytes >= trigger or token_triggered)
+    token_triggered = bool(real_prompt > 0 and real_prompt >= int(effective_ctx * threshold))
+    return trigger, (token_triggered or byte_triggered)
 
 
 def maybe_auto_compact(agent) -> dict | None:

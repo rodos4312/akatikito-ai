@@ -35,6 +35,7 @@ def _post_connect(state: AppState, d: dict) -> dict:
         verify=d.get("verify", ""),
         confirm_key_destination=d.get("confirm_key_destination") is True,
         context_active_max_bytes=d.get("context_active_max_bytes"),
+        auto_compact_threshold=d.get("auto_compact_threshold"),
     )
 
 
@@ -284,14 +285,22 @@ def _post_reasoning_effort(state: AppState, d: dict) -> dict:
 
 def _post_settings_save(state: AppState, d: dict) -> dict:
     """Save whitelisted settings live without reconnecting or touching active chat/session."""
-    from .settings import clamp_context_active_max_bytes
+    from .settings import clamp_auto_compact_threshold
 
     with state._lock:
-        if "context_active_max_bytes" in d:
-            val = clamp_context_active_max_bytes(d.get("context_active_max_bytes"))
-            state.settings.context_active_max_bytes = val
+        if "auto_compact_threshold" in d:
+            thr = clamp_auto_compact_threshold(
+                d.get("auto_compact_threshold"),
+                state.settings.auto_compact_threshold,
+                accept_percent=True,
+            )
+            state.settings.auto_compact_threshold = thr
             if state.agent is not None:
-                state.agent.config.context_active_max_bytes = val
+                state.agent.config.auto_compact_threshold = thr
+        if "context_active_max_bytes" in d:
+            state.settings.context_active_max_bytes = 0
+            if state.agent is not None:
+                state.agent.config.context_active_max_bytes = 0
         if "max_steps" in d:
             try:
                 steps = max(1, min(150, int(d.get("max_steps"))))
@@ -308,6 +317,7 @@ def _post_settings_save(state: AppState, d: dict) -> dict:
         state._save_settings()
     return {
         "ok": True,
+        "auto_compact_threshold": state.settings.auto_compact_threshold,
         "context_active_max_bytes": state.settings.context_active_max_bytes,
         "max_steps": state.settings.max_steps,
         "verify_command": state.settings.verify_command,
