@@ -21,7 +21,7 @@ from . import modes
 from .config import Config
 from .model import PROVIDER_HINTS, PROVIDER_MODELS, PROVIDERS, list_models
 from .sessions import SessionStore
-from .settings import Settings, short_key
+from .settings import Settings, clamp_context_active_max_bytes, short_key
 from .workspace import detect_verify
 from .app_api_ops import OpsStateMixin
 from .app_api_memory import MemoryStateMixin
@@ -337,7 +337,8 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             return {'error': f'Δεν λήφθηκε στιγμιότυπο οθόνης: {exc}'}
 
     def connect(self, provider: str, base_url: str, model: str, api_key: str,
-                project: str, max_steps: int, verify: str, confirm_key_destination: bool = False) -> dict:
+                project: str, max_steps: int, verify: str, confirm_key_destination: bool = False,
+                context_active_max_bytes: int | None = None) -> dict:
         from .agent import Akatikito  # τοπικό import: αποφεύγει κύκλο
 
         with self._lock:
@@ -390,6 +391,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                 max_steps=max(1,min(150,steps)),
                 verify_command=(verify or "").strip(),
                 checkpoints=self.settings.checkpoints, code_engine_mode=self.settings.code_engine_mode, code_engine_workers=self.settings.code_engine_workers, reasoning_effort=self.settings.reasoning_effort, turn_budget_seconds=self.settings.turn_budget_seconds, max_steps_ceiling=self.settings.max_steps_ceiling,
+                context_active_max_bytes=clamp_context_active_max_bytes(context_active_max_bytes, self.settings.context_active_max_bytes),
                 ui_language=self.settings.ui_language,
                 notes_folder=self.settings.notes_folder,
                 email_account_path=self._configured_email_account_str(),
@@ -405,6 +407,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             updated.model = picked_model
             updated.models[provider] = picked_model
             updated.max_steps = config.max_steps
+            updated.context_active_max_bytes = config.context_active_max_bytes
             updated.verify_command = (verify or "").strip()
             updated.project = project
             updated.remember_project(project)
@@ -673,6 +676,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             "models": saved.models,
             "project": saved.project,
             "max_steps": saved.max_steps,
+            "context_active_max_bytes": saved.context_active_max_bytes,
             "verify": saved.verify_command,
             "keys": {name: short_key(saved.key_for(name)) for name in saved.known_providers()},
             "warning": saved.warning,

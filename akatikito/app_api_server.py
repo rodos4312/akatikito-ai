@@ -34,6 +34,7 @@ def _post_connect(state: AppState, d: dict) -> dict:
         max_steps=d.get("max_steps", 50),
         verify=d.get("verify", ""),
         confirm_key_destination=d.get("confirm_key_destination") is True,
+        context_active_max_bytes=d.get("context_active_max_bytes"),
     )
 
 

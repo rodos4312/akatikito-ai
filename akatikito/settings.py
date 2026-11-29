@@ -57,6 +57,14 @@ def unmask_secret(text: str) -> str:
         return ""
 
 
+def clamp_context_active_max_bytes(raw: object, fallback: int = 0) -> int:
+    val = fallback if raw is None else raw
+    try:
+        return max(0, min(500_000, int(val or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _load_routing_fields(settings: Settings, data: dict) -> None:
     for field_name in (
         "fast_provider",
@@ -84,6 +92,7 @@ def _load_routing_fields(settings: Settings, data: dict) -> None:
         settings.max_steps_ceiling = max(50, min(500, int(data.get("max_steps_ceiling", DEFAULT_MAX_STEPS_CEILING))))
     except (TypeError, ValueError):
         settings.max_steps_ceiling = DEFAULT_MAX_STEPS_CEILING
+    settings.context_active_max_bytes = clamp_context_active_max_bytes(data.get("context_active_max_bytes", 0))
 
 
 def short_key(key: str) -> str:
@@ -112,6 +121,7 @@ class Settings:
     max_steps: int = DEFAULT_MAX_STEPS
     max_steps_ceiling: int = DEFAULT_MAX_STEPS_CEILING
     turn_budget_seconds: int = DEFAULT_TURN_BUDGET_SECONDS
+    context_active_max_bytes: int = 0
     verify_command: str = ""
     project: str = ""
     keys: dict[str, str] = field(default_factory=dict)  # πάροχος -> συγκαλυμμένο κλειδί
@@ -252,6 +262,7 @@ class Settings:
             'onboarding_complete':self.onboarding_complete,
             'turn_budget_seconds':self.turn_budget_seconds,
             'max_steps_ceiling':self.max_steps_ceiling,
+            'context_active_max_bytes':int(self.context_active_max_bytes),
             'voice_model':self.voice_model,'voice_language':self.voice_language,'ui_language':self.ui_language,
             'ui_theme':self.ui_theme,'ui_font_size':int(self.ui_font_size),'sidebar_collapsed':bool(self.sidebar_collapsed),'recent_projects':list(self.recent_projects[:10]),
             'projects_root':self.projects_root,
