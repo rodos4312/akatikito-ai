@@ -64,3 +64,17 @@ def test_observe_request_state_omits_raw_hints_json_and_compacts_non_coding_skil
     assert len(slim_skills) < len(full_skills)
     assert "Άλλα skills (names-only" in slim_skills
     assert "/android-apk-builder" in slim_skills
+    # New engineering skills stay full (not demoted) in coding_mode=True
+    for name in ("/tdd-verify", "/ui-design-craft", "/dogfood-qa"):
+        assert name in slim_skills
+
+
+def test_builtin_engineering_skills_pass_security_guard():
+    from pathlib import Path
+    from akatikito.skills_guard import scan_skill_text
+
+    skills_dir = Path(__file__).resolve().parents[1] / "skills"
+    for stem in ("tdd-verify", "ui-design-craft", "dogfood-qa"):
+        text = (skills_dir / f"{stem}.md").read_text(encoding="utf-8")
+        res = scan_skill_text(stem, text)
+        assert res.verdict == "safe", f"{stem} flagged: {res.verdict}"
