@@ -91,30 +91,6 @@ function updateViewModeBadge(isPro) {
   const btn = document.getElementById('view-mode-toggle');
   if (btn) btn.textContent = isPro ? i18nText('view_pro', '⚙️ Pro') : i18nText('view_simple', '✨ Απλή');
 }
-let approvalSignature = '';
-function renderApprovals(list) {
-  const rows = Array.isArray(list) ? list : [];
-  const signature = JSON.stringify(rows);
-  if (signature === approvalSignature) return;
-  approvalSignature = signature;
-  const panel = document.getElementById('permission-panel'); panel.replaceChildren();
-  for (const row of rows) {
-    const box = document.createElement('div'); box.className = 'step ' + (row.risk==='dangerous' ? 'bad':'');
-    box.style.margin = '10px 16px';
-    const title = document.createElement('strong'); title.textContent = row.risk==='dangerous' ? 'Επικίνδυνη εντολή — χρειάζεται έγκριση' : 'Χρειάζεται η έγκρισή σου';
-    const details = document.createElement('pre'); details.className='out';
-    if (row.details.diff) colorDiff(details, row.details.diff);
-    else details.textContent = row.details.command || JSON.stringify(row.details,null,2);
-    const root = document.createElement('div'); root.className='hint'; root.textContent=row.project;
-    box.append(title,root,details);
-    for (const [text,allow,always,auto] of [['Να τρέξει / Εφαρμογή',true,false,false],['Όχι',false,false,false],['Πάντα αυτή η εντολή',true,true,false],['⚡ Αυτόνομα (συνηθισμένες)',true,false,true]]) {
-      if ((always || auto) && (row.risk==='dangerous' || row.kind!=='command')) continue;
-      const button = document.createElement('button'); button.className='btn'; button.style.width='auto'; button.style.margin='6px 6px 0 0'; button.textContent=text;
-      button.onclick=async()=>{button.disabled=true;await api('/api/approval',{id:row.id,allow,always,...(auto?{autonomous:true}:{})});}; box.appendChild(button);
-    }
-    panel.appendChild(box);
-  }
-}
 async function saveNotesFolder(){const el=document.getElementById('notes-folder');if(!el)return;const r=await api('/api/preferences',{notes_folder:(el.value||'').trim()});if(r.error){showNotice('err',r.error);return;}showNotice('ok','✅ Ο φάκελος σημειώσεων αποθηκεύτηκε.');}
 async function saveBudget(){const body={daily_budget:Number(document.getElementById('daily-budget').value)};const values=['input','cached','output'].map(k=>document.getElementById('price-'+k).value);if(values.every(x=>x!==''))body.prices=Object.fromEntries(['input','cached','output'].map((k,i)=>[k,Number(values[i])]));const r=await api('/api/preferences',body);if(r.error)showNotice('err',r.error);}
 async function savePreferences() {
@@ -567,7 +543,7 @@ function updateBadges(s) {
   const taskPanel=document.getElementById('task-panel');taskPanel.replaceChildren();
   for(const row of (s.todos||[])){const item=document.createElement('div');item.className='hint';item.textContent=({pending:'○',in_progress:'◉',done:'✓'}[row.status]||'○')+' '+row.text;taskPanel.appendChild(item);}
 
-  renderApprovals(s.approvals);
+  if (typeof renderApprovals === 'function') renderApprovals(s.approvals);
   document.getElementById('autonomous').checked=!!s.preferences?.autonomous;
   document.getElementById('cautious-edits').checked=!!s.preferences?.cautious_edits;
   if (s.preferences?.ui_theme && s.preferences.ui_theme !== currentTheme) applyTheme(s.preferences.ui_theme);

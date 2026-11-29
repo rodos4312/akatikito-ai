@@ -1,4 +1,29 @@
-/* Permanent command approvals panel: view & revoke allowed commands in Security settings. */
+/* Permanent command approvals panel + live approval prompt card renderer. */
+let approvalSignature = '';
+function renderApprovals(list) {
+  const rows = Array.isArray(list) ? list : [];
+  const signature = JSON.stringify(rows);
+  if (signature === approvalSignature) return;
+  approvalSignature = signature;
+  const panel = document.getElementById('permission-panel'); panel.replaceChildren();
+  for (const row of rows) {
+    const box = document.createElement('div'); box.className = 'step ' + (row.risk==='dangerous' ? 'bad':'');
+    box.style.margin = '10px 16px';
+    const title = document.createElement('strong'); title.textContent = row.risk==='dangerous' ? 'Επικίνδυνη εντολή — χρειάζεται έγκριση' : 'Χρειάζεται η έγκρισή σου';
+    const details = document.createElement('pre'); details.className='out';
+    if (row.details.diff) colorDiff(details, row.details.diff);
+    else details.textContent = row.details.command || JSON.stringify(row.details,null,2);
+    const root = document.createElement('div'); root.className='hint'; root.textContent=row.project;
+    box.append(title,root,details);
+    for (const [text,allow,always,auto] of [['Να τρέξει / Εφαρμογή',true,false,false],['Όχι',false,false,false],['Πάντα αυτή η εντολή',true,true,false],['⚡ Αυτόνομα (συνηθισμένες)',true,false,true]]) {
+      if ((always || auto) && (row.risk==='dangerous' || row.kind!=='command')) continue;
+      const button = document.createElement('button'); button.className='btn'; button.style.width='auto'; button.style.margin='6px 6px 0 0'; button.textContent=text;
+      button.onclick=async()=>{button.disabled=true;await api('/api/approval',{id:row.id,allow,always,...(auto?{autonomous:true}:{})});}; box.appendChild(button);
+    }
+    panel.appendChild(box);
+  }
+}
+
 (function () {
   function _fmtDate(ts) {
     if (!ts || ts <= 0) return "—";
