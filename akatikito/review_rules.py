@@ -1,22 +1,29 @@
 """Deterministic pre-model review rules gating Independent Reviewer verdicts.
 
-Rules always run regardless of test pass claims. The worst severity wins:
-PASS (0) < FIX (1, changes_required) < BLOCK (2, block).
-An LLM reviewer may add issues or worsen the verdict, never downgrade FIX/BLOCK to PASS.
+Severity ladder (worst always wins):
+  PASS (0) < ADVISORY (1, non-blocking) < FIX (2, changes_required) < BLOCK (3, block).
+An LLM reviewer may add issues or worsen the verdict, never downgrade FIX/BLOCK to PASS/ADVISORY.
 """
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
-SEVERITY_RANK = {"PASS": 0, "FIX": 1, "BLOCK": 2}
-_VERDICT_FOR_SEV = {"PASS": "approve", "FIX": "changes_required", "BLOCK": "block"}
+SEVERITY_RANK = {"PASS": 0, "ADVISORY": 1, "FIX": 2, "BLOCK": 3}
+_VERDICT_FOR_SEV = {"PASS": "approve", "ADVISORY": "advisory", "FIX": "changes_required", "BLOCK": "block"}
 _CODE_EXTS = frozenset({".py", ".js", ".cjs", ".mjs", ".ts", ".tsx", ".dart"})
 _JS_EXTS = frozenset({".js", ".cjs", ".mjs"})
-_ALWAYS_PROTECTED = ("data/", ".github/")
+_BLOCKED_PREFIXES = ("data/", ".github/", ".git/", ".venv/", "node_modules/")
+_SECURITY_KEYWORDS = ("auth", "security", "secret", "token", "approval", "policy", "permission", "crypto", "oauth", "password")
+_TEST_REQ_RE = re.compile(
+    r"(?:προσθεσ|γραψ|φτιαξ|δημιουργ|add|write|create)\w*\s+(?:νε[οα]\s+|ενα\s+|a\s+|new\s+)?(?:unit\s+)?(?:τεστ|test|tests)\b",
+    re.IGNORECASE,
+)
+_NO_TEST_TOUCH_RE = re.compile(r"(?:μην|χωρις\s+να)\s+αλλαξ\w*\s+τα\s+(?:tests|τεστ)", re.IGNORECASE)
 
 
 def _norm(path: str) -> str:
@@ -30,6 +37,28 @@ def _is_test_path(rel: str) -> bool:
     low = rel.casefold()
     name = low.rsplit("/", 1)[-1]
     return low.startswith("tests/") or "/tests/" in low or name.startswith("test_") or ".test." in name or ".spec." in name
+
+
+def _is_blocked_path(rel: str) -> bool:
+    low = rel.casefold()
+    if any(low.startswith(p) or f"/{p}" in low for p in _BLOCKED_PREFIXES):
+        return True
+    name = low.rsplit("/", 1)[-1]
+    return name == ".env" or name.startswith(".env.")
+
+
+def _is_security_sensitive(rel: str) -> bool:
+    low = rel.casefold()
+    return any(kw in low for kw in _SECURITY_KEYWORDS)
+
+
+def _goal_requests_new_test(goal: str) -> bool:
+    from .intent import normal
+
+    txt = normal(str(goal or "").strip())
+    if not txt or _NO_TEST_TOUCH_RE.search(txt):
+        return False
+    return bool(_TEST_REQ_RE.search(txt))
 
 
 def _check_syntax_file(root: Path, rel: str) -> str | None:
@@ -66,13 +95,43 @@ def _worst(cur: str, cand: str) -> str:
     return cand if SEVERITY_RANK.get(cand, 0) > SEVERITY_RANK.get(cur, 0) else cur
 
 
-def _find_protected_hits(files: list[str], declared: set[str]) -> list[str]:
-    hits: list[str] = []
+def _collect_block_issues(root: Path, files: list[str], declared: set[str]) -> list[str]:
+    issues: list[str] = []
+    if declared:
+        extra = [f for f in files if f not in declared]
+        if extra:
+            issues.append(f"Αρχεία εκτός δηλωμένου στόχου (scope creep): {', '.join(extra[:6])}")
+    blocked = [f for f in files if _is_blocked_path(f)]
+    if blocked:
+        issues.append(f"Απαγορευμένο/προστατευμένο μονοπάτι: {', '.join(blocked[:6])}")
     for rel in files:
-        low = rel.casefold()
-        if any(low.startswith(p) for p in _ALWAYS_PROTECTED) or (low.startswith("tests/") and rel not in declared):
-            hits.append(rel)
-    return hits
+        syn_err = _check_syntax_file(root, rel)
+        if syn_err:
+            issues.append(syn_err)
+    return issues
+
+
+def _collect_advisories(files: list[str], new_set: set[str], rewritten_set: set[str], goal_wants_test: bool) -> tuple[list[str], bool]:
+    issues: list[str] = []
+    needs_fix = False
+    mod_tests = [f for f in files if f.casefold().startswith("tests/") and f not in new_set]
+    if mod_tests:
+        issues.append(f"Άλλαξε υπάρχον τεστ: εξήγησε γιατί ({', '.join(mod_tests[:6])}) (advisory, δεν μπλοκάρει).")
+    sec_files = [f for f in files if _is_security_sensitive(f)]
+    if sec_files:
+        issues.append(f"Αλλαγή σε security-sensitive αρχείο ({', '.join(sec_files[:6])}) (advisory, δεν μπλοκάρει).")
+    rewritten = [f for f in files if f in rewritten_set]
+    if rewritten:
+        issues.append(f"Ολικό rewrite υπάρχοντος αρχείου ({', '.join(rewritten[:6])}) (advisory, δεν μπλοκάρει).")
+    code_non_test = [f for f in files if Path(f).suffix.casefold() in _CODE_EXTS and not _is_test_path(f)]
+    has_any_test = any(_is_test_path(f) for f in files)
+    has_new_test = any(_is_test_path(f) and f in new_set for f in files)
+    if goal_wants_test and not has_new_test:
+        needs_fix = True
+        issues.append("Η απαίτηση ζητά νέο τεστ αλλά δεν προστέθηκε νέο αρχείο τεστ.")
+    elif code_non_test and not has_any_test:
+        issues.append("Άλλαξε συμπεριφορά κώδικα αλλά δεν άλλαξε κανένα τεστ (advisory, δεν μπλοκάρει).")
+    return issues, needs_fix
 
 
 def evaluate_review_rules(
@@ -80,42 +139,38 @@ def evaluate_review_rules(
     changed_files: list[str],
     *,
     declared_files: list[str] | None = None,
+    new_files: list[str] | None = None,
+    rewritten_files: list[str] | None = None,
+    goal: str = "",
 ) -> dict[str, Any]:
-    """Run deterministic review rules on changed files and return structured verdict."""
+    """Run deterministic review rules and return BLOCK / FIX / ADVISORY / PASS verdict."""
     files = [_norm(f) for f in (changed_files or []) if _norm(f)]
     declared = {_norm(f) for f in (declared_files or []) if _norm(f)}
-    issues: list[str] = []
-    severity = "PASS"
+    new_set = {_norm(f) for f in (new_files or []) if _norm(f)}
+    rewritten_set = {_norm(f) for f in (rewritten_files or []) if _norm(f)}
 
     if not files:
-        issues.append("Κενή αλλαγή: δεν τροποποιήθηκε κανένα αρχείο.")
-        return {"severity": "FIX", "approved": False, "verdict": "changes_required", "issues": issues}
+        return {
+            "severity": "BLOCK",
+            "approved": False,
+            "verdict": "block",
+            "issues": ["Κενή αλλαγή: δεν τροποποιήθηκε κανένα αρχείο."],
+        }
 
-    if declared:
-        extra = [f for f in files if f not in declared]
-        if extra:
-            severity = _worst(severity, "FIX")
-            issues.append(f"Αρχεία εκτός δηλωμένου στόχου (scope creep): {', '.join(extra[:6])}")
-
-    protected_hit = _find_protected_hits(files, declared)
-    if protected_hit:
+    block_issues = _collect_block_issues(Path(root), files, declared)
+    adv_issues, needs_fix = _collect_advisories(files, new_set, rewritten_set, _goal_requests_new_test(goal))
+    issues = block_issues + adv_issues
+    severity = "PASS"
+    if adv_issues:
+        severity = _worst(severity, "ADVISORY")
+    if needs_fix:
         severity = _worst(severity, "FIX")
-        issues.append(f"Άγγιγμα προστατευμένων μονοπατιών (tests/data/.github): {', '.join(protected_hit[:6])}")
-
-    code_non_test = [f for f in files if Path(f).suffix.casefold() in _CODE_EXTS and not _is_test_path(f)]
-    if code_non_test and not any(_is_test_path(f) for f in files):
-        severity = _worst(severity, "FIX")
-        issues.append("Άλλαξε συμπεριφορά κώδικα αλλά δεν άλλαξε κανένα τεστ.")
-
-    for rel in files:
-        syn_err = _check_syntax_file(Path(root), rel)
-        if syn_err:
-            severity = _worst(severity, "BLOCK")
-            issues.append(syn_err)
+    if block_issues:
+        severity = _worst(severity, "BLOCK")
 
     return {
         "severity": severity,
-        "approved": severity == "PASS",
+        "approved": severity in ("PASS", "ADVISORY"),
         "verdict": _VERDICT_FOR_SEV[severity],
         "issues": issues,
     }
@@ -141,7 +196,7 @@ def merge_review_verdicts(rules_verdict: dict[str, Any], model_verdict: dict[str
     ))
     return {
         "severity": final_sev,
-        "approved": final_sev == "PASS",
+        "approved": final_sev in ("PASS", "ADVISORY"),
         "verdict": _VERDICT_FOR_SEV[final_sev],
         "issues": merged_issues,
     }

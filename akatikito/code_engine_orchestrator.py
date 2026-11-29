@@ -207,18 +207,26 @@ def _extract_subtask_reply(raw_result: str) -> str:
 
 
 def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
-    """Run deterministic review rules + read-only Independent Reviewer subtask and merge verdicts."""
+    """Run deterministic review rules in every mode; add LLM reviewer subtask only in advanced mode."""
     from .review_rules import evaluate_review_rules, merge_review_verdicts
 
     changed = sorted(str(p) for p in (getattr(agent, "_task_writes", set()) or ()) if str(p).strip())
+    new_writes = sorted(str(p) for p in (getattr(agent, "_task_new_writes", set()) or ()) if str(p).strip())
+    rewrites = sorted(str(p) for p in (getattr(agent, "_task_full_rewrites", set()) or ()) if str(p).strip())
     pending = getattr(agent, "_pending_completion", None) or {}
     declared = [str(p).strip() for p in (pending.get("changed_files") or []) if str(p).strip()] or None
-    rules_verdict = evaluate_review_rules(agent.ws.root, changed, declared_files=declared)
-    verify_summary = str(pending.get("evidence") or "")
-    spec = build_review_subtask_spec(getattr(agent, "_current_task", ""), changed, verify_summary=verify_summary)
-    raw = agent._run_subtask(spec["goal"], "ask", declared_files=spec["files"], workload="review")
-    model_verdict = parse_review_verdict(_extract_subtask_reply(raw))
-    verdict = merge_review_verdicts(rules_verdict, model_verdict)
+    goal = str(getattr(agent, "_current_task", "") or "")
+    rules_verdict = evaluate_review_rules(
+        agent.ws.root, changed, declared_files=declared, new_files=new_writes, rewritten_files=rewrites, goal=goal,
+    )
+    if is_advanced_engine(agent.config):
+        verify_summary = str(pending.get("evidence") or "")
+        spec = build_review_subtask_spec(getattr(agent, "_current_task", ""), changed, verify_summary=verify_summary)
+        raw = agent._run_subtask(spec["goal"], "ask", declared_files=spec["files"], workload="review")
+        model_verdict = parse_review_verdict(_extract_subtask_reply(raw))
+        verdict = merge_review_verdicts(rules_verdict, model_verdict)
+    else:
+        verdict = rules_verdict
     round_num = int(getattr(agent, "_review_rounds", 0) or 0) + 1
     result = {
         "approved": bool(verdict.get("approved")),

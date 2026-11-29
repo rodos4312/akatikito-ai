@@ -65,6 +65,8 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent._owner_denied = False
     agent._filesystem_failure = ""
     agent._task_writes, agent._task_reads = set(), set()
+    agent._task_new_writes = set()
+    agent._task_full_rewrites = set()
     agent._task_actions = set()
     agent._task_checks = agent._mutation_generation = 0
     agent._verified_generation = -1
@@ -344,6 +346,16 @@ def _append_step_budget_hint(agent, step: int, content: str) -> str:
     return content
 
 
+def _record_write_paths(agent, name: str, paths: tuple[str, ...] | list[str], result) -> None:
+    agent._task_writes.update(paths)
+    if name == "write_file":
+        if "γράφτηκε νέο αρχείο" in str(result):
+            agent._task_new_writes = getattr(agent, "_task_new_writes", set()) | set(paths)
+        else:
+            agent._task_full_rewrites = getattr(agent, "_task_full_rewrites", set()) | set(paths)
+    agent._mutation_generation += 1
+
+
 def _process_tool_result(agent, call: dict, result, checking: bool, step: int, dirty: bool, feedback: list[str]) -> bool:
     try:
         raw_args = call["arguments"]
@@ -382,8 +394,7 @@ def _process_tool_result(agent, call: dict, result, checking: bool, step: int, d
         agent.context.note_progress()
     if paths:
         dirty = True
-        agent._task_writes.update(paths)
-        agent._mutation_generation += 1
+        _record_write_paths(agent, name, paths, result)
     if checking:
         agent.events.emit("verify_step", step=step, command=agent._last_verify_command)
         command = agent._last_verify_command
@@ -399,19 +410,26 @@ def _process_tool_result(agent, call: dict, result, checking: bool, step: int, d
 
 
 def _maybe_run_code_engine_review(agent, step: int) -> str | None:
-    """Gate complete_task in advanced code-engine mode behind the Independent Reviewer (max 2 rounds)."""
-    from .code_engine_orchestrator import is_advanced_engine, run_independent_review
+    """Gate complete_task with deterministic review rules in every mode (+ LLM reviewer in advanced, max 2 rounds)."""
+    from .code_engine_orchestrator import run_independent_review
 
     pending = getattr(agent, "_pending_completion", None) or {}
     if (
-        not is_advanced_engine(agent.config)
-        or getattr(agent, "_child_depth", 0) > 0
+        getattr(agent, "_child_depth", 0) > 0
         or agent.mode not in ("code", "debug")
         or pending.get("outcome") != "completed"
     ):
         return None
     verdict = run_independent_review(agent, step)
     if verdict.get("approved"):
+        notes = verdict.get("issues") or []
+        if notes:
+            bullets = "\n".join(f"- {item}" for item in notes)
+            agent.messages.append({
+                "role": "user",
+                "content": f"[ΣΗΜΕΙΩΣΗ REVIEW (advisory, δεν μπλοκάρει)]\n{bullets}",
+                "_origin": "internal",
+            })
         return None
     agent._review_rounds = int(getattr(agent, "_review_rounds", 0) or 0) + 1
     agent._pending_completion = None
