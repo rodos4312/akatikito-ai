@@ -6,6 +6,8 @@ pre-wave checkpointing, and the Boomerang Orchestrator prompt contract.
 """
 from __future__ import annotations
 
+import json
+
 from typing import Any
 
 from .editing import check_syntax
@@ -178,14 +180,23 @@ def build_review_subtask_spec(goal: str, changed_files: list[str], verify_summar
 
 
 def parse_review_verdict(text: str) -> dict[str, Any]:
-    """Parse an Independent Reviewer reply into a structured verdict."""
+    """Parse an Independent Reviewer reply into a structured verdict.
+
+    A worker prefix such as ``[model]`` or ``Απάντηση:`` may precede the verdict line; the
+    first line that carries a verdict decides, never a later mention inside the analysis.
+    """
     raw = str(text or "").strip()
     lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-    first = lines[0].upper() if lines else ""
-    if first.startswith("APPROVE") and "CHANGES_REQUIRED" not in first:
+    verdict_line = ""
+    for line in lines[:5]:
+        if line.upper().startswith(("APPROVE", "CHANGES_REQUIRED")):
+            verdict_line = line
+            break
+    if verdict_line.upper().startswith("APPROVE") and "CHANGES_REQUIRED" not in verdict_line.upper():
         return {"approved": True, "verdict": "approve", "issues": []}
     issues: list[str] = []
-    for ln in lines[1:] if first.startswith("CHANGES_REQUIRED") else lines:
+    body = [ln for ln in lines if ln is not verdict_line] if verdict_line else lines
+    for ln in body:
         cleaned = ln.lstrip("-*•0123456789.) ").strip()
         if cleaned:
             issues.append(cleaned)
@@ -194,6 +205,26 @@ def parse_review_verdict(text: str) -> dict[str, Any]:
         "verdict": "changes_required",
         "issues": issues or ([raw[:240]] if raw else ["Κενή απάντηση reviewer."]),
     }
+
+
+def review_answer_text(raw_result: str) -> str:
+    """The reviewer's own words.
+
+    ``run_subtask`` returns its bookkeeping row as JSON, and the reply lives in ``summary``.
+    Reading the envelope as if it were the answer made an ``APPROVE`` verdict parse as
+    ``changes_required`` (first line ``{"id": ...``), blocking work that had passed review.
+    """
+    text = str(raw_result or "").strip()
+    if text.startswith("{"):
+        try:
+            row = json.loads(text)
+        except ValueError:
+            row = None
+        if isinstance(row, dict):
+            summary = str(row.get("summary") or "").strip()
+            if summary:
+                return summary
+    return _extract_subtask_reply(text)
 
 
 def _extract_subtask_reply(raw_result: str) -> str:
@@ -228,11 +259,13 @@ def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
         plan_confirmed=bool(plan.get("confirmed")),
         task_scopes=task_scopes(agent),
     )
+    raw_verdict = ""
     if is_advanced_engine(agent.config):
         verify_summary = str(pending.get("evidence") or "")
         spec = build_review_subtask_spec(goal, changed, verify_summary=verify_summary)
         raw = agent._run_subtask(spec["goal"], "ask", workload="review")
-        model_verdict = parse_review_verdict(_extract_subtask_reply(raw))
+        raw_verdict = str(raw or "")[:8000]
+        model_verdict = parse_review_verdict(review_answer_text(raw))
         verdict = merge_review_verdicts(rules_verdict, model_verdict)
     else:
         verdict = rules_verdict
@@ -242,6 +275,7 @@ def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
         "verdict": str(verdict.get("verdict") or "changes_required"),
         "severity": str(verdict.get("severity") or "FIX"),
         "issues": list(verdict.get("issues") or []),
+        "raw_verdict": raw_verdict,
         "round": round_num,
         "files": changed,
         "step": step,
