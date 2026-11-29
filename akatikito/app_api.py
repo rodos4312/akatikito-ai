@@ -583,10 +583,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         routed = False
         boundary_seq = self.event_seq
         route_err, routed = self._maybe_route_self_upgrade(resolved)
-        if route_err:
-            return route_err
-        if routed:
-            boundary_seq = self.event_seq
+        if route_err: return route_err
+        routed = __import__("akatikito.projects_hub", fromlist=["maybe_auto_isolate_new_project"]).maybe_auto_isolate_new_project(self, resolved, already_routed=routed)
+        if routed: boundary_seq = self.event_seq
         if resolved != text:
             self.agent._pending_owner_goal = resolved
             self.agent.task.begin(resolved, self.agent.messages)

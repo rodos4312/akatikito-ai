@@ -237,3 +237,111 @@ def is_projects_hub_root(project_path: Path | str, settings=None) -> bool:
         return str(current).casefold() == str(hub).casefold()
     except OSError:
         return False
+
+
+
+_SINGLE_PROJECT_MARKERS = frozenset({
+    "pyproject.toml", "package.json", "pubspec.yaml", "Cargo.toml",
+    "go.mod", "pom.xml", "build.gradle", "index.html", "manage.py",
+})
+_NEW_APP_INTENT_RE = re.compile(
+    r"(?:φτιαξ|δημιουργ|σχεδιασ|χτισ|ξεκινησ|γραψ|build|create|make|start)\w*\s+"
+    r"(?:(?:ενα|μια|εναν|νεο|νεα|καινουργι[οα]|a|an|new)\s+){0,3}"
+    r"(?:εφαρμογ|παιχνιδ|προγραμμα|ιστοσελιδ|εργαλει|εργο|project|app|application|game|site|website|tool|bot)\w*",
+    re.IGNORECASE,
+)
+_STAY_HERE_RE = re.compile(
+    r"(?:σε\s+αυτ(?:ον|ο|η)\s+τ(?:ον|ο|ην)\s+(?:φακελο|εργο|project)|"
+    r"εδω\s+μεσα|στο\s+ιδιο\s+(?:εργο|project|φακελο)|"
+    r"\bin\s+this\s+(?:folder|project|directory|repo)\b)",
+    re.IGNORECASE,
+)
+_GREEK_TO_LATIN = str.maketrans({
+    "α": "a", "β": "v", "γ": "g", "δ": "d", "ε": "e", "ζ": "z", "η": "i", "θ": "th",
+    "ι": "i", "κ": "k", "λ": "l", "μ": "m", "ν": "n", "ξ": "x", "ο": "o", "π": "p",
+    "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "y", "φ": "f", "χ": "ch", "ψ": "ps", "ω": "o",
+})
+_SLUG_STOPWORDS = frozenset({
+    "ftiakse", "ftiaxe", "ftiaxo", "ftiaxoume", "dimiourgise", "schediase", "chtise", "xekinise", "grapse",
+    "build", "create", "make", "start",
+    "ena", "mia", "enan", "neo", "nea", "kainourgio", "kainourgia", "new", "for", "gia", "me", "kai", "pou",
+    "na", "thelo", "parakalo", "efarmogi", "paixnidi", "programma", "ergaleio", "ergo", "project", "app",
+    "application", "game", "site", "website", "tool", "the", "and", "with", "that", "this", "mou", "mas",
+    "sto", "sti", "stin", "ton", "tin", "to", "ta", "tis", "tous", "apli", "aplo", "kalo", "oraio",
+})
+
+
+def is_projects_container(path: Path, settings=None) -> bool:
+    """True when `path` is the Projects Hub root or a multi-project parent folder (not a single app)."""
+    try:
+        resolved = Path(path).expanduser().resolve()
+    except OSError:
+        return False
+    if not resolved.is_dir():
+        return False
+    if is_projects_hub_root(resolved, settings):
+        return True
+    try:
+        entries = list(resolved.iterdir())
+    except OSError:
+        return False
+    if any(p.is_file() and p.name in _SINGLE_PROJECT_MARKERS for p in entries):
+        return False
+    sub_dirs = [p for p in entries if p.is_dir() and not p.name.startswith(".") and p.name not in _IGNORED_DIRS]
+    return len(sub_dirs) >= 2
+
+
+def suggest_new_project_name(text: str) -> str:
+    """Derive a clean, safe kebab-case folder name from a new-app user request."""
+    from .intent import normal
+
+    norm = normal(str(text or "")).translate(_GREEK_TO_LATIN)
+    tokens = re.findall(r"[a-z0-9]{2,}", norm)
+    picked = [t for t in tokens if t not in _SLUG_STOPWORDS][:3]
+    base = "-".join(picked) if picked else "new-app"
+    return normalize_project_name(base[:40])
+
+
+def should_auto_isolate_new_project(root: Path, text: str, settings=None) -> bool:
+    """True when a new-app request is sent while connected to a multi-project container folder."""
+    from .intent import normal
+
+    norm = normal(str(text or ""))
+    if not norm or _STAY_HERE_RE.search(norm) or not _NEW_APP_INTENT_RE.search(norm):
+        return False
+    return is_projects_container(root, settings)
+
+
+def _unique_project_slug(hub: Path, base_slug: str) -> str:
+    if not (hub / base_slug).exists():
+        return base_slug
+    for idx in range(2, 50):
+        cand = f"{base_slug}-{idx}"
+        if not (hub / cand).exists():
+            return cand
+    return f"{base_slug}-new"
+
+
+def maybe_auto_isolate_new_project(state: Any, text: str, *, already_routed: bool = False) -> bool:
+    """If user asks for a new app while in a Projects Hub folder, create & switch to an isolated subfolder."""
+    if already_routed:
+        return True
+    agent = getattr(state, "agent", None)
+    if agent is None or getattr(agent, "messages", None):
+        return False
+    root = agent.ws.root
+    if not should_auto_isolate_new_project(root, text, state.settings):
+        return False
+    slug = _unique_project_slug(root, suggest_new_project_name(text))
+    app_root = Path(__file__).resolve().parents[1]
+    try:
+        created = create_project(root, slug, app_root=app_root)
+    except (OSError, ValueError):
+        return False
+    if not str(getattr(state.settings, "projects_root", "") or "").strip():
+        state.settings.projects_root = str(root.resolve())
+    switched = state.switch_project(str(created))
+    if isinstance(switched, dict) and switched.get("error"):
+        return False
+    state.notice = f"📁 Δημιουργήθηκε αυτόματα νέο απομονωμένο έργο: {slug}"
+    return True
