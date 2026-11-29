@@ -9,6 +9,13 @@ from . import modes
 from .agent_routing import apply_model_routing
 from .execution import mutation_paths
 from .intent import implementation_requested, normal, read_only
+from .pacing import (
+    append_note as _append_internal_nudge,
+    is_test_file as _is_test_file,
+    maybe_effort_nudge as _maybe_effort_nudge,
+    maybe_step_budget_nudge as _maybe_step_budget_nudge,
+    note_green_check as _note_green_check,
+)
 from .skills import Skills
 from .tool_spill import spill_large_output
 from .tools import TOOL_SPECS
@@ -68,6 +75,10 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent._task_new_writes = set()
     agent._task_full_rewrites = set()
     agent._task_actions = set()
+    agent._rewrite_counts = {}
+    agent._new_tests = set()
+    agent._green_checks = 0
+    agent._effort_nudged = set()
     agent._task_checks = agent._mutation_generation = 0
     agent._verified_generation = -1
     agent.subtasks = []
@@ -381,9 +392,16 @@ def _record_write_paths(agent, name: str, paths: tuple[str, ...] | list[str], re
     if name == "write_file":
         if "γράφτηκε νέο αρχείο" in str(result):
             agent._task_new_writes = getattr(agent, "_task_new_writes", set()) | set(paths)
+            tests = getattr(agent, "_new_tests", set()) or set()
+            agent._new_tests = tests | {p for p in paths if _is_test_file(p)}
         else:
             agent._task_full_rewrites = getattr(agent, "_task_full_rewrites", set()) | set(paths)
+            counts = getattr(agent, "_rewrite_counts", {}) or {}
+            for path in paths:
+                counts[path] = int(counts.get(path, 0)) + 1
+            agent._rewrite_counts = counts
     agent._mutation_generation += 1
+    _maybe_effort_nudge(agent)
 
 
 def _process_tool_result(agent, call: dict, result, checking: bool, step: int, dirty: bool, feedback: list[str]) -> bool:
@@ -427,16 +445,24 @@ def _process_tool_result(agent, call: dict, result, checking: bool, step: int, d
         _record_write_paths(agent, name, paths, result)
     if checking:
         agent.events.emit("verify_step", step=step, command=agent._last_verify_command)
-        command = agent._last_verify_command
-        ok = result.startswith("returncode=0")
-        if not ok:
-            for sname in getattr(agent, "_used_skills_in_turn", ()):
-                agent._skill_healing_hints.setdefault(sname, "Αποτυχία ελέγχου verify")
-        feedback.append(agent._check_feedback(ok, result, step, command))
-        if ok and command != agent.config.verify_command and agent.config.verify_command:
-            feedback.append(agent._verification_cycle(step))
+        _handle_check_result(agent, result, step, agent._last_verify_command, feedback)
         dirty = False
     return dirty
+
+
+def _handle_check_result(agent, result, step: int, command: str, feedback: list[str]) -> None:
+    """Fold one check result into feedback, healing hints and the pacing counters."""
+    ok = result.startswith("returncode=0")
+    if not ok:
+        for sname in getattr(agent, "_used_skills_in_turn", ()):
+            agent._skill_healing_hints.setdefault(sname, "Αποτυχία ελέγχου verify")
+    feedback.append(agent._check_feedback(ok, result, step, command))
+    if not ok:
+        return
+    if agent.config.verify_command and command == agent.config.verify_command:
+        _note_green_check(agent)
+    elif agent.config.verify_command:
+        feedback.append(agent._verification_cycle(step))
 
 
 def _maybe_run_code_engine_review(agent, step: int) -> str | None:
@@ -591,39 +617,6 @@ def _call_model_with_recovery(agent, request, tools, step: int, attempted: set[s
                 return {"content": early, "tool_calls": []}, {}
 
 
-def _append_internal_nudge(agent, note: str) -> None:
-    """Attach a pacing note to the latest trailing tool result when possible (cache-friendly)."""
-    if agent.messages and agent.messages[-1].get("role") == "tool" and isinstance(agent.messages[-1].get("content"), str):
-        agent.messages[-1]["content"] = agent.messages[-1]["content"].rstrip() + "\n\n" + note
-        return
-    agent.messages.append({"role": "user", "content": note, "_origin": "internal"})
-
-
-def _maybe_step_budget_nudge(agent, step: int, nudged: set[str]) -> None:
-    """Inject concise internal pacing hints at 65% and 85% of the effective step limit so turns finish cleanly."""
-    limit = _current_step_limit(agent)
-    if limit < 10 or agent.mode not in ("code", "debug"):
-        return
-    warn_at = max(6, int(limit * 0.65))
-    wrap_at = max(warn_at + 2, int(limit * 0.85))
-    if step >= wrap_at and "wrap" not in nudged:
-        nudged.add("wrap")
-        _append_internal_nudge(
-            agent,
-            f"[ΤΕΛΙΚΗ ΕΥΘΕΙΑ: βήμα {step}/{limit}] Ολοκλήρωσε τώρα: κάνε μόνο την απαραίτητη "
-            "τελική αλλαγή, τρέξε 1 τελικό έλεγχο και δώσε καθαρή απάντηση στον χρήστη. "
-            "Μην ξεκινάς νέο fine-tuning.",
-        )
-    elif step >= warn_at and "pace" not in nudged:
-        nudged.add("pace")
-        _append_internal_nudge(
-            agent,
-            f"[ΡΥΘΜΟΣ ΒΗΜΑΤΩΝ: βήμα {step}/{limit}] Ομαδοποίησε τις υπόλοιπες αλλαγές "
-            "σε 1-2 edits και απέφυγε επαναληπτικά micro-edits ή πολλαπλά run_command — "
-            "μόλις περάσει ο έλεγχος, κλείσε με την τελική απάντηση.",
-        )
-
-
 def _grace_final_summary(agent, step: int) -> str | None:
     """Give the model one final tool-free grace call on step-limit exhaustion for a clean summary."""
     from .model import ModelError
@@ -761,7 +754,7 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
         aborted = _pre_step_abort(agent, turn_started, step, budget_nudged)
         if aborted is not None:
             return aborted
-        _maybe_step_budget_nudge(agent, step, budget_nudged)
+        _maybe_step_budget_nudge(agent, step, budget_nudged, _current_step_limit(agent))
         request, tools, early = _prepare_step_request(agent, step)
         if early is not None:
             return early
