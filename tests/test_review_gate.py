@@ -9,15 +9,18 @@ from akatikito.review_rules import evaluate_review_rules, merge_review_verdicts
 from akatikito.settings import Settings
 
 
-def test_independent_reviewer_actually_runs_in_advanced_code_engine_turn(tmp_path):
-    """Test 1: Reviewer is invoked in a real advanced code-engine turn, retries on reject, and exposes status."""
+def test_reviewer_runs_in_a_real_turn_and_a_model_objection_is_only_a_note(tmp_path):
+    """Test 1: the reviewer runs in a real advanced turn; its CHANGES_REQUIRED becomes a note.
+
+    A model opinion must not cost a repair round — a working game was rejected twice while every
+    deterministic rule passed.
+    """
     review_calls: list[dict] = []
 
     model = ScriptedModel([
         {"content": "", "tool_calls": [tool_call("write_file", path="app.py", content="def add(a, b):\n    return a + b\n")]},
         {"content": "", "tool_calls": [tool_call("write_file", path="tests/test_app.py", content="def test_add():\n    assert 1 + 1 == 2\n")]},
         {"content": "", "tool_calls": [tool_call("complete_task", outcome="completed", summary="Έτοιμο.", evidence="tests ok")]},
-        {"content": "", "tool_calls": [tool_call("complete_task", outcome="completed", summary="Διορθώθηκε.", evidence="tests ok")]},
     ])
     cfg = Config(auto_mode=False, verify_command=" ", code_engine_mode="advanced", turn_budget_seconds=0)
     agent = Akatikito(str(tmp_path), cfg, model)
@@ -25,20 +28,18 @@ def test_independent_reviewer_actually_runs_in_advanced_code_engine_turn(tmp_pat
 
     def fake_run_subtask(task, mode, **kwargs):
         review_calls.append({"task": task, "mode": mode, "kwargs": kwargs})
-        if len(review_calls) == 1:
-            return "Απάντηση:\nCHANGES_REQUIRED:\n- Λείπει έλεγχος edge case."
-        return "Απάντηση:\nAPPROVE"
+        return "Απάντηση:\nCHANGES_REQUIRED:\n- Λείπει έλεγχος edge case."
 
     agent._run_subtask = fake_run_subtask
 
     ans = agent.chat("Φτιάξε add")
-    assert len(review_calls) == 2
+    assert len(review_calls) == 1
     assert review_calls[0]["mode"] == "ask"
-    assert "Διορθώθηκε." in ans
+    assert "Έτοιμο." in ans
     snap = status_snapshot(Settings(code_engine_mode="advanced"), agent)
     assert snap["last_review"] is not None
     assert snap["last_review"]["approved"] is True
-    assert snap["last_review"]["verdict"] == "approve"
+    assert any("Σημείωση reviewer" in issue for issue in snap["last_review"]["issues"])
 
 
 def test_model_approve_cannot_override_deterministic_rule_violation(tmp_path):

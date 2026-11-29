@@ -245,17 +245,25 @@ def _model_severity(verdict: dict[str, Any]) -> str:
 
 
 def merge_review_verdicts(rules_verdict: dict[str, Any], model_verdict: dict[str, Any]) -> dict[str, Any]:
-    """Merge deterministic rules verdict with model verdict; worst severity always wins."""
+    """The rules decide; the model only annotates.
+
+    A model's CHANGES_REQUIRED used to raise the verdict to FIX and cost repair rounds. Measured
+    case: a working game was rejected twice while every deterministic rule passed. Its findings are
+    kept as notes, so nothing is silenced, but an opinion never blocks a turn.
+    """
     r_sev = str(rules_verdict.get("severity") or ("PASS" if rules_verdict.get("approved") else "FIX"))
-    m_sev = _model_severity(model_verdict or {})
-    final_sev = _worst(r_sev, m_sev)
+    model_issues = [
+        f"Σημείωση reviewer (δεν μπλοκάρει): {str(x).strip()}"
+        for x in ((model_verdict or {}).get("issues") or [])
+        if str(x).strip()
+    ]
     merged_issues = list(dict.fromkeys(
-        [str(x).strip() for x in (rules_verdict.get("issues") or []) if str(x).strip()]
-        + [str(x).strip() for x in ((model_verdict or {}).get("issues") or []) if str(x).strip()]
+        [str(x).strip() for x in (rules_verdict.get("issues") or []) if str(x).strip()] + model_issues
     ))
     return {
-        "severity": final_sev,
-        "approved": final_sev in ("PASS", "ADVISORY"),
-        "verdict": _VERDICT_FOR_SEV[final_sev],
+        "severity": r_sev,
+        "approved": r_sev in ("PASS", "ADVISORY"),
+        "verdict": _VERDICT_FOR_SEV[r_sev],
         "issues": merged_issues,
+        "model_severity": _model_severity(model_verdict or {}),
     }
