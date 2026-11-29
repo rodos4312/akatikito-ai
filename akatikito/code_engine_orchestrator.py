@@ -161,11 +161,27 @@ def architect_prompt_block(config: Any, mode: str, child_depth: int = 0) -> str:
     )
 
 
-def build_review_subtask_spec(goal: str, changed_files: list[str], verify_summary: str = "") -> dict[str, Any]:
+def build_review_subtask_spec(
+    goal: str, changed_files: list[str], verify_summary: str = "", packet: str = ""
+) -> dict[str, Any]:
     """Build a MEU-style read-only Independent Reviewer subtask spec for changed files."""
     files = [str(f).strip() for f in (changed_files or []) if str(f).strip()][:12]
     file_list = ", ".join(files) if files else "(τρέξε git_status_diff)"
     verify_note = f"\nΑποτέλεσμα ελέγχων: {verify_summary.strip()[:400]}" if str(verify_summary or "").strip() else ""
+    if packet.strip():
+        return {
+            "mode": "ask",
+            "files": [],
+            "goal": (
+                f"Independent Code Review για τον στόχο: {str(goal or '').strip()[:300]}\n"
+                f"Αλλαγμένα αρχεία: {file_list}{verify_note}\n\n"
+                "Οι αλλαγές είναι έτοιμες παρακάτω ως diff. ΜΗΝ ανοίξεις αρχεία — κρίνε ΜΟΝΟ το diff·\n"
+                "αν σου λείπει πλαίσιο, ζήτα συγκεκριμένες γραμμές αντί να διαβάσεις όλο το αρχείο.\n\n"
+                f"{packet.strip()}\n\n"
+                "Έλεγξε: bugs, edge cases, regressions, ασφάλεια, ελλείψεις tests. Μην επεξεργαστείς τίποτα. "
+                "Κλείσε ΑΥΣΤΗΡΑ με την πρώτη γραμμή 'APPROVE' ή 'CHANGES_REQUIRED:' ακολουθούμενη από bullets."
+            ),
+        }
     return {
         "mode": "ask",
         "files": files,
@@ -262,7 +278,10 @@ def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
     raw_verdict = ""
     if is_advanced_engine(agent.config):
         verify_summary = str(pending.get("evidence") or "")
-        spec = build_review_subtask_spec(goal, changed, verify_summary=verify_summary)
+        from .review_packet import build_change_packet
+
+        packet = build_change_packet(agent, changed)
+        spec = build_review_subtask_spec(goal, changed, verify_summary=verify_summary, packet=packet)
         raw = agent._run_subtask(spec["goal"], "ask", workload="review")
         raw_verdict = str(raw or "")[:8000]
         model_verdict = parse_review_verdict(review_answer_text(raw))
