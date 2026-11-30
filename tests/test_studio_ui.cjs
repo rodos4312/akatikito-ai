@@ -199,6 +199,15 @@ vm.runInContext(studioCode, context);
   assert(dump.includes('Καρφιτσωμένα'), 'Pinned section must render');
   assert(dump.includes('Έργα'), 'Projects section must render');
   assert(dump.includes('Εμφάνιση περισσότερων (+1)'), 'Show more button must render for >5 chats');
+  const flatBox = makeEl('div', 'sessions-flat');
+  context.StudioUI.renderFlatSessions(flatBox, sampleSessions, {
+    currentSession: 's2', currentProject: '/p/beta',
+    onOpen: () => {}, onPin: () => {}, onDelete: () => {},
+  });
+  const flatDump = textDump(flatBox);
+  assert(flatDump.includes('Συνομιλίες'), 'Flat sessions list must render Conversations header');
+  assert(!flatDump.includes('Έργα'), 'Flat sessions list must NOT render project folder headers');
+  assert(flatDump.includes('Chat A1') && flatDump.includes('Chat B1'), 'Flat list must show all chats');
   const classDump = (n) => (n.className || '') + '|' + (n.children || []).map(classDump).join('|');
   const clsAll = classDump(sessBox);
   assert(clsAll.includes('sess-spin'), 'Running session must render spinner');

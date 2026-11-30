@@ -76,7 +76,7 @@ async function loadSessions() {
       await newSession({keepProject: true});
     },
   };
-  if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderGroupedSessions === 'function') { StudioUI.renderGroupedSessions(box, visible, ctx); return; }
+  if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderFlatSessions === 'function') { StudioUI.renderFlatSessions(box, visible, ctx); return; }
   for (const s of visible) {
     const row = document.createElement("div"); row.className = "sess";
     const open = document.createElement("button"); open.className = "btn"; open.textContent = s.title; open.onclick = () => ctx.onOpen(s, s.source?.platform || 'desktop');

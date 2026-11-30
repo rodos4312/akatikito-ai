@@ -620,6 +620,29 @@
     box.appendChild(wrap);
   }
 
+  function renderFlatSessions(box, sessions, ctx) {
+    if (root.SessionTabsUI && typeof root.SessionTabsUI.syncOpenTabs === 'function') {
+      root.SessionTabsUI.syncOpenTabs(ctx.currentSession || '', ctx.currentProject || '', sessions);
+    }
+    box.replaceChildren();
+    const pinned = sessions.filter((s) => s.pinned);
+    const regular = sessions.filter((s) => !s.pinned);
+    if (pinned.length) {
+      const ph = document.createElement('div');
+      ph.className = 'sess-sec-hdr';
+      ph.textContent = 'Καρφιτσωμένα';
+      box.appendChild(ph);
+      for (const s of pinned) box.appendChild(makeSessionRow(s, ctx));
+    }
+    if (regular.length) {
+      const ch = document.createElement('div');
+      ch.className = 'sess-sec-hdr';
+      ch.textContent = 'Συνομιλίες';
+      box.appendChild(ch);
+      for (const s of regular) box.appendChild(makeSessionRow(s, ctx));
+    }
+  }
+
   function renderGroupedSessions(box, sessions, ctx) {
     if (root.SessionTabsUI && typeof root.SessionTabsUI.syncOpenTabs === 'function') {
       root.SessionTabsUI.syncOpenTabs(ctx.currentSession || '', ctx.currentProject || '', sessions);
@@ -732,6 +755,7 @@
     stopBackgroundService,
     openIssueReport,
     organizeSidebarLayout,
+    renderFlatSessions,
     renderGroupedSessions,
     isSidebarCollapsed: () => sidebarCollapsed,
     activeSettingsPane: () => activeSettingsPane,

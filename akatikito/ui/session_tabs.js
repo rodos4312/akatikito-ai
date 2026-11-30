@@ -176,10 +176,10 @@
     add.type = 'button';
     add.className = 'sess-tab-add';
     add.textContent = '＋';
-    add.title = 'Νέα συνομιλία';
+    add.title = 'Νέα συνομιλία στο ίδιο έργο';
     add.onclick = () => {
       stashCurrentDraft();
-      if (typeof root.newSession === 'function') root.newSession();
+      if (typeof root.newSession === 'function') root.newSession({ keepProject: true });
     };
     bar.appendChild(add);
   }
