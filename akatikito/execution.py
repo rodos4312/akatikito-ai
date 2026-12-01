@@ -1,13 +1,10 @@
 """Read-only tool scheduling. All policy and bookkeeping stay on the caller thread."""
 from __future__ import annotations
 import json
-from .network_tools import READ_TOOLS
+from .tool_meta import PARALLEL_READ_TOOLS
 
-PARALLEL_READS = frozenset((
-    'list_files', 'read_file', 'read_symbol', 'search_in_file', 'search_project',
-    'find_relevant_files', 'find_references', 'lint_check', 'smoke_check',
-    'search_documents', 'file_operation_history', *READ_TOOLS,
-))
+# Μία δήλωση στο `tool_meta.PARALLEL_READ_TOOLS`· εδώ κρατάμε το παλιό όνομα για τους καλούντες.
+PARALLEL_READS = PARALLEL_READ_TOOLS
 
 
 def mutation_paths(name, args, result):

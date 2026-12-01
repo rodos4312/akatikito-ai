@@ -15,12 +15,33 @@ from .events import Events
 from .model import OpenAIModel, ModelStopped
 from .streaming import DeltaBatcher
 from .execution import arguments as call_arguments, read_resource
-from .repair import RepairState, verification_blocker
+from .repair import GREEN_DONE_HINT, RepairState, verification_blocker
 from .task_state import TaskState
 from .tools import dispatch
 from .workspace import Workspace, detect_verify
 from . import agent_prompts as _prompts
 from .agent_prompts import SYSTEM_PROMPT
+
+
+def _inconclusive_check(output: str) -> bool:
+    """True όταν η έξοδος ελέγχου δεν περιέχει τίποτα εκτός από τον κωδικό εξόδου.
+
+    Ένα φίλτρο με λάθος κωδικοσελίδα (ελληνικά σε findstr) δίνει exit 1 με κενή έξοδο,
+    ενώ ο έλεγχος περνά. Χωρίς αυτόν τον διαχωρισμό, ο agent μπαίνει σε κύκλο διόρθωσης.
+    """
+    import re
+
+    text = str(output or "").strip()
+    if not text:
+        return True
+    for marker in ("(καμία έξοδος)", "(no output)", "[no output]"):
+        text = text.replace(marker, "")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return True
+    if any(re.match(r"^returncode=0(?:\s|$)", line) for line in lines):
+        return False  # καθαρή επιτυχία, όχι ασάφεια
+    return all(re.match(r"^returncode=\d+$", line) for line in lines)
 
 
 class Akatikito:
@@ -407,11 +428,22 @@ class Akatikito:
             self._verify_failures = 0
             if was_repairing:
                 self.events.emit("repair", phase="passed", text="Η διόρθωση επαληθεύτηκε από τον ίδιο έλεγχο.")
-            return "[ΑΥΤΟΜΑΤΟΣ ΕΛΕΓΧΟΣ] πέρασε=True\n" + output
+            # Η υπενθύμιση εκεί που παίρνεται η απόφαση: η οδηγία του system prompt ξεχνιόταν και μετά τα πράσινα
+            # tests γίνονταν 5 περιττές κινήσεις, ~40% του κόστους (δοκιμή 2026-12-01).
+            done_hint = GREEN_DONE_HINT if getattr(self, "_task_writes", None) else ""
+            return "[ΑΥΤΟΜΑΤΟΣ ΕΛΕΓΧΟΣ] πέρασε=True\n" + output + done_hint
         if '[OWNER_DENIED]' in output:
             self._owner_denied=True
             self._trusted_blocker = output
             return '[ΑΥΤΟΜΑΤΟΣ ΕΛΕΓΧΟΣ] Δεν εκτελέστηκε: ' + output
+        if _inconclusive_check(output):
+            # Έξοδος μόνο με exit code και καθόλου περιεχόμενο: το πιο συχνό αίτιο είναι
+            # φίλτρο με λάθος κωδικοσελίδα (π.χ. `| findstr /C:"πέρασαν"`), όχι πραγματική αποτυχία.
+            # Δεν μπαίνουμε σε κύκλο διόρθωσης που απαιτεί αλλαγή αρχείου για να ξανατρέξει έλεγχος.
+            self.events.emit("verify", ok=False, output=output, step=step)
+            return ("[ΕΛΕΓΧΟΣ ΧΩΡΙΣ ΣΥΜΠΕΡΑΣΜΑ] Ο έλεγχος επέστρεψε μη μηδενικό exit code αλλά "
+                    "καθόλου έξοδο. Τρέξε την κανονική εντολή ελέγχου χωρίς φίλτρα "
+                    "(χωρίς `| findstr` ή `| grep`) και ανέφερε το πραγματικό αποτέλεσμα.")
         if "record_diagnosis" in self._turn_tools:
             self._set_mode("debug", reason="απέτυχε ο έλεγχος — αυτόματη διάγνωση")
         feedback = self.repair.failed(output)

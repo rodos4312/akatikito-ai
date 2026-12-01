@@ -71,4 +71,4 @@ def test_review_slash_command_expands_to_structured_review_prompt(tmp_path):
     user_blob = "\n".join(str(m.get("content", "")) for m in seen_calls[0] if m.get("role") == "user")
     assert "CODE REVIEW /review" in user_blob
     assert "auth.py" in user_blob
-    assert "git_status_diff" in user_blob
+    assert "git_status_diff" not in user_blob and "στοχευμένα" in user_blob  # ο ελεγκτής δεν έχει git εργαλείο

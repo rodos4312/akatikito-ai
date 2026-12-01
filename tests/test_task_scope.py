@@ -26,7 +26,7 @@ def test_two_subfolders_locks_to_first_and_plan_excludes_other(tmp_path):
     plan = build_task_plan(agent, "Διόρθωσε το handle_order")
     assert plan["files"] == ["app_a/main.py"]
     assert all(not f.startswith("app_b/") for f in plan["files"])
-    assert "Πλάνο εργασίας (φάκελος: app_a):" in format_task_plan_line(plan)
+    assert "Πιθανά σχετικά αρχεία (φάκελος: app_a):" in format_task_plan_line(plan)
 
 
 def test_nested_src_and_tests_under_same_app_have_zero_findings(tmp_path):

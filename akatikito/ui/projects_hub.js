@@ -199,10 +199,19 @@
     menu.style.display = 'flex';
   }
 
+  /** Αντικαθιστά emoji με SVG όταν υπάρχει το sprite. */
+  function paintGlyph(node, name, size) {
+    const glyph = window.Icons ? window.Icons.use(name, size) : null;
+    if (!glyph) return;
+    node.textContent = '';
+    node.appendChild(glyph);
+  }
+
   function makeRowActions(entry) {
     const box = el('span', { className: 'pro-tree-actions' });
     if (entry.type === 'dir') {
       const openProj = el('button', { type: 'button', className: 'pro-tree-act', tabindex: '-1', title: msg('openActive') }, '↗');
+      paintGlyph(openProj, 'external', 12);
       openProj.onclick = (e) => {
         e?.stopPropagation?.();
         window.switchProjectTo?.(joinProjectPath(activeProjectPath, entry.path));
@@ -210,10 +219,18 @@
       box.appendChild(openProj);
     } else {
       const att = el('button', { type: 'button', className: 'pro-tree-act', tabindex: '-1', title: msg('attach') }, '@');
+      paintGlyph(att, 'attach', 12);
       att.onclick = (e) => { e?.stopPropagation?.(); insertPathToChat(entry.path); };
       box.appendChild(att);
+      if (/\.html?$/i.test(entry.name || '')) {
+        const run = el('button', { type: 'button', className: 'pro-tree-act', tabindex: '-1', title: 'Άνοιγμα σελίδας' }, '🌐');
+        paintGlyph(run, 'globe', 12);
+        run.onclick = (e) => { e?.stopPropagation?.(); window.PageDock?.open?.(entry.path) || window.IconBar?.open?.(entry.path); };
+        box.appendChild(run);
+      }
     }
     const rev = el('button', { type: 'button', className: 'pro-tree-act', tabindex: '-1', title: msg('reveal') }, '📂');
+    paintGlyph(rev, 'reveal', 12);
     rev.onclick = (e) => { e?.stopPropagation?.(); window.openFileInOs?.(entry.path, true); };
     box.appendChild(rev);
     return box;
@@ -330,6 +347,25 @@
     }
   }
 
+  /** Εικονίδιο + όνομα γραμμής· SVG όταν υπάρχει το sprite, αλλιώς emoji. */
+  function rowLabelParts(entry, isDir, isOpen) {
+    const iconHolder = el('span', { className: 'pro-tree-ico' });
+    const glyph = window.Icons ? window.Icons.use(isDir ? 'folder' : 'file', 15) : null;
+    if (glyph) iconHolder.appendChild(glyph);
+    else iconHolder.textContent = fileIcon(entry.name, isDir, isOpen);
+    return [
+      el('span', { className: 'pro-tree-chev' }, isDir ? (isOpen ? '▾' : '▸') : ''),
+      iconHolder,
+      el('span', { className: 'pro-tree-name' }, entry.name),
+    ];
+  }
+
+  /** Σημάδι αλλαγής (U/M) όταν το αρχείο άλλαξε σε αυτή τη δουλειά. */
+  function appendChangeBadge(row, kind) {
+    if (!kind) return;
+    row.appendChild(el('span', { className: 'pro-tree-badge' }, kind === 'added' ? 'U' : 'M'));
+  }
+
   function renderTreeNode(container, entry, depth, focusTracker) {
     const isDir = entry.type === 'dir';
     const isOpen = isDir && openDirs.has(entry.path);
@@ -350,12 +386,8 @@
     if (isDir) attrs['aria-expanded'] = isOpen ? 'true' : 'false';
 
     const row = el('div', attrs);
-    row.append(
-      el('span', { className: 'pro-tree-chev' }, isDir ? (isOpen ? '▾' : '▸') : ''),
-      el('span', { className: 'pro-tree-ico' }, fileIcon(entry.name, isDir, isOpen)),
-      el('span', { className: 'pro-tree-name' }, entry.name),
-    );
-    if (kind) row.appendChild(el('span', { className: 'pro-tree-badge' }, kind === 'added' ? 'U' : 'M'));
+    row.append(...rowLabelParts(entry, isDir, isOpen));
+    appendChangeBadge(row, kind);
     row.appendChild(makeRowActions(entry));
     row.onclick = () => onRowClick(entry, false);
     row.onkeydown = (e) => onTreeKeyDown(e, entry, row);
@@ -572,17 +604,18 @@
     const bar = el('div', { className: 'pro-explorer-bar' });
     bar.appendChild(el('span', { id: 'pro-explorer-title', className: 'pro-explorer-title' }, msg('project')));
     const btns = el('div', { className: 'pro-explorer-btns' });
-    const mkBtn = (id, ico, key, fn) => {
+    const mkBtn = (id, ico, key, fn, iconName) => {
       const b = el('button', { id, type: 'button', className: 'pro-icon-btn', title: msg(key) }, ico);
+      if (iconName) paintGlyph(b, iconName, 14);
       b.onclick = fn;
       return b;
     };
     btns.append(
-      mkBtn('btn-sidebar-new-proj', '＋', 'newProjTip', () => toggleNewProjectForm()),
-      mkBtn('btn-tree-refresh', '↻', 'refreshTip', () => refreshTree()),
+      mkBtn('btn-sidebar-new-proj', '＋', 'newProjTip', () => toggleNewProjectForm(), 'folder'),
+      mkBtn('btn-tree-refresh', '↻', 'refreshTip', () => refreshTree(), 'refresh'),
       mkBtn('btn-tree-collapse', '⊟', 'collapseTip', collapseAllDirs),
-      mkBtn('btn-tree-explorer', '📂', 'explorerTip', openActiveInExplorer),
-      mkBtn('btn-projects-root', '⚙️', 'homeTip', changeProjectsRoot),
+      mkBtn('btn-tree-explorer', '📂', 'explorerTip', openActiveInExplorer, 'external'),
+      mkBtn('btn-projects-root', '⚙️', 'homeTip', changeProjectsRoot, 'gear'),
     );
     bar.appendChild(btns);
 
@@ -710,6 +743,18 @@
     loadDir,
     boot,
   };
+
+  // Δημόσια πρόσβαση για τη μπάρα εικονιδίων και για ανανέωση όταν ξαναπαίρνει focus το παράθυρο.
+  window.ProjectTree = { refresh: refreshTree };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    let lastFocusAt = 0;
+    window.addEventListener('focus', () => {
+      const now = Date.now();
+      if (now - lastFocusAt < 800) return;
+      lastFocusAt = now;
+      refreshTree();
+    });
+  }
 
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

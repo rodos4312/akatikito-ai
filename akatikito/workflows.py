@@ -6,19 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-READS = {
-    "list_files", "read_file", "search_in_file", "search_project", "read_document",
-    "web_search", "web_fetch", "browser_fetch", "web_news", "youtube_transcript",
-    "github_search", "github_read", "github_issues", "list_reminders", "list_memory",
-    "list_skills", "search_past_sessions", "git_status_diff",
-}
-ACTIONS = {
-    "add_reminder", "done_reminder",
-    "create_word_document", "create_excel_sheet", "create_pdf_document",
-}
-DOCUMENT_ACTIONS = {
-    "create_word_document", "create_excel_sheet", "create_pdf_document", "convert_data_file",
-}
+from .tool_meta import READ_TOOLS as READS, ACTION_TOOLS as ACTIONS, DOCUMENT_ACTION_TOOLS as DOCUMENT_ACTIONS
 PAGING_KEYS = {
     "start", "end", "start_line", "max_lines", "start_char",
     "max_chars", "length", "limit", "max_entries", "max_files",

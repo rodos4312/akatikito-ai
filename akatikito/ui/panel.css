@@ -1,0 +1,172 @@
+/* ---------------------------------------------------------------------------
+   Μηχανή UI, Φάση 2: πάνελ Αρχείων και κεφαλίδα.
+   Μία κλίμακα: κείμενο 11 / 12.5 / 14, ύψη ελέγχων 28px, γραμμές δέντρου 30px,
+   ακτίνες 8/10/12. Φορτώνεται τελευταίο ώστε να υπερισχύει των παλιών κανόνων.
+   --------------------------------------------------------------------------- */
+
+/* Το πλάτος το ορίζει η υπάρχουσα διάταξη και το σύρσιμο (panel-resizer).
+   Εδώ μόνο ρυθμός: κενά και περιθώρια, χωρίς width/max-width. */
+#files-panel {
+  gap: 10px;
+  padding: 0 0 10px;
+}
+
+/* Κεφαλίδα πάνελ */
+#files-panel .files-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 46px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-2);
+}
+#files-panel .files-heading h2 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+#files-panel .files-heading .hint {
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  background: var(--panel2);
+  border-radius: var(--radius-pill);
+  padding: 1px 7px;
+  font-weight: 500;
+}
+#files-panel .files-heading .icon-bar { margin-left: auto; }
+
+/* Κουμπιά ελέγχου (μπάρα + κεφαλίδα + dock) */
+#files-panel .icon-bar-btn,
+#files-panel #page-dock-head .btn,
+#files-panel .files-heading > .btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--dim);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+#files-panel .icon-bar-btn:hover:not(:disabled),
+#files-panel #page-dock-head .btn:hover:not(:disabled),
+#files-panel .files-heading > .btn:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+#files-panel .icon-bar-btn.active {
+  background: var(--panel2);
+  border-color: var(--border);
+  color: var(--accent);
+}
+#files-panel .icon-bar-btn:focus-visible,
+#files-panel .files-heading > .btn:focus-visible,
+#files-panel #page-dock-head .btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Περιεχόμενο πάνελ: ίδιο εσωτερικό περιθώριο παντού */
+#files-panel > #files-root,
+#files-panel > div,
+#files-panel > details,
+#files-panel > #project-tree-box,
+#files-panel > #page-dock { margin-left: var(--space-4); margin-right: var(--space-4); }
+#files-panel > #files-root { font-size: var(--fs-sm); color: var(--dim); }
+
+/* Κουμπιά ενεργειών */
+#files-panel button.btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+#files-panel button.btn:hover { background: var(--panel-hover); }
+#files-panel button.btn { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#files-panel > div > button.btn { flex: 1 1 0; justify-content: center; }
+
+/* Δέντρο: γραμμή 30px, καθαρή επιλογή, ενέργειες μόνο στο hover */
+#files-panel .pro-tree-row {
+  height: 30px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  transition: background var(--dur) var(--ease);
+}
+#files-panel .pro-tree-row:hover { background: var(--panel-hover); }
+#files-panel .pro-tree-row.selected {
+  background: var(--panel2);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+#files-panel .pro-tree-chev { width: 14px; font-size: 11px; line-height: 1; color: var(--dim); opacity: 0.85; text-align: center; }
+#files-panel .pro-tree-row:hover .pro-tree-chev { opacity: 1; }
+#files-panel .pro-tree-ico .i { width: 14px; height: 14px; }
+#files-panel .pro-tree-ico { color: var(--dim); display: inline-flex; }
+#files-panel .pro-tree-actions { opacity: 0; transition: opacity var(--dur) var(--ease); }
+#files-panel .pro-tree-row:hover .pro-tree-actions,
+#files-panel .pro-tree-row.selected .pro-tree-actions,
+#files-panel .pro-tree-row:focus-within .pro-tree-actions { opacity: 1; }
+#files-panel .pro-tree-act {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--dim);
+  cursor: pointer;
+}
+#files-panel .pro-tree-act:hover { background: var(--panel2); color: var(--text); }
+
+/* Πτυσσόμενες ενότητες */
+#files-panel details > summary {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  padding: var(--space-2) 0;
+}
+
+/* Dock: κεφαλίδα 30px, ίδιες ακτίνες */
+#files-panel #page-dock { border-radius: var(--radius-md); }
+#files-panel #page-dock-head {
+  height: 30px;
+  padding: 0 var(--space-3);
+  font-size: 11.5px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+#files-panel #page-dock-path { color: var(--dim); }
+#files-panel #page-dock-pick { height: 24px; border-radius: var(--radius-sm); }
+#files-panel #page-dock-handle { background: transparent; }
+#files-panel #page-dock-handle::after { background: var(--border); opacity: 1; }
+
+/* Λαβή σύρσιμου: ΔΕΝ ζωγραφίζει δική της γραμμή.
+   Η μόνη γραμμή είναι το border-left του πάνελ· όταν σέρνεις ή περνάς πάνω της,
+   αλλάζει χρώμα σε accent. Έτσι δεν υπάρχει περίπτωση να μη «ενώνονται». */
+#files-panel { position: relative; }
+#files-panel .panel-resizer {
+  width: 12px;
+  background: transparent;
+}
+#files-panel .panel-resizer.left { left: -6px; }
+#files-panel .panel-resizer.right { right: -6px; }
+#files-panel .panel-resizer::after { content: none; }
+#files-panel:has(.panel-resizer:hover),
+#files-panel:has(.panel-resizer.dragging) { border-left-color: var(--accent); }
+/* Τα πτυσσόμενα πάνελ της στήλης (Συντήρηση, Υγεία & Αντίγραφα κ.λπ.) ΔΕΝ πρέπει να
+   συμπιέζονται από το flex: αλλιώς ανοίγουν σε ύψος 24px, τα κουμπιά τους πέφτουν έξω
+   από το ορατό και δεν πατιούνται. Με flex-shrink:0 η στήλη κυλάει κανονικά. */
+#view-sess > details.set-group { flex: 0 0 auto; }
+#view-sess { overflow-y: auto; scrollbar-width: thin; }

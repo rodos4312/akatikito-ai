@@ -542,31 +542,17 @@
     open.textContent = (source === 'desktop' ? '' : `[${source}] `) + (s.title || 'Συνομιλία');
     open.title = s.project ? `${s.title || ''}\n${s.project}` : (s.title || '');
     open.onclick = () => ctx.onOpen(s, source);
-    const pin = document.createElement('button');
-    pin.className = 'btn sess-act';
-    pin.textContent = s.pinned ? '📌' : '📍';
-    pin.title = s.pinned ? 'Ξεκαρφίτσωμα' : 'Καρφίτσωμα στην κορυφή';
-    pin.onclick = () => ctx.onPin(s);
-    const del = document.createElement('button');
-    del.className = 'btn del sess-act';
-    del.textContent = '🗑';
-    if (source !== 'desktop') {
-      del.disabled = true;
-      del.title = 'Νέα συνομιλία με /new στο κανάλι';
-    }
-    const ren = document.createElement('button');
-    ren.className = 'btn sess-act';
-    ren.title = 'Μετονομασία συνομιλίας';
-    ren.textContent = '✏️';
-    ren.onclick = () => ctx.onRename && ctx.onRename(s);
-    del.onclick = () => ctx.onDelete(s);
+    const more = (root.SessionMenu && root.SessionMenu.button)
+      ? root.SessionMenu.button(s, ctx)
+      : null;
     const statusDot = s.running
       ? Object.assign(document.createElement('span'), { className: 'sess-spin', title: 'Εκτελείται στο παρασκήνιο' })
       : s.unread
         ? Object.assign(document.createElement('span'), { className: 'sess-unread', title: 'Νέα απάντηση' })
         : null;
-    if (statusDot) row.append(open, statusDot, pin, ren, del);
-    else row.append(open, pin, ren, del);
+    if (statusDot) row.append(open, statusDot);
+    else row.append(open);
+    if (more) row.append(more);
     return row;
   }
 

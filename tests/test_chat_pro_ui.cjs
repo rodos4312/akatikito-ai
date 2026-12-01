@@ -92,6 +92,7 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/file_cards.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/chat_pro.js'), 'utf8'), ctx);
 
 const { ChatPro } = ctx;
@@ -194,5 +195,35 @@ assert.equal(apiCalls.at(-1).url, '/api/compact');
 assert.equal(apiCalls.at(-1).body.use_llm, true);
 assert.equal(ChatPro.appendTrailStep(chat, 'compacted', { before_chars: 120000, after_chars: 12000, saved_pct: 90, reason: 'auto' }), true);
 ChatPro.resetTrail();
+
+// 6. Κάρτες σχεδίου/υπο-εργασιών: φεύγουν όταν τελειώσει η δουλειά, και το × τις κλείνει
+const taskPanel = document.getElementById('task-panel');
+const subPanel = document.getElementById('subtask-panel');
+const doneTodos = [{ text: 'Step 1', status: 'done' }, { text: 'Step 2', status: 'done' }];
+const doneSubs = [{ task: 'Independent Code Review\nlong diff...', status: 'complete' }];
+ChatPro.syncStatus({ busy: true, todos: doneTodos, subtasks: doneSubs });
+assert.equal(taskPanel.children.length, 1, 'all-done plan stays visible while the agent is still working');
+assert.equal(subPanel.children.length, 1, 'finished subtask stays visible while the agent is still working');
+ChatPro.syncStatus({ busy: false, todos: doneTodos, subtasks: doneSubs });
+assert.equal(taskPanel.children.length, 0, 'all-done plan card closes itself when the work ends');
+assert.equal(subPanel.children.length, 0, 'subtask card closes when nothing runs and the agent is idle');
+const openTodos = [{ text: 'Step 1', status: 'done' }, { text: 'Step 2', status: 'pending' }];
+ChatPro.syncStatus({ busy: false, todos: openTodos, subtasks: [] });
+assert.equal(taskPanel.children.length, 1, 'unfinished plan stays so the user sees what is left');
+const close = taskPanel.children[0].children[0].children.find((c) => c.className === 'pro-dock-close');
+assert(close, 'plan card has a close button');
+close.onclick({ stopPropagation() {} });
+assert.equal(taskPanel.children.length, 0, 'close button hides the plan card');
+ChatPro.syncStatus({ busy: false, todos: openTodos, subtasks: [] });
+assert.equal(taskPanel.children.length, 0, 'a dismissed card stays closed while its content is the same');
+ChatPro.syncStatus({ busy: true, todos: [{ text: 'New task', status: 'in_progress' }], subtasks: [] });
+assert.equal(taskPanel.children.length, 1, 'a new plan shows again');
+const busyHead = taskPanel.children[0].children[0];
+assert(!/σταμάτησε/.test(busyHead.children[1].textContent), 'a running plan does not say stopped');
+ChatPro.syncStatus({ busy: false, todos: [{ text: 'Stuck step', status: 'in_progress' }], subtasks: [] });
+const idleCard = taskPanel.children[0];
+assert(/σταμάτησε/.test(idleCard.children[0].children[1].textContent), 'an idle unfinished plan says stopped');
+const idleRow = idleCard.children[2].children[0];
+assert.equal(idleRow.children[0].textContent, '⏸', 'the in-progress step shows paused when the agent is idle');
 
 console.log('CHAT PRO UI OK');

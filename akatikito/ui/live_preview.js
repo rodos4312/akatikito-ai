@@ -75,6 +75,10 @@
     if (mobBtn) mobBtn.className = isMob ? 'btn primary' : 'btn';
   }
 
+  function currentPreviewPath() {
+    return previewHtmlPath || '';
+  }
+
   function openLivePreview(relPath) {
     if (!relPath || typeof document === 'undefined' || !document.body) return;
     let overlay = byId('live-preview-overlay');
@@ -178,7 +182,7 @@
     }
   }
 
-  root.LivePreviewUI = { syncPreviewPill, openLivePreview, attachInlineImages, extractLocalImages, patchHooks };
+  root.LivePreviewUI = { syncPreviewPill, openLivePreview, current: currentPreviewPath, attachInlineImages, extractLocalImages, patchHooks };
   if (typeof document !== 'undefined' && document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', patchHooks, { once: true });
   } else {

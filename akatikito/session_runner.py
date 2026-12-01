@@ -432,6 +432,15 @@ def run_chat_turn(
         if created and state.agent is run_agent:
             state.suggested_project_focus = created
             state.push("project_focus_suggested", **created)
+        # Μια γνώση που βρέθηκε και δούλεψε δεν χάνεται: γίνεται συνταγή του έργου.
+        try:
+            from .turn_lessons import capture as capture_lesson
+            lesson = capture_lesson(run_agent)
+            if lesson:
+                state.notice = f"🧠 Καταγράφηκε γνώση: {lesson['name']}"
+                state.push("lesson_saved", **lesson)
+        except Exception:  # quality: allow BLE001 — η καταγραφή δεν σπάει ποτέ τον γύρο
+            lesson = None
     except Exception as exc:  # quality: allow BLE001 — turn boundary reports any failure cleanly to UI
         finish_run_for_agent(state, run_agent, answer=None, err=f"{type(exc).__name__}: {exc}", meta={})
     finally:

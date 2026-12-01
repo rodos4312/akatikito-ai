@@ -8,7 +8,7 @@ async function _renameSession(s) { const t = prompt("Νέο όνομα συνο�
 async function newSession(opts) {
   const s = await api("/api/session/new", opts && opts.keepProject ? {keep_project: true} : {});
   if (s.error) { showNotice("err", s.error); return; }
-  clearStream(); clearFileView(); chat.innerHTML = "";
+  clearStream(); ChatPro.resetTrail(); clearFileView(); chat.innerHTML = "";
   lastSeq = s.last_seq || lastSeq;
   updateBadges(s);
   await loadSessions();
@@ -53,7 +53,7 @@ async function loadSessions() {
       connected = st.connected;
       lastSeq = st.last_seq || lastSeq;
       if (typeof applyOpenedSession === 'function') { await applyOpenedSession(st); return; }
-      clearStream(); clearFileView(); chat.innerHTML = "";
+      clearStream(); ChatPro.resetTrail(); clearFileView(); chat.innerHTML = "";
       renderTranscript(st.transcript || []);
       updateBadges(st);
       await loadSessions();
@@ -64,7 +64,7 @@ async function loadSessions() {
       if (!confirm("Να διαγραφεί η συνομιλία «" + s.title + "»;")) return;
       const st = await api("/api/session/delete", {id: s.id, project: s.project});
       if (st.error) { showNotice("err", st.error); return; }
-      if (s.id === currentSession && s.project === currentProject) { clearStream(); chat.replaceChildren(); }
+      if (s.id === currentSession && s.project === currentProject) { clearStream(); ChatPro.resetTrail(); chat.replaceChildren(); }
       await loadSessions();
     },
     onNewInProject: async (projPath) => {
@@ -153,7 +153,7 @@ function updateUpgrade(s) {
 async function startUpgrade() {
   const s = await api("/api/upgrade/start", {});
   if (s.error) { showNotice("err", s.error); return; }
-  clearStream(); chat.replaceChildren(); lastSeq = s.last_seq || lastSeq; updateBadges(s);
+  clearStream(); ChatPro.resetTrail(); chat.replaceChildren(); lastSeq = s.last_seq || lastSeq; updateBadges(s);
   showNotice("ok", s.notice);
 }
 async function checkUpgrade() {
@@ -167,7 +167,7 @@ async function applyUpgrade() {
 async function cancelUpgrade() {
   const s = await api("/api/upgrade/cancel", {});
   if (s.error) { showNotice("err", s.error); return; }
-  clearStream(); chat.replaceChildren(); renderTranscript(s.transcript || []); updateBadges(s);
+  clearStream(); ChatPro.resetTrail(); chat.replaceChildren(); renderTranscript(s.transcript || []); updateBadges(s);
   showNotice("ok", s.notice);
 }
 
@@ -268,7 +268,7 @@ function acceptConnection(r,p){
   connected = true;
   providerModels[p] = r.model;
   document.getElementById("api_key").value = "";
-  clearStream(); clearFileView(); chat.innerHTML = "";
+  clearStream(); ChatPro.resetTrail(); clearFileView(); chat.innerHTML = "";
   lastSeq = r.last_seq || 0;
   updateBadges(r);
   showTab("sess");
@@ -749,6 +749,7 @@ async function importExternalSkill() {
 // ---------- εκκίνηση ----------
 async function init() {
   const s = await api("/api/status");
+  lastSeq = s.last_seq;  // /api/status το δίνει πάντα· όχι replay παλιών γεγονότων (αρχεία/μηνύματα άλλων συνεδριών) μετά από άνοιγμα
   document.getElementById("ver").textContent = "v" + (s.version || "");
   // modes
   const pr = await api('/api/providers');

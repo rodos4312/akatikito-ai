@@ -208,7 +208,9 @@ CLARIFY_SPECS: list[dict[str, Any]] = [
                 "Ask the user 1-5 structured multiple-choice (A/B/C/D + auto 'Other' input) or open-ended "
                 "questions via a clickable UI card when a creative/design/scope decision is needed. "
                 "Put your recommended choice FIRST (the UI marks it '(Recommended)'). "
-                "Do NOT use for simple greetings, trivial choices you can decide yourself, or dangerous-command approvals."
+                "Do NOT use for simple greetings, trivial choices you can decide yourself, or dangerous-command approvals. "
+                "Never use it to ask approval for a plan you just wrote: end your turn with the plan instead. "
+                "Ask only about what the user asked for; do not offer extra features."
             ),
             "parameters": {
                 "type": "object",

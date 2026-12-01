@@ -13,14 +13,14 @@ import re
 from typing import Any
 
 # Always-loaded core tools in coding modes (clarify_user kept ambient per MEU A/B!).
+# Benchmark 2026-12-01: οι περιγραφές εργαλείων ήταν ~18.5k χαρακτήρες σε ΚΑΘΕ κλήση. Όσα δεν χρησιμοποιήθηκαν
+# ποτέ (ή σχεδόν) σε δουλειά κώδικα πήγαν στα «κατά ζήτηση» παρακάτω: ξεκλειδώνουν από το θέμα του μηνύματος
+# ή με tool_search, και η εκτέλεσή τους μένει επιτρεπτή.
 CORE_CODE_TOOLS: frozenset[str] = frozenset({
     "list_files", "read_file", "search_in_file", "search_project",
-    "edit_file", "write_file", "read_symbol", "replace_symbol",
-    "run_command", "start_background_process", "read_background_process", "stop_background_process",
+    "edit_file", "write_file", "read_symbol", "replace_symbol", "run_command",
     "clarify_user", "update_todos", "remember", "recall_context",
-    "record_diagnosis", "complete_task", "plan_task", "use_skill", "list_skills",
-    "run_subtasks", "run_subtask", "git_status_diff", "web_search", "web_fetch",
-    "set_mode", "tool_search",
+    "complete_task", "plan_task", "use_skill", "tool_search",
 })
 
 # Topic-gated deferred tool groups (auto-unlocked when user mentions matching keywords).
@@ -57,8 +57,25 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("list_memory", "propose_memory", "propose_skill", "patch_skill", "search_past_sessions", "pin_context_file"),
     ),
     (
-        ("coordinator", "συντονισ", "παράλληλ", "παραλληλ", "parallil", "βοηθ", "subtask", "pipeline", "πολλαπλ"),
-        ("coordinate_project",),
+        ("coordinator", "συντονισ", "παράλληλ", "παραλληλ", "parallil", "βοηθ", "boith", "subtask", "pipeline", "πολλαπλ"),
+        ("coordinate_project", "run_subtasks", "run_subtask"),
+    ),
+    (
+        ("web", "google", "internet", "ίντερνετ", "ιντερνετ", "site", "url", "http", "ψάξε στο", "ψαξε στο", "psakse sto",
+         "τεκμηρίωσ", "τεκμηριωσ", "documentation", "docs"),
+        ("web_search", "web_fetch"),
+    ),
+    (
+        ("server", "localhost", "dev ", "background", "παρασκήν", "παρασκην", "paraskin", "watch", "npm start", "npm run"),
+        ("start_background_process", "read_background_process", "stop_background_process"),
+    ),
+    (
+        ("git", "diff", "αλλαγές μου", "αλλαγες μου", "allages mou"),
+        ("git_status_diff",),
+    ),
+    (
+        ("skill", "συνταγ", "syntag"),
+        ("list_skills",),
     ),
 )
 

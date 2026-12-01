@@ -603,4 +603,38 @@ def commit_batch(ws, changes):
     finally:
         _cleanup_batch_artifacts(staged, recovery, created_dirs)
 
-
+def write_files_batch(ws, files, overwrite: bool = False) -> str:
+    from . import tools as _tools
+    """Πολλά νέα αρχεία σε μία κλήση: επικύρωση όλων πρώτα, μετά εγγραφή όλων."""
+    if not isinstance(files, list) or not files:
+        return "ΣΦΑΛΜΑ: το «files» πρέπει να είναι μη κενή λίστα."
+    if len(files) > 20:
+        return "ΣΦΑΛΜΑ: έως 20 αρχεία σε μία κλήση."
+    batch, summary, diffs = [], [], []
+    try:
+        for item in files:
+            if not isinstance(item, dict):
+                return "ΣΦΑΛΜΑ: κάθε στοιχείο του «files» χρειάζεται «path» και «content». Δεν γράφτηκε τίποτα."
+            label, body = item.get("path"), item.get("content")
+            if not isinstance(label, str) or not isinstance(body, str):
+                return "ΣΦΑΛΜΑ: κάθε αρχείο χρειάζεται «path» (string) και «content» (string). Δεν γράφτηκε τίποτα."
+            target = ws.resolve(label)
+            _tools._protect_live_source(target)
+            if _tools._loose_in_projects_root(ws, target):
+                return _tools._LOOSE_ROOT_DENIAL + " Δεν γράφτηκε τίποτα."
+            if target.exists() and not (overwrite or item.get("overwrite") is True):
+                return (f"ΣΦΑΛΜΑ: το '{ws.relative(target)}' υπάρχει ήδη. Χρησιμοποίησε edit_file "
+                        "ή overwrite=true. Δεν γράφτηκε τίποτα.")
+            check_syntax(target, body)
+            old = target.read_bytes() if target.is_file() else None
+            batch.append((target, old, body.encode("utf-8")))
+            summary.append(ws.relative(target))
+            diffs.append(_tools._compact_diff(ws.relative(target), old.decode("utf-8", "replace") if old else "", body, 20))
+        paths = commit_batch(ws, batch)
+    except (EditError, FileExistsError) as exc:
+        return "ΣΦΑΛΜΑ: " + str(exc) + " Δεν γράφτηκε τίποτα."
+    return EditResult(
+        f"ΕΓΙΝΕ: γράφτηκαν {len(batch)} αρχεία σε μία κλήση: " + ", ".join(summary),
+        paths,
+        diff=(chr(10) + chr(10)).join(d for d in diffs if d)[:4500],
+    )

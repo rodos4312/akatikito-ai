@@ -63,7 +63,7 @@
   async function applyOpenedSession(st) {
     if (!st || st.error) return;
     stashCurrentDraft();
-    root.clearStream?.();
+    root.clearStream?.(); root.ChatPro?.resetTrail?.();
     root.clearFileView?.();
     byId('chat')?.replaceChildren();
     root.renderTranscript?.(st.transcript || []);

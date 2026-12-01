@@ -168,6 +168,28 @@ class ExtrasStateMixin:
 
         return detect_local_ai(endpoints=endpoints)
 
+    def open_external_page(self, data: dict) -> dict:
+        """Ανοίγει σελίδα του έργου στον προεπιλεγμένο browser (Chrome/Edge), όχι στο ενσωματωμένο preview."""
+        import webbrowser
+        from urllib.parse import quote
+
+        rel = str((data or {}).get("path") or "").strip().replace(chr(92), "/").lstrip("/")
+        parts = [part for part in rel.split("/") if part]
+        if not parts or ".." in parts or not parts[-1].lower().endswith((".html", ".htm")):
+            return {"error": "Χρειάζεται path σελίδας .html μέσα στο έργο."}
+        base = str(getattr(self, "server_url", "") or "").rstrip("/")
+        if not base:
+            try:
+                base = "http://127.0.0.1:%d" % self.server.server_address[1]
+            except (AttributeError, IndexError, OSError):
+                return {"error": "Δεν βρέθηκε η διεύθυνση της εφαρμογής."}
+        url = "%s/preview/%s" % (base, quote("/".join(parts), safe="/"))
+        try:
+            webbrowser.open(url, new=2)
+        except (OSError, RuntimeError) as exc:
+            return {"error": "Δεν άνοιξε ο browser: " + str(exc)}
+        return {"ok": True, "url": url}
+
     def diagnostics_preview(self) -> dict:
         from .diagnostics_bundle import preview_diagnostics_bundle
 

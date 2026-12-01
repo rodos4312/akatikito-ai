@@ -11,6 +11,9 @@ def normal(text):
 
 _ACTION = re.compile(r"\b(?:υπενθυμισ\w*|θυμισ\w*|remind|μεταφρασ\w*|translat\w*|συνοψισ\w*|δημιουργησ\w*|φτιαξ(?:ε\w*|εισ\w*|το\w*|τε\w*)|διορθωσ\w*|ενημερωσ\w*|υλοποιησ\w*|προσθεσ\w*|αναβαθμισ\w*|βελτιωσ\w*|αλλαξ\w*|γραψ\w*|εφαρμοσ\w*|τρεξε\w*|συνεχισ\w*|προχωρ\w*|ftia[kx]\w*|diorthos\w*|ylop\w*|prosth\w*|anabathm\w*|veltios\w*|allax\w*|graps\w*|efarmos\w*|trexe\w*|synex\w*|synech\w*|proxora\w*|implement|modify|update|add|fix|build|create|repair|improve|upgrade)\b")
 _NEGATION = re.compile(r"(?:\b(?:μην|μη|δεν|οχι|den|min|oxi|not)|don't|do not)\s+(?:\w+\s+){0,3}$")
+_READS_OR_EXPLAINS = re.compile(
+    r'^(?:διαβασε|δες|εξετασε|read\b|inspect\b|analyse\b|analyze\b)'
+    r'|εξηγη|πεσ μου|pes mou|eksig|explain')
 _QUESTION = re.compile(r"^\s*(?:γιατι|τι\b|πωσ|ποιο|giati|ti\b|pos\b|pws\b|why\b|what\b|how\b)")
 _PLAN = re.compile(r"σχεδι|πλανο|αρχιτεκτον|προτειν|sxedi|plano|architecture|\bplan\b|suggest")
 _DEBUG = re.compile(r"σφαλμ|λαθοσ|\bbug\b|\berror\b|κρασαρ|δεν (?:δουλευ|τρεχ)|den (?:doule|trex)")
@@ -60,11 +63,15 @@ def classify(text):
         return 'ask'
     if _PLAN.search(value):
         return 'architect'
-    if re.search(r'^(?:διαβασε|δες|εξετασε|read\b|inspect\b|analyse\b|analyze\b)', value):
+    if _READS_OR_EXPLAINS.search(value):
         return 'ask'
-    if re.search(r'εξηγη|πεσ μου|pes mou|eksig|explain', value):
-        return 'ask'
-    if value.strip(' !.;,') in ('ευχαριστω','thanks','kalispera','καλησπερα','καλημερα','ok','οκ','ναι','nai','yes'):
+    bare = value.strip(' !.;,')
+    if bare in ('kalispera', 'καλησπερα', 'καλημερα', 'γεια', 'γεια σου', 'γεια σας',
+                'καληνυχτα', 'hello', 'hi', 'hey'):
+        # Χαιρετισμός δεν αλλάζει λειτουργία: κενό σημαίνει «μείνε εκεί που δουλεύεις».
+        return ''
+    if bare in ('ευχαριστω', 'thanks', 'ok', 'οκ', 'ναι', 'nai', 'yes'):
+        # Σκέτη επιβεβαίωση: σύντομη απάντηση, χωρίς εργαλεία (όπως ίσχυε).
         return 'ask'
     if re.search(r'συντομ|περιεκτ|απλ[εη].*ερωτ|aples? erot|periektik|suntom|syntom|λιγοτερ.*token', value):
         return 'ask'

@@ -11,7 +11,9 @@ from .injection_guard import guard_untrusted_text
 from .mcp_resources import RESOURCE_TOOL_NAMES
 from .profile import topic_key
 from .project_profiles import ProjectProfiles
-from .repair import is_test_command
+from .project_focus import focus_search
+from .read_widening import WIDEN_NOTE, widen_sliced_read
+from .repair import FILTER_NOTE, is_filtered_test, is_test_command, strip_output_filter
 from .tools import validate_arguments
 
 LEARNING_TOOLS = ("propose_memory", "propose_skill", "patch_skill")
@@ -125,13 +127,13 @@ def _check_mode_write_policy(agent, name: str, args: dict) -> str | None:
 
 
 def _check_repair_command_policy(agent, name: str, command: str, checking: bool) -> str | None:
-    if not (agent.repair.pending and name == "run_command"):
+    """Όπως Roo/Meu/Claude Code: μετά από αποτυχία ο agent διαβάζει, δοκιμάζει και τρέχει ό,τι χρειάζεται. Μόνο ο
+    ίδιος αποτυχημένος έλεγχος χωρίς καμία αλλαγή ενδιάμεσα δεν ξανατρέχει (θα έδινε το ίδιο αποτέλεσμα)."""
+    if not (agent.repair.pending and name == "run_command" and checking):
         return None
     required = agent.repair.failure.get("command") or agent.config.verify_command
-    if not checking or command != required:
-        return "ΑΠΟΡΡΙΨΗ: όσο εκκρεμεί αποτυχία, διάβασε με τα εργαλεία ανάγνωσης και τρέξε μόνο τον καθορισμένο έλεγχο."
-    if not agent.repair.can_verify():
-        return "ΑΠΟΡΡΙΨΗ: ο ίδιος έλεγχος ήδη απέτυχε. Τεκμηρίωσε τη διάγνωση και κάνε διόρθωση πριν τον επανέλεγχο."
+    if command == required and not agent.repair.can_verify():
+        return "ΑΠΟΡΡΙΨΗ: ο ίδιος έλεγχος μόλις απέτυχε και δεν άλλαξε τίποτα από τότε. Διόρθωσε πρώτα την αιτία."
     return None
 
 
@@ -198,6 +200,21 @@ def _clamp_command_timeout(agent, name: str, args: dict) -> None:
         args["timeout"] = max(5, remaining)
 
 
+def _prepare_call(agent, name: str, args: dict) -> tuple[str, bool, str]:
+    """(εντολή, είναι έλεγχος, σημείωση). Όπως ο Meu: η κλήση διορθώνεται αντί να απορριφθεί — test με φίλτρο
+    εξόδου τρέχει χωρίς φίλτρο, η συνεχόμενη σάρωση αρχείου γίνεται μία κλήση, και η αναζήτηση στη ρίζα πολλών
+    έργων μένει στο έργο της δουλειάς."""
+    note = (WIDEN_NOTE if widen_sliced_read(agent, name, args) else "") + focus_search(agent, name, args)
+    command = (args.get("command") or "").strip()
+    if name == "run_command" and is_filtered_test(command):
+        args["command"] = command = strip_output_filter(command)
+        note = FILTER_NOTE
+    checking = (name == "run_tests") or (
+        name == "run_command" and bool(command) and (command == agent.config.verify_command.strip() or is_test_command(command))
+    )
+    return command, checking, note
+
+
 def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[str, bool]:
     name = call["name"]
     if agent._stop or getattr(agent, "_owner_denied", False):
@@ -222,12 +239,7 @@ def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[
         mode_err = _check_mode_write_policy(agent, name, args)
         if mode_err:
             return mode_err, False
-        command = (args.get("command") or "").strip()
-        checking = (name == "run_tests") or (
-            name == "run_command" and bool(command) and (
-                command == agent.config.verify_command.strip() or is_test_command(command)
-            )
-        )
+        command, checking, note = _prepare_call(agent, name, args)
         repair_err = _check_repair_command_policy(agent, name, command, checking)
         if repair_err:
             return repair_err, False
@@ -241,7 +253,8 @@ def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[
         ensure_task_plan_before_write(agent, name)
         _clamp_command_timeout(agent, name, args)
         result = _dispatch_tool(agent, name, args, proj_profile, dispatch_fn)
-        return _record_call_effects(agent, name, args, result, checking, command, learning_key)
+        out, effects = _record_call_effects(agent, name, args, result, checking, command, learning_key)
+        return (out + note if note else out), effects  # out κρατά πεδία (changed_paths κ.λπ.)· το + τα χάνει
     except PermissionError as exc:
         return f"ΑΠΟΡΡΙΨΗ: {exc}", False
     except Exception as exc:  # quality: allow BLE001 — tool boundary converts unexpected errors into model-visible text

@@ -213,7 +213,7 @@ async function poll() {
     const refreshSessions = busy && !s.busy || (s.events || []).some(ev => ev.kind === "done" || ev.kind === "bg_session_done");
     busy = s.busy;
     updateBadges(s);
-    if (refreshSessions) await loadSessions();
+    if (refreshSessions) { await loadSessions(); window.ProjectTree?.refresh?.(); }
     if (busy) {
       const t = s.tokens || {}, tot = (t.prompt_tokens || 0) + (t.completion_tokens || 0);
       const hit = Math.min(t.prompt_tokens || 0, t.cache_hit_tokens || 0);
@@ -229,8 +229,7 @@ async function poll() {
     } else {
       const t = s.tokens || {}, tot = (t.prompt_tokens || 0) + (t.completion_tokens || 0);
       if (typeof ChatPro !== "undefined" && ChatPro.sealActiveTrail) ChatPro.sealActiveTrail(tot > 0 ? `Σ ${fmtTok(tot)} tok` : "");
-      livePhase = ""; liveStep = "";
-      setStatus(null);
+      livePhase = ""; liveStep = ""; setStatus(null);
       const stBtn = document.getElementById("stopbtn"); if (stBtn) { stBtn.style.display = "none"; stBtn.disabled = false; stBtn.textContent = "■"; }
       document.getElementById("stopside").style.display = "none";
       const sb = document.getElementById("sendbtn");
@@ -241,6 +240,7 @@ async function poll() {
     }
     if (s.error) showNotice("err", s.error);
     if (s.notice && s.notice !== lastNotice) { showNotice("ok", s.notice); lastNotice = s.notice; }
+    if (typeof PlanGate !== "undefined") PlanGate.sync(s);  // μετά το renderTranscript: η μπάρα μένει τελευταία
   } catch (err) {
     // Μην εμφανίζεις επανειλημμένα το ίδιο σφάλμα δικτύου — μόνο αν άλλαξε.
     const msg = "Δεν επικοινωνεί η εφαρμογή: " + (err.message || err);
@@ -273,7 +273,7 @@ function renderTranscript(list) {
   const shown = chat.querySelectorAll(".msg").length;
   for (const m of list.slice(shown)) {
     const div=addMsg(m.role,m.text,m.model||'',m.provider||'',m.usage||null);
-    if(m.checkpoint) {
+    if(m.checkpoint) { window.IconBar?.setCheckpoint?.(m.checkpoint);
       const button=document.createElement('button');button.className='btn';button.style.cssText='width:auto;padding:2px 8px;font-size:11px;margin:6px 0 0 6px';button.textContent='Αλλαγές / Αναίρεση';button.onclick=()=>viewCheckpoint(m.checkpoint);div.appendChild(button);
       const quickUndo=document.createElement('button');quickUndo.className='btn';quickUndo.style.cssText='width:auto;padding:2px 8px;font-size:11px;margin:6px 0 0 6px;border-color:var(--red)';quickUndo.textContent='↩ Άμεση Αναίρεση';quickUndo.onclick=()=>quickUndoCheckpoint(m.checkpoint);div.appendChild(quickUndo);
     }

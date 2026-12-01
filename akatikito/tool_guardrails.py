@@ -13,6 +13,8 @@ import json
 from collections import deque
 from dataclasses import dataclass
 
+_WRITE_TOOLS = frozenset({"edit_file", "write_file", "replace_symbol"})
+
 IDENTICAL_RESULT_STUB_MIN_CHARS = 512
 _ARGS_PREVIEW_CHARS = 100
 _MAX_CYCLE_PERIOD = 4
@@ -61,6 +63,21 @@ class ToolLoopGuardrails:
         self._run_cmd_count: int = 0
         self._run_cmd_warn_at: int = max(2, int(run_cmd_warn_at))
         self._run_cmd_warned: bool = False
+        self._writes: int = 0
+        self._todos_seen: bool = False
+        self._todo_nudged: bool = False
+
+    def _todo_notice(self, name: str, result: str) -> str:
+        """3 πετυχημένες εγγραφές χωρίς λίστα εργασιών → μία υπενθύμιση (η περιγραφή του εργαλείου μόνη δεν έφτανε)."""
+        if name == "update_todos":
+            self._todos_seen = True
+        elif name in _WRITE_TOOLS and str(result).startswith(("ΕΓΙΝΕ", "OK")):
+            self._writes += 1
+        if self._writes < 3 or self._todos_seen or self._todo_nudged:
+            return ""
+        self._todo_nudged = True
+        return ("[ΥΠΕΝΘΥΜΙΣΗ ΡΟΗΣ] Έχεις κάνει 3 αλλαγές χωρίς λίστα εργασιών. Κάλεσε update_todos με ένα βήμα "
+                "για κάθε ζητούμενο (in_progress το τρέχον, done μόνο αφού ελεγχθεί) και συνέχισε.")
 
     def _detect_cycle(self) -> tuple[int, tuple[str, ...]] | None:
         hist = list(self._history)
@@ -122,6 +139,10 @@ class ToolLoopGuardrails:
                     "σε αυτό το βήμα. Ομαδοποίησε τις υπόλοιπες αλλαγές και κάνε έναν τελικό έλεγχο στο τέλος."
                 )
 
+        todo_note = self._todo_notice(name, text)
+        if todo_note:
+            kind = kind or "todo_reminder"
+            notices.append(todo_note)
         notice_text = "\n".join(notices)
         if notice_text:
             out_text = out_text.rstrip() + "\n\n" + notice_text

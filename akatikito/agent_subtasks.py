@@ -116,6 +116,10 @@ def _build_child_agent(
     return child
 
 
+FINAL_REPORT_NOTE = ("\nΤΕΛΟΣ ΠΡΟΫΠΟΛΟΓΙΣΜΟΥ: δεν υπάρχουν άλλα εργαλεία. Γράψε ΤΩΡΑ την τελική σου αναφορά από όσα "
+                     "βρήκες ως εδώ· σημείωσε σύντομα ό,τι δεν πρόλαβες να ελέγξεις.")
+
+
 def _make_child_before_model(parent, child):
     state = {"warned": False, "idle": 0, "last_fp": None, "seen": False}
 
@@ -130,11 +134,21 @@ def _make_child_before_model(parent, child):
             return "Όριο tokens όλων των υποεργασιών."
         limit = parent.config.subtask_token_limit
         if used >= limit:
-            return "Όριο tokens υποεργασίας."
+            if state.get("final"):
+                return "Όριο tokens υποεργασίας."
+            # Μία τελευταία κλήση χωρίς εργαλεία: ό,τι βρέθηκε να γίνει αναφορά, όχι «Όριο tokens» χωρίς τίποτα
+            # (δοκιμή 2026-12-01: το /review έκαψε ~200k και ο χρήστης δεν πήρε ούτε ένα εύρημα).
+            state["final"] = True
+            child._turn_tools = set()
+            child.runtime_instructions += FINAL_REPORT_NOTE
+            return ""
         if limit > 0 and used >= 0.8 * limit and not state["warned"]:
             child.runtime_instructions += "\nΠΛΗΣΙΑΖΕΙΣ ΤΟ ΟΡΙΟ: σταμάτα νέες ενέργειες, γράψε σύνοψη τώρα."
             state["warned"] = True
-        fp = (len(getattr(child, "_task_reads", ())), len(getattr(child, "_task_writes", ())), getattr(child, "_task_checks", 0))
+        # Πρόοδος = και κάθε νέο στοιχείο (αναζήτηση, άλλες γραμμές ίδιου αρχείου): ο ελεγκτής κοβόταν ως «κολλημένος»
+        # ενώ δούλευε, γιατί μετρούσαν μόνο ΝΕΑ αρχεία (δοκιμή 2026-12-01).
+        fp = (len(getattr(child, "_task_reads", ())), len(getattr(child, "_task_writes", ())), getattr(child, "_task_checks", 0),
+              getattr(child, "_evidence_count", 0))
         if state["seen"] and fp == state["last_fp"]:
             state["idle"] += 1
             if state["idle"] >= 3:
@@ -228,6 +242,7 @@ def run_subtask(
     workload="",
     tool_access="full",
     acceptance=None,
+    brief_limit=6000,
 ):
     if parent._child_depth >= 1:
         return "ΑΠΟΡΡΙΨΗ: μέγιστο βάθος υποεργασιών 1."
@@ -241,7 +256,7 @@ def run_subtask(
         child_needed = child_needed & FILES_ONLY_TOOLS
     if not child_needed <= ceiling:
         return "ΑΠΟΡΡΙΨΗ: η υποεργασία υπερβαίνει τα δικαιώματα του γονέα."
-    if not isinstance(task, str) or not task.strip() or len(task) > 6000:
+    if not isinstance(task, str) or not task.strip() or len(task) > brief_limit:
         return "ΣΦΑΛΜΑ: δώσε σύντομη συγκεκριμένη υποεργασία."
     eff_workload = normalize_workload(workload)
     child = _build_child_agent(

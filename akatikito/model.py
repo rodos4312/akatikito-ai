@@ -198,6 +198,8 @@ class OpenAIModel:
         effort = str(getattr(self.config, "reasoning_effort", "") or "").strip().casefold()
         if effort in ("low", "medium", "high"):
             kwargs["reasoning_effort"] = effort
+        from .request_metrics import record as _record_request_size
+        _record_request_size(kwargs.get("messages") or [], kwargs.get("tools"))
         return kwargs
 
     def _get_fallback_client(self, verdict):

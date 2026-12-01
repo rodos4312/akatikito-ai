@@ -87,7 +87,8 @@ def test_source_map_survives_history_condensation_and_reflects_external_change(t
     assert 'ΧΑΡΤΗΣ ΤΡΕΧΟΝΤΟΣ ΚΩΔΙΚΑ' in encoded(view) and '1-2 | work' in encoded(view)
     path.write_text('def renamed():\n    return 8877\n',encoding='utf-8')
     state=guard.source_state()
-    assert 'renamed' in state and 'Έχουν διαβαστεί 0 γραμμές' in state
+    # Ο χάρτης δείχνει τη νέα δομή· χωρίς μετρητή διαβασμένων γραμμών που μηδενίζει και σπρώχνει σε ξαναδιάβασμα.
+    assert 'renamed' in state and 'Έχουν διαβαστεί' not in state
 
 
 def test_repeated_read_pattern_stops_in_five_model_calls_with_useful_report(tmp_path):

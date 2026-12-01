@@ -3,7 +3,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 class Element {
-  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.dataset={};this.value='';this.textContent='';this.className='';this.hidden=false;this.selectionStart=0;this.selectionEnd=0;this.scrollHeight=50;this.classList={toggle(){},add(){}};}
+  constructor(tag='div'){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.dataset={};this.value='';this.textContent='';this.className='';this.hidden=false;this.selectionStart=0;this.selectionEnd=0;this.scrollHeight=50;this.classList={_s:new Set(),toggle(n,on){const v=(on===undefined)?!this._s.has(n):!!on;v?this._s.add(n):this._s.delete(n);return v;},add(n){this._s.add(n);},remove(n){this._s.delete(n);},contains(n){return this._s.has(n);}};}
   appendChild(c){this.children.push(c);c.parent=this;return c;}
   append(...cs){cs.forEach(c=>this.appendChild(c));}
   replaceChildren(...cs){this.children=[];this.append(...cs);}
@@ -73,8 +73,10 @@ const watchdog=setTimeout(()=>{console.error('File UI tests did not finish');pro
   assert.equal(document.getElementById('file-preview').hidden,true);assert.equal(document.getElementById('file-text').textContent,'');
   assert.equal(document.getElementById('open-file').disabled,false);
   console.log('OK session/project switch clears preview and ignores stale requests');
-  run('toggleFiles(false)');assert.equal(document.getElementById('files-panel').hidden,true);
-  run('toggleFiles()');assert.equal(document.getElementById('files-panel').hidden,false);
+  // Το ✕ κρύβει το περιεχόμενο, όχι τη γραμμή «Αρχεία» (εκεί ζει η μπάρα εικονιδίων).
+  const panel=document.getElementById('files-panel');
+  run('toggleFiles(false)');assert.equal(panel.hidden,false);assert.equal(panel.classList.contains('collapsed'),true);
+  run('toggleFiles()');assert.equal(panel.hidden,false);assert.equal(panel.classList.contains('collapsed'),false);
   run('renderFileList([{path:"<img src=x onerror=bad>",action:"νέο"}])');
   const name=document.getElementById('file-list').children[0].children[0];
   assert.equal(name.textContent,'<img src=x onerror=bad>');assert.equal(name.innerHTML,'');

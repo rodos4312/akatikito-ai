@@ -160,8 +160,8 @@ def test_i18n_six_languages_parity_api_agent_and_ui_keys(tmp_path):
     app.settings.ui_language = "en"
     bundle = app.i18n_bundle("ru")
     assert bundle["lang"] == "ru"
-    assert bundle["strings"]["tab_sess"] == "💬 Чаты"
-    assert bundle["strings"]["btn_send"] == "Отправить ➤"
+    assert bundle["strings"]["tab_sess"] == "Чаты"
+    assert bundle["strings"]["btn_send"] == "Отправить"
 
     # 4. Agent system prompt adapts to non-Greek UI language
     assert agent_language_instruction("el") == ""
@@ -170,7 +170,7 @@ def test_i18n_six_languages_parity_api_agent_and_ui_keys(tmp_path):
     assert "English" in agent_en.system_prompt()
     agent_ru = Akatikito(root=tmp_path, config=Config(api_key="test-key", ui_language="ru"))
     assert "Русский" in agent_ru.system_prompt()
-    assert translations("fr")["btn_send"] == "Envoyer ➤"
+    assert translations("fr")["btn_send"] == "Envoyer"
 
 
 def test_windowless_app_icon_and_github_pages_kit(tmp_path, monkeypatch):

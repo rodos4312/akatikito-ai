@@ -13,12 +13,16 @@ from . import memory as global_memory
 from .workspace import Workspace
 from .task_state import COMPLETION_SPEC
 from .reading import SOURCE_INDEX, READ_LINES
-from .editing import EditError, EditResult, parse_edits, apply_edits, check_syntax, commit, commit_batch
+from .file_policy import LOOSE_ROOT_DENIAL as _LOOSE_ROOT_DENIAL, loose_in_projects_root as _loose_in_projects_root, protect_live_source as _protect_live_source
+from .edit_hints import bracket_hint as _bracket_hint, fold_top_level_edits, noop_message as _noop_message
+from .editing import (EditError, EditResult, parse_edits, apply_edits, check_syntax, commit,
+                      commit_batch, write_files_batch)
 from .config import Config
 from .network_tools import NETWORK_SPECS, NETWORK_HANDLERS, NetworkError, web_fetch, github_search, github_read, github_issues, github_clone
 
 MAX_READ_LINES = READ_LINES
 MAX_READ_CHARS = 24000
+WIDE_READ_CHARS = 80000  # full=true / μεγάλο εύρος (όπως υπόσχεται το εργαλείο): ~1.200 γραμμές σε μία κλήση
 MAX_SEARCH_HITS = 50
 MAX_OUTPUT = 10000
 MAX_PROJECT_HITS = 20
@@ -54,10 +58,7 @@ def _clip_with_archive(ws: Workspace, text: str, limit: int = MAX_OUTPUT) -> str
     return text[:half] + f"\n... [συνοπτική προβολή· πλήρες ακριβές περιεχόμενο: recall_context id={key}] ...\n" + text[-half:]
 
 
-def _protect_live_source(target: Path) -> None:
-    live = Path(__file__).resolve().parents[1]
-    if target == live or live in target.parents:
-        raise PermissionError("Η εφαρμογή αλλάζει μόνο μέσω Αυτοαναβάθμιση, σε ελεγμένο αντίγραφο.")
+
 
 
 from .searching import project_files as _project_files
@@ -87,6 +88,7 @@ def list_files(ws: Workspace, path: str = ".", recursive: bool = False, max_entr
     return "\n".join(rows) or "Ο φάκελος δεν περιέχει ορατά αρχεία."
 
 
+
 def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
               anchor_line: int | None = None, outline: bool = False, full: bool = False) -> str:
     from .smart_read import is_wide_read_request, missing_file_message, render_wide_read
@@ -99,7 +101,11 @@ def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
         return SOURCE_INDEX.outline(target, rel, limit=MAX_OUTPUT)
     if is_wide_read_request(start, end, anchor_line, full, MAX_READ_LINES):
         lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-        return render_wide_read(rel, lines, start, end) if lines else f"Αρχείο {rel} είναι κενό."
+        if not lines:
+            return f"Αρχείο {rel} είναι κενό."
+        # Κόψιμο ΚΑΘΑΡΑ σε ολόκληρη γραμμή με «συνέχεια από τη γραμμή Χ», όχι αρχή+τέλος με τρύπα στη μέση: έτσι
+        # ο agent έβλεπε μόνο τα άκρα ενός αρχείου 50k και διάβαζε τη μέση σε 9 κομμάτια (δοκιμή 2026-12-01).
+        return render_wide_read(rel, lines, start, end, max_chars=WIDE_READ_CHARS)
     first, last, data, mode = SOURCE_INDEX.span(target, {"start":start,"end":end,"anchor_line":anchor_line})
     lines = data["lines"];total = len(lines)
     if total == 0:
@@ -138,10 +144,14 @@ def search_in_file(ws: Workspace, path: str, keyword: str) -> str:
     return _clip(f"'{keyword}' στο {ws.relative(target)} ({len(hits)} εμφανίσεις):\n" + "\n".join(hits))
 
 
-def search_project(ws: Workspace, keyword: str, max_files: int = 10, regex: bool = False, time_limit: float | None = None) -> str:
+def search_project(ws: Workspace, keyword: str, max_files: int = 10, regex: bool = False, time_limit: float | None = None,
+                   path: str = "") -> str:
     from .searching import search
+    base = ws.resolve(path) if str(path or "").strip() not in ("", ".") else ws.root
+    if not base.is_dir():
+        return f"ΣΦΑΛΜΑ: ο φάκελος '{path}' δεν υπάρχει."
     limit=getattr(getattr(ws,'config',None),'search_time_limit',Config.search_time_limit) if time_limit is None else time_limit
-    result=search(ws.root,keyword,max_files,regex,limit,files=_project_files(ws.root),
+    result=search(ws.root,keyword,max_files,regex,limit,files=_project_files(base),
                   stopped=getattr(ws,'search_stopped',lambda:False))
     return _clip(result)
 
@@ -163,8 +173,18 @@ def _compact_diff(label: str, original: str, updated: str, max_lines: int = 80) 
     return "\n".join(diff_lines)[:4500]
 
 
-def write_file(ws: Workspace, path: str, content: str, overwrite: bool = False) -> str:
+def write_file(ws: Workspace, path: str | None = None, content: str | None = None,
+               overwrite: bool = False, files: list[dict] | None = None) -> str:
+    """Ένα νέο αρχείο, ή πολλά μαζί με `files` (όλα ή κανένα) — λιγότεροι γύροι, ίδιοι έλεγχοι."""
+    if files is not None and any(value is not None for value in (path, content)):
+        return "ΣΦΑΛΜΑ: δώσε «path»+«content» ή «files», όχι και τα δύο."
+    if files is not None:
+        return write_files_batch(ws, files, overwrite)
+    if path is None or content is None:
+        return "ΣΦΑΛΜΑ: δώσε «path» και «content» (ή «files» για πολλά αρχεία)."
     target=ws.resolve(path);_protect_live_source(target)
+    if _loose_in_projects_root(ws, target):
+        return _LOOSE_ROOT_DENIAL
     existed = target.exists()
     if existed and not overwrite:
         return f"ΣΦΑΛΜΑ: το '{ws.relative(target)}' υπάρχει ήδη. Για αλλαγή σε υπάρχον αρχείο χρησιμοποίησε edit_file (ή write_file με overwrite=true)."
@@ -183,9 +203,12 @@ def write_file(ws: Workspace, path: str, content: str, overwrite: bool = False) 
     return EditResult(msg, (rel,), diff=diff_preview)
 
 
+
 def _prepare_edit(ws: Workspace, path: str, diff_text, edits):
     """Returns (target, raw, original, updated, change_count) or a ΣΦΑΛΜΑ string; nothing is written."""
     target=ws.resolve(path);_protect_live_source(target)
+    if _loose_in_projects_root(ws, target):
+        return _LOOSE_ROOT_DENIAL
     if not target.is_file():return f"ΣΦΑΛΜΑ: δεν βρήκα αρχείο '{path}'."
     changes=parse_edits(diff_text,edits)
     raw=target.read_bytes();original=raw.decode("utf-8")
@@ -203,11 +226,13 @@ def edit_file(ws: Workspace, path: str | None = None, diff_text: str | None = No
         prepared=_prepare_edit(ws,path,diff_text,edits)
         if isinstance(prepared,str):return prepared
         target,raw,original,updated,count=prepared
-        if updated==original:return "ΠΡΟΕΙΔΟΠΟΙΗΣΗ [NO-OP]: καμία αλλαγή (changed_lines=0) — το κείμενο ήταν ήδη ίδιο."
-        check_syntax(target,updated)
+        if updated==original:return _noop_message(ws,target,edits)
+        try:check_syntax(target,updated)
+        except EditError as exc:raise EditError(str(exc)+_bracket_hint(edits)) from exc
         guard=getattr(ws,"write_guard",None)
         if guard:guard(target,original,updated)
         commit(ws,target,raw,updated.encode("utf-8"))
+        getattr(ws,"_noop_streak",{}).pop(str(target),None)
     except UnicodeDecodeError:
         return "ΣΦΑΛΜΑ: το αρχείο δεν είναι UTF-8. Δεν αντικαταστάθηκε με αλλοιωμένο κείμενο."
     except EditError as exc:
@@ -407,7 +432,12 @@ def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "
     except (TypeError, ValueError):
         timeout_val = 120
     out = _exec_with_steer_yield(ws, command, timeout_val)
+    from .failure_digest import digest as _digest
+    out = _digest(ws, out)
     exp = str(expect or "").strip()
+    from .repair import is_test_command
+    if exp and is_test_command(command):  # ένα test κρίνεται από το returncode, όχι από μια λέξη στην έξοδο
+        exp = ""
     if exp and not out.startswith("[AUTO-YIELDED"):
         matched = exp in out
         tag = f"EXPECT=PASS (βρέθηκε '{exp}')" if matched else f"EXPECT=FAIL (δεν βρέθηκε '{exp}')"
@@ -442,7 +472,7 @@ TOOL_SPECS = [
     }},
     {"type": "function", "function": {
         "name": "record_diagnosis",
-        "description": "Required after a failed check, before editing files. State a concrete root cause, code evidence and the files to fix. Use kind=test_fixture only for a faulty mock/fixture; existing assertions and cases must remain unchanged.",
+        "description": "Optional: note the root cause of a failed check (cause, evidence, files) before fixing it, e.g. for a hard multi-step failure. Not required to edit or re-run.",
         "parameters": {"type": "object", "properties": {
             "cause": {"type": "string", "description": "Specific root cause, not merely the exception name"},
             "evidence": {"type": "string", "description": "Observed expected/actual behavior and relevant code lines"},
@@ -495,6 +525,7 @@ TOOL_SPECS = [
                     "keyword": {"type": "string", "description": "Word or phrase to find"},
                     "max_files": {"type": "integer", "description": "Max files to return (default 10)"},
                     "regex": {"type": "boolean", "description": "Treat keyword as a case-insensitive regular expression (default false)"},
+                    "path": {"type": "string", "description": "Folder to search in (default: the current project; \".\" = everything)"},
                 },
                 "required": ["keyword"],
             },
@@ -534,15 +565,23 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "write_file",
-            "description": "Create a new complete file (or replace an existing file when overwrite=true with automatic backup). Syntax is checked before writing.",
+            "description": ("Create files. One file with path+content, or several with files=[{path, content}] "
+                            "in ONE call (all validated first, nothing written on error). Use the batch form when a "
+                            "task needs many files: it saves a full round trip per file. Syntax is checked before writing."),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Path relative to the project root"},
-                    "content": {"type": "string", "description": "Full file content"},
-                    "overwrite": {"type": "boolean", "description": "Set true to overwrite an existing file (with automatic backup). Default false."},
+                    "path": {"type": "string", "description": "Path relative to the project root (single file)"},
+                    "content": {"type": "string", "description": "Full file content (single file)"},
+                    "overwrite": {"type": "boolean", "description": "Set true to overwrite existing files (with automatic backup). Default false."},
+                    "files": {"type": "array", "minItems": 1, "maxItems": 20,
+                              "description": "Batch form: several new files in one call, all-or-nothing.",
+                              "items": {"type": "object", "properties": {
+                                  "path": {"type": "string"}, "content": {"type": "string"},
+                                  "overwrite": {"type": "boolean"}},
+                                  "required": ["path", "content"], "additionalProperties": False}},
                 },
-                "required": ["path", "content"],
+                "required": [],
             },
         },
     },
@@ -667,6 +706,20 @@ def _validate_value(value, schema: dict, path: str) -> str | None:
     return None
 
 
+def _coerce_json_strings(args: dict, props: dict) -> None:
+    """Μοντέλα στέλνουν συχνά array/object ως JSON κείμενο· το δεχόμαστε αντί να χαθεί όλο το περιεχόμενο."""
+    for key, prop in props.items():
+        value = args.get(key)
+        want = {"array": list, "object": dict}.get((prop or {}).get("type"))
+        if want and isinstance(value, str) and value.lstrip().startswith(("[", "{")):
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(parsed, want):
+                args[key] = parsed
+
+
 def validate_arguments(name: str, args) -> str | None:
     """Έλεγχος ορισμάτων έναντι του JSON schema του εργαλείου (λιγότερα κακόμορφα calls)."""
     schema = SPEC_BY_NAME.get(name or "")
@@ -675,11 +728,13 @@ def validate_arguments(name: str, args) -> str | None:
     if not isinstance(args, dict):
         return "Τα ορίσματα εργαλείου πρέπει να είναι JSON object."
     if name=="edit_file":
+        fold_top_level_edits(args)
         if ("path" in args)==("files" in args):
             return "Δώσε path ή files, αποκλειστικά ένα από τα δύο."
         if "files" in args and any(key in args for key in ("edits","diff_text")):
             return "Τα edits/diff_text πρέπει να βρίσκονται μέσα σε κάθε στοιχείο files."
     props = schema.get("properties") or {}
+    _coerce_json_strings(args, props)
     for key in schema.get("required") or []:
         if key not in args:
             return f"Λείπει υποχρεωτικό όρισμα «{key}» για το {name}."

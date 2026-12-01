@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>TENDA COURIER — Courier Tycoon</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <header id="hdr">
+    <div class="brand">
+      <span class="brand-mark">📦</span>
+      <span class="brand-txt">TENDA<small>COURIER</small></span>
+    </div>
+    <div class="stats">
+      <div class="stat"><span class="lbl">Ημέρα</span><b id="hDay">1</b></div>
+      <div class="stat"><span class="lbl">Ώρα</span><b id="hTime">08:00</b></div>
+      <div class="stat cash" id="hCashBox"><span class="lbl">Ταμείο</span><b id="hCash">15.000</b></div>
+      <div class="stat"><span class="lbl">Φήμη</span><b id="hRep">50</b></div>
+      <div class="stat"><span class="lbl">Μερίδιο</span><b id="hShare">0%</b></div>
+      <div class="stat"><span class="lbl">On-Time</span><b id="hOnTime">100%</b></div>
+      <div class="stat"><span class="lbl">Επίπεδο</span><b id="hLevel">1</b></div>
+      <div class="stat weather" id="hWeather" title="Καιρός ημέρας"><span class="lbl">Καιρός</span><b id="hWeatherVal">☀️</b></div>
+      <div class="stat deliv" id="hDelivBox" title="Παραδόσεις σήμερα"><span class="lbl">Σήμερα</span><b id="hDeliv">0</b></div>
+    </div>
+    <div class="speeds" id="speeds">
+      <button class="sp pause" id="btnPause" data-pause="1" title="Παύση χρόνου (Space, 0 ή P)">Παύση</button>
+      <button class="sp on" data-speed="1" title="Ταχύτητα 1x (πλήκτρο 1)">1x</button>
+      <button class="sp" data-speed="2" title="Ταχύτητα 2x (πλήκτρο 2)">2x</button>
+      <button class="sp" data-speed="4" title="Ταχύτητα 4x (πλήκτρο 3)">4x</button>
+      <button class="sp" id="btnGuide" title="Οδηγός">?</button>
+      <button class="sp endday" id="btnEndDay" data-endday="1" title="Κλείσε την ημέρα τώρα">Τέλος ημέρας</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="mapWrap">
+      <canvas id="map"></canvas>
+      <div id="tip" class="tip"></div>
+      <div id="alerts" class="alerts"></div>
+    </section>
+
+    <aside id="panel">
+      <nav id="tabs">
+        <button class="tab on" data-tab="tenders">📄 Προσφορές</button>
+        <button class="tab" data-tab="orders">📦 Παραγγελίες</button>
+        <button class="tab" data-tab="hubs">🏢 Κέντρα</button>
+        <button class="tab" data-tab="fleet">🚚 Στόλος</button>
+        <button class="tab" data-tab="staff">👤 Προσωπικό</button>
+        <button class="tab" data-tab="upgrades">⚙️ Αναβαθμίσεις</button>
+        <button class="tab" data-tab="rivals">🏁 Ανταγωνιστές</button>
+        <button class="tab" data-tab="money">💰 Οικονομικά</button>
+      </nav>
+      <div id="view" class="view"></div>
+    </aside>
+  </main>
+
+  <footer id="ticker">
+    <div id="tickerText">Καλώς ήρθες στην TENDA COURIER.</div>
+  </footer>
+</div>
+
+<div id="overlay" class="overlay">
+  <div class="obox">
+    <div class="ohead">
+      <h2 id="oTitle">Οδηγός</h2>
+      <button id="oClose" class="x">✕</button>
+    </div>
+    <div class="obody" id="oBody"></div>
+    <div class="ofoot" id="oFoot"></div>
+  </div>
+</div>
+
+<script src="core.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

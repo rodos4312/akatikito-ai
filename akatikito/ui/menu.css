@@ -1,0 +1,74 @@
+/* menu.css — το αναδυόμενο μενού «⋯» (συνομιλίες και όπου αλλού χρειαστεί).
+   Μία δομή: λωρίδα 30px, εικονίδιο 14px, κείμενο 12.5px, διαχωριστικό 1px. */
+.menu {
+  position: fixed;
+  z-index: 1400;
+  min-width: 196px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 10px);
+  box-shadow: var(--shadow-3);
+  animation: menu-in 120ms var(--ease);
+  outline: none;
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--panel-hover);
+  outline: none;
+}
+.menu-item.danger { color: var(--red); }
+.menu-item.is-disabled { opacity: 0.45; cursor: default; }
+.menu-item.is-disabled:hover { background: transparent; }
+.menu-ico {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  opacity: 0.85;
+}
+.menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-hint { margin-left: auto; color: var(--dim); font-size: 11px; }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+
+/* Το κουμπί ⋯ φαίνεται στη γραμμή που κοιτάς ή όταν το μενού είναι ανοιχτό. */
+.sess-more {
+  opacity: 0;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sess:hover .sess-more,
+.sess.active .sess-more,
+.sess-more.menu-open,
+.sess-more:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .sess-more { opacity: 1; }
+}

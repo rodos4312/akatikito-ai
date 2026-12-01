@@ -128,16 +128,24 @@ def confirm_task_plan(agent: Any, files: list[str] | None = None, symbols: list[
 
 
 def format_task_plan_line(plan: dict[str, Any]) -> str:
+    """Η αυτόματη λίστα είναι ΥΠΟΔΕΙΞΗ, όχι δέσμευση: το πλάνο το δηλώνει το μοντέλο (update_todos / plan_task)."""
     files = ", ".join(plan.get("files") or ()) or "(νέα αρχεία)"
     scopes = plan.get("scopes") or ()
-    if scopes:
-        return f"Πλάνο εργασίας (φάκελος: {', '.join(scopes)}): {files} — ομαδοποίησε σχετικά edits/ελέγχους, αν διαφωνείς κάλεσε plan_task."
-    return f"Πλάνο εργασίας: {files} — ομαδοποίησε σχετικά edits/ελέγχους, αν διαφωνείς κάλεσε plan_task."
+    where = f" (φάκελος: {', '.join(scopes)})" if scopes else ""
+    return (f"Πιθανά σχετικά αρχεία{where}: {files} — υπόδειξη, όχι δέσμευση· "
+            "αν η δουλειά θέλει έλεγχο πλάνου, δήλωσε τα δικά σου αρχεία με plan_task.")
 
 
 def init_turn_task_plan(agent: Any, goal: str) -> dict[str, Any] | None:
-    """Build the deterministic task plan at turn start in code/debug mode (0 model calls)."""
+    """Build the deterministic file hint at turn start in code/debug mode (0 model calls).
+
+    Όχι στη ρίζα του Χώρου Έργων: εκεί η εικασία έπιανε αρχεία άλλων έργων (δοκιμή 2026-12-01)·
+    το μοντέλο διαβάζει το αίτημα και βρίσκει μόνο του τον φάκελο."""
     if getattr(agent, "mode", "") not in ("code", "debug") or getattr(agent, "_child_depth", 0) > 0:
+        return None
+    from .projects_hub import is_projects_container
+
+    if is_projects_container(agent.ws.root):
         return None
     plan = build_task_plan(agent, goal)
     agent._task_plan = plan

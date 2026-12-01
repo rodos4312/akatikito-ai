@@ -6,6 +6,8 @@ from .intent import normal, positive_actions, resolve_selection, classify
 class TaskState:
     def __init__(self):
         self.clear()
+        # Η τελευταία δουλειά που άλλαξε αρχεία (για /review): μένει και μετά από άλλα μηνύματα/επανεκκίνηση.
+        self.last_work = {}
 
     def clear(self):
         self.goal = ''
@@ -39,7 +41,8 @@ class TaskState:
         return goal
 
     def snapshot(self):
-        return {'goal':self.goal,'status':self.status,'kind':self.kind,'parent_goal':self.parent_goal,'todos':self.todos}
+        return {'goal':self.goal,'status':self.status,'kind':self.kind,'parent_goal':self.parent_goal,'todos':self.todos,
+                'last_work':self.last_work}
 
     def restore(self, data):
         self.clear()
@@ -50,6 +53,8 @@ class TaskState:
             self.kind = data.get('kind') if data.get('kind') in ('ask','code','debug','architect','assistant') else 'ask'
             try: self.set_todos(data.get('todos',[]))
             except ValueError: self.todos=[]
+            work = data.get('last_work')
+            self.last_work = work if isinstance(work, dict) else {}
 
     def set_todos(self, rows):
         if not isinstance(rows,list) or len(rows)>40: raise ValueError('Έως 40 εργασίες.')

@@ -9,12 +9,15 @@ from akatikito.review_rules import evaluate_review_rules, merge_review_verdicts
 from akatikito.settings import Settings
 
 
-def test_reviewer_runs_in_a_real_turn_and_a_model_objection_is_only_a_note(tmp_path):
+def test_reviewer_runs_in_a_real_turn_and_a_model_objection_is_only_a_note(tmp_path, monkeypatch):
     """Test 1: the reviewer runs in a real advanced turn; its CHANGES_REQUIRED becomes a note.
 
     A model opinion must not cost a repair round — a working game was rejected twice while every
-    deterministic rule passed.
+    deterministic rule passed. (Από 2026-12-01 ο δεύτερος έλεγχος τρέχει μόνο σε μεγάλες αλλαγές·
+    εδώ το όριο κατεβαίνει ώστε να μετρήσουμε τη συμπεριφορά του ίδιου του ελέγχου.)
     """
+    import akatikito.code_engine_orchestrator as orchestrator
+    monkeypatch.setattr(orchestrator, "REVIEW_MIN_FILES", 1)
     review_calls: list[dict] = []
 
     model = ScriptedModel([
@@ -22,7 +25,8 @@ def test_reviewer_runs_in_a_real_turn_and_a_model_objection_is_only_a_note(tmp_p
         {"content": "", "tool_calls": [tool_call("write_file", path="tests/test_app.py", content="def test_add():\n    assert 1 + 1 == 2\n")]},
         {"content": "", "tool_calls": [tool_call("complete_task", outcome="completed", summary="Έτοιμο.", evidence="tests ok")]},
     ])
-    cfg = Config(auto_mode=False, verify_command=" ", code_engine_mode="advanced", turn_budget_seconds=0)
+    cfg = Config(auto_mode=False, verify_command=" ", code_engine_mode="advanced", turn_budget_seconds=0,
+                 auto_model_review=True)
     agent = Akatikito(str(tmp_path), cfg, model)
     agent._set_mode("code", reason="test")
 
@@ -35,6 +39,7 @@ def test_reviewer_runs_in_a_real_turn_and_a_model_objection_is_only_a_note(tmp_p
     ans = agent.chat("Φτιάξε add")
     assert len(review_calls) == 1
     assert review_calls[0]["mode"] == "ask"
+    assert review_calls[0]["kwargs"].get("max_steps") == 4  # χωρίς όριο έφτανε τα 100 βήματα / 200k tokens
     assert "Έτοιμο." in ans
     snap = status_snapshot(Settings(code_engine_mode="advanced"), agent)
     assert snap["last_review"] is not None
@@ -230,3 +235,18 @@ def test_advisory_for_security_sensitive_and_full_rewrite(tmp_path):
     assert v["severity"] == "ADVISORY"
     assert any("security-sensitive" in i for i in v["issues"])
     assert any("Ολικό rewrite" in i for i in v["issues"])
+
+
+def test_small_change_skips_the_second_model_review(tmp_path):
+    """Μικρή αλλαγή (1 αρχείο, λίγες γραμμές): δεν ξαναπληρώνεται μια ολόκληρη υποεργασία ελέγχου."""
+    review_calls: list[str] = []
+    model = ScriptedModel([
+        {"content": "", "tool_calls": [tool_call("write_file", path="app.py", content="def add(a, b):\n    return a + b\n")]},
+        {"content": "", "tool_calls": [tool_call("complete_task", outcome="completed", summary="Έτοιμο.", evidence="ok")]},
+    ])
+    agent = Akatikito(str(tmp_path), Config(auto_mode=False, verify_command=" ", code_engine_mode="advanced",
+                                            turn_budget_seconds=0), model)
+    agent._set_mode("code", reason="test")
+    agent._run_subtask = lambda task, mode, **kw: review_calls.append(task) or "APPROVE"
+    assert "Έτοιμο." in agent.chat("Φτιάξε add")
+    assert review_calls == []

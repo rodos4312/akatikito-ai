@@ -81,8 +81,12 @@ async function copyText(text) {
 
 function toggleFiles(open) {
   const panel = document.getElementById('files-panel');
-  panel.hidden = typeof open === 'boolean' ? !open : !panel.hidden;
-  document.getElementById('files-toggle').ariaExpanded = String(!panel.hidden);
+  if (!panel) return;
+  const show = typeof open === 'boolean' ? open : panel.classList.contains('collapsed');
+  panel.classList.toggle('collapsed', !show);
+  for (const child of panel.children) if (!child.classList.contains('files-heading')) child.hidden = !show;
+  const legacy = document.getElementById('files-toggle'); if (legacy) legacy.ariaExpanded = String(show);
+  window.IconBar?.sync?.();
 }
 
 function clearFileView() {
@@ -100,7 +104,8 @@ function renderFileList(files) {
   if (signature === filesSignature) return;
   filesSignature = signature;
   const list = document.getElementById('file-list'); list.replaceChildren();
-  document.getElementById('files-count').textContent = String(rows.length);
+  const countEl = document.getElementById('files-count');
+  if (countEl) countEl.textContent = String(rows.length);
   if (!rows.length) {
     const hint = document.createElement('span'); hint.className = 'hint';
     hint.textContent = i18nText('empty_files', 'Άνοιξε ένα αρχείο. Εδώ εμφανίζονται και οι επιτυχημένες αλλαγές του agent.');
@@ -713,7 +718,7 @@ function streamEvent(kind, data) {
       liveStream.label.textContent = "✍️ Γράφει… " + liveStream.model;
     } else if (kind === "stream_end") {
       liveStream.status = data.status;
-      if (data.status === "tools") { clearStream(); return; }
+      if (data.status === "tools") { (window.PlanGate ? PlanGate.keepStream : clearStream)(liveStream); return; }
       liveStream.label.textContent = data.status === "error" ? "Η απάντηση διακόπηκε — ατελές κείμενο"
         : data.status === "stopped" ? "Σταμάτησε — ατελές κείμενο" : "Η απάντηση ολοκληρώνεται…";
     }

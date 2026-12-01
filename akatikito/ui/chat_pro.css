@@ -695,3 +695,8 @@ body[data-theme="light"] {
 }
 
 
+
+/* × στις κάρτες σχεδίου/υπο-εργασιών */
+.pro-dock-close { margin-left: auto; width: auto; padding: 0 8px; border: 0; background: transparent; color: var(--dim);
+  font-size: 1.1em; line-height: 1; cursor: pointer; border-radius: 6px; }
+.pro-dock-close:hover, .pro-dock-close:focus-visible { color: var(--text); background: var(--panel2); }

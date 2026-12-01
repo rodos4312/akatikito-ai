@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import memory as global_memory
-from . import modes
+from . import modes, plan_gate
 from .config import Config
 from .model import PROVIDER_HINTS, PROVIDER_MODELS, PROVIDERS, list_models
 from .sessions import SessionStore
@@ -101,6 +101,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
     def emit_event(self, event) -> None:
         """Ακροατής για τα γεγονότα του agent → ουρά για το UI."""
         if event.kind == "checkpoint": self._save_session(); return
+        if event.kind == "interim": plan_gate.record_interim(self, event.data)
         self._apply_stream_event(event)
         if (event.kind == 'tool_result' and event.data.get('name') in ('edit_file','replace_symbol','write_file','create_word_document','create_excel_sheet','create_pdf_document','convert_data_file')
                 and (str(event.data.get('result','')).startswith(('ΕΓΙΝΕ', 'OK:')) or event.data.get('recovery_required'))):
@@ -519,7 +520,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             'reminders':self.reminders(),
             'agenda':self.agenda_list().get('tasks',[]),
             'approvals':self.approvals.pending()+remote_approvals,'approval_breaker':self.approvals.is_breaker_tripped(self.session_id),
-            'clarify':self.clarify.pending_for(self.session_id),
+            'clarify':self.clarify.pending_for(self.session_id), 'plan_pending':plan_gate.pending(agent),
             'reasoning_effort':self.settings.reasoning_effort,
             'learning':self.learning_summary(),
             'preferences': {

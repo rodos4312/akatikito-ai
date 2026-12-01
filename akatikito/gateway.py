@@ -166,7 +166,7 @@ class Gateway:
                 if pending and not notified:
                     notified = True
                     self._notify_pending_approval(event, pending[0])
-            answers=[m['text'] for m in state.transcript if m.get('role')=='assistant']
+            answers=[m['text'] for m in state.transcript if m.get('role')=='assistant' and not m.get('interim')]
             if state.error:raise ValueError('Η εργασία απέτυχε· δες τη συνεδρία στο Akatikito.')
             self.store.finish(row['id'],answers[-1] if answers else 'Η εργασία σταμάτησε χωρίς τελική απάντηση.')
         except Exception:

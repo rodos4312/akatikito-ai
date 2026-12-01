@@ -162,6 +162,10 @@ def _collect_plan_findings(
     plan_confirmed: bool,
     new_set: set[str] | None = None,
 ) -> tuple[list[str], bool]:
+    # Μόνο το πλάνο που δήλωσε το ίδιο το μοντέλο (plan_task) είναι δέσμευση. Η αυτόματη λίστα είναι υπόδειξη:
+    # από τη ρίζα «μάντευε» αρχεία άλλων έργων και μπλόκαρε σωστή δουλειά (μετρήσεις 2026-12-01· όπως Meu/Claude Code).
+    if not plan_confirmed:
+        return [], False
     p_files = [_norm(f) for f in (plan_files or []) if _norm(f)]
     p_syms = [str(s or "").strip() for s in (plan_symbols or []) if str(s or "").strip()]
     if not p_files and not p_syms:
@@ -170,12 +174,8 @@ def _collect_plan_findings(
     needs_fix = False
     file_set = set(files)
     plan_set = set(p_files)
-    created = new_set or set()
     if p_files:
-        extra = [
-            f for f in files
-            if f not in plan_set and not _is_test_path(f) and (plan_confirmed or f not in created)
-        ]
+        extra = [f for f in files if f not in plan_set and not _is_test_path(f)]
         if extra:
             needs_fix = True
             issues.append(f"Άλλαξες {', '.join(extra[:6])} που δεν είναι στο πλάνο· ενημέρωσε το πλάνο ή επίστρεψε την αλλαγή.")

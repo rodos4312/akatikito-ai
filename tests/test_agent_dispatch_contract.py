@@ -64,15 +64,17 @@ def test_execute_call_architect_and_assistant_write_guards(tmp_path):
     assert res_ok.startswith("ΕΓΙΝΕ")
 
 
-def test_execute_call_repair_blocks_unrelated_command(tmp_path):
+def test_execute_call_repair_allows_other_commands_but_not_an_unchanged_rerun(tmp_path):
+    # Όπως Roo/Meu/Claude Code: μετά από αποτυχία ο agent τρέχει ό,τι χρειάζεται για να βρει την αιτία.
     ag = _agent(tmp_path, mode="code")
     ag.repair.failed("AssertionError")
 
     res_other, _ = ag._execute_call(_call("run_command", command="echo hi"), ag._turn_tools)
-    assert res_other.startswith("ΑΠΟΡΡΙΨΗ") and "καθορισμένο έλεγχο" in res_other
+    assert not res_other.startswith("ΑΠΟΡΡΙΨΗ")
 
+    ag.repair.failure["command"] = "pytest"
     res_repeat, _ = ag._execute_call(_call("run_command", command="pytest"), ag._turn_tools)
-    assert res_repeat.startswith("ΑΠΟΡΡΙΨΗ") and "διάγνωση" in res_repeat
+    assert res_repeat.startswith("ΑΠΟΡΡΙΨΗ") and "δεν άλλαξε τίποτα" in res_repeat
 
 
 def test_execute_call_learning_quota(tmp_path):

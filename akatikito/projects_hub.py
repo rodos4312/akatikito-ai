@@ -24,6 +24,11 @@ _IGNORED_DIRS = frozenset({
     ".agent", ".agent_backups", ".akatikito", ".git", ".venv", "venv",
     "__pycache__", "node_modules", ".pytest_cache",
 })
+# Φάκελοι κώδικα μέσα σε ένα έργο· δεν μετράνε ως «έργα» για να χαρακτηριστεί ένας φάκελος χώρος έργων.
+_CODE_DIRS = frozenset({
+    "js", "css", "src", "lib", "test", "tests", "tools", "scripts", "assets", "img", "images", "media",
+    "data", "styles", "docs", "dist", "build", "public", "static", "components", "fonts", "audio", "sounds",
+})
 MAX_PROJECT_NAME_LEN = 60
 MAX_LISTED_PROJECTS = 60
 
@@ -244,10 +249,18 @@ _SINGLE_PROJECT_MARKERS = frozenset({
     "pyproject.toml", "package.json", "pubspec.yaml", "Cargo.toml",
     "go.mod", "pom.xml", "build.gradle", "index.html", "manage.py",
 })
+# Ο τίτλος του έργου συχνά μπαίνει ανάμεσα στο ρήμα και το ουσιαστικό
+# («φτιάξε μου end game cantina tycoon»), γι' αυτό επιτρέπονται έως 2 ενδιάμεσες λέξεις.
+# Το «μου» γίνεται «moy» μετά τη μεταγραφή, άρα θέλει και τις δύο μορφές.
 _NEW_APP_INTENT_RE = re.compile(
     r"(?:ftia[xk]|dimiourg|schedias|sxedias|chtis|xtis|xekinis|ksekinis|graps|build|create|make|start)\w*\s+"
-    r"(?:(?:ena|mia|enan|mou|mas|neo|nea|kainourgi[oa]|a|an|new)\s+){0,3}"
+    r"(?:(?:ena|mia|enas|enan|mou|moy|mas|neo|nea|kainourgi[oa]|ton|tin|to|new)\s+){0,3}"
+    r"(?:[\w\-]+\s+){0,2}"
     r"(?:efarmog|paixnid|paichnid|programm|istoselid|ergalei|ergo|project|app|application|game|site|website|tool|bot)\w*",
+    re.IGNORECASE,
+)
+_LISTING_RE = re.compile(
+    r"\b(?:lista|list|poia|poses|posa|sygnisi|sigkrisi|compare|axizei|protein)\b",
     re.IGNORECASE,
 )
 _STAY_HERE_RE = re.compile(
@@ -265,7 +278,7 @@ _SLUG_STOPWORDS = frozenset({
     "kalispera", "kalimera", "geia", "gia", "sou", "ftiakse", "ftiaxe", "ftiaksemou", "ftiaxemou",
     "ftiaxo", "ftiaxoume", "ftiaxnoume", "dimiourgise", "schediase", "sxediase", "chtise", "xtise", "xekinise", "grapse",
     "build", "create", "make", "start",
-    "ena", "mia", "enan", "enas", "neo", "nea", "kainourgio", "kainourgia", "new", "for", "me", "kai", "pou",
+    "ena", "mia", "enan", "enas", "neo", "nea", "kainourgio", "kainourgia", "new", "for", "me", "kai", "pou", "moy", "mas", "thelo",
     "opou", "tha", "einai", "ine", "kanoume", "kane", "kaneis", "exo", "exei", "san", "pos", "oti", "apo",
     "mporeis", "boreis", "kati", "allo", "otan", "se", "tou",
     "na", "thelo", "parakalo", "efarmogi", "paixnidi", "paichnidi", "programma", "ergaleio", "ergo", "project", "app",
@@ -284,13 +297,18 @@ def is_projects_container(path: Path, settings=None) -> bool:
         return False
     if is_projects_hub_root(resolved, settings):
         return True
+    # Άμεσος υποφάκελος του Χώρου Έργων = ένα έργο. Ένα νέο παιχνίδι με js/ + tools/ και χωρίς ακόμη
+    # index.html έμοιαζε με «χώρο έργων» και απορριπτόταν κάθε αρχείο στη ρίζα του (δοκιμή 2026-12-01).
+    if is_projects_hub_root(resolved.parent, settings):
+        return False
     try:
         entries = list(resolved.iterdir())
     except OSError:
         return False
     if any(p.is_file() and p.name in _SINGLE_PROJECT_MARKERS for p in entries):
         return False
-    sub_dirs = [p for p in entries if p.is_dir() and not p.name.startswith(".") and p.name not in _IGNORED_DIRS]
+    sub_dirs = [p for p in entries if p.is_dir() and not p.name.startswith(".")
+                and p.name not in _IGNORED_DIRS and p.name.lower() not in _CODE_DIRS]
     return len(sub_dirs) >= 2
 
 
@@ -310,7 +328,9 @@ def should_auto_isolate_new_project(root: Path, text: str, settings=None) -> boo
     from .intent import normal
 
     latin = normal(str(text or "")).translate(_GREEK_TO_LATIN)
-    if not latin or _STAY_HERE_RE.search(latin) or not _NEW_APP_INTENT_RE.search(latin):
+    if not latin or _STAY_HERE_RE.search(latin) or _LISTING_RE.search(latin):
+        return False
+    if not _NEW_APP_INTENT_RE.search(latin):
         return False
     return is_projects_container(root, settings)
 
@@ -325,12 +345,43 @@ def _unique_project_slug(hub: Path, base_slug: str) -> str:
     return f"{base_slug}-new"
 
 
+_WORKSPACE_TOOL_NAMES = frozenset({
+    "read_file", "write_file", "edit_file", "list_files", "search_project", "search_in_file",
+    "run_command", "recall_context", "search_documents", "read_document", "convert_data_file",
+    "pdf_toolkit", "image_tools", "zip_manager", "create_word_document", "create_excel_sheet",
+    "create_pdf_document", "plan_file_operations", "apply_file_operations", "git_status_diff",
+})
+
+
+def _workspace_tools_used(messages) -> bool:
+    """True όταν έχει ήδη τρέξει εργαλείο που άγγιξε φάκελο ή εντολή.
+
+    Ερωτήσεις (καιρός, αναζήτηση στο web) δεν μετράνε: δεν σημαίνουν «δουλεύω ήδη σε αυτόν τον φάκελο».
+    """
+    for row in messages or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "")
+        if row.get("role") == "tool" and name in _WORKSPACE_TOOL_NAMES:
+            return True
+        for call in row.get("tool_calls") or []:
+            fn = (call or {}).get("function") or {}
+            if str(fn.get("name") or "") in _WORKSPACE_TOOL_NAMES:
+                return True
+    return False
+
+
 def maybe_auto_isolate_new_project(state: Any, text: str, *, already_routed: bool = False) -> bool:
     """If user asks for a new app while in a Projects Hub folder, create & switch to an isolated subfolder."""
     if already_routed:
         return True
     agent = getattr(state, "agent", None)
-    if agent is None or getattr(agent, "messages", None):
+    if agent is None:
+        return False
+    # Μόνο όσο δεν έχει γίνει ακόμη δουλειά μέσα σε φάκελο: αν έχουν τρέξει εργαλεία αρχείων/εντολών,
+    # η συνεδρία δουλεύει ήδη κάπου και δεν μετακινούμε το έργο από κάτω.
+    # Χαιρετισμός ή ερώτηση καιρού (εργαλείο web) πριν το αίτημα δεν πρέπει να το μπλοκάρει.
+    if _workspace_tools_used(getattr(agent, "messages", None)):
         return False
     root = agent.ws.root
     if not should_auto_isolate_new_project(root, text, state.settings):

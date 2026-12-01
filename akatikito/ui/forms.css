@@ -1,0 +1,147 @@
+/* ---------------------------------------------------------------------------
+   Μηχανή UI, Φάση 3β: φόρμες (Ρυθμίσεις, πεδία, επιλογές, composer).
+   Ύψος ελέγχου 30px, ακτίνα 8, ετικέτα 11px, focus δακτύλιος — ίδια παντού.
+   --------------------------------------------------------------------------- */
+
+.field { display: flex; flex-direction: column; gap: var(--space-2); }
+.field > label, .field > span.label {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+.field input, .field select, .field textarea,
+.set-group input[type="text"], .set-group select {
+  height: 30px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--fs-md);
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.field textarea, .set-group textarea { height: auto; min-height: 72px; padding: 8px 10px; line-height: 1.5; }
+.field input:hover, .field select:hover, .field textarea:hover { border-color: var(--dim); }
+.field input:focus, .field select:focus, .field textarea:focus,
+.set-group input[type="text"]:focus, .set-group select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(79, 140, 255, 0.18);
+}
+
+/* Ομάδες ρυθμίσεων */
+details.set-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  padding: 0;
+  margin-bottom: var(--space-3);
+  overflow: hidden;
+}
+details.set-group > summary {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  padding: 10px var(--space-4);
+  background: var(--panel2);
+  border-bottom: 1px solid transparent;
+}
+details.set-group[open] > summary { border-bottom-color: var(--border); }
+details.set-group > summary::after {
+  content: "▾";
+  color: var(--dim);
+  font-size: 11px;
+  transition: transform var(--dur) var(--ease);
+}
+details.set-group[open] > summary::after { transform: rotate(180deg); }
+details.set-group > *:not(summary) { padding: var(--space-3) var(--space-4); }
+details.set-group > *:not(summary):last-child { padding-bottom: var(--space-4); }
+
+/* Κουμπιά φόρμας */
+.field .btn, .set-group .btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Checkbox / radio στο χρώμα του accent */
+.field input[type="checkbox"], .field input[type="radio"] {
+  width: 15px; height: 15px; accent-color: var(--accent); margin: 0;
+}
+
+/* Composer: ίδια γλώσσα με τα πεδία */
+#inputbar textarea {
+  border-radius: var(--radius-md);
+  background: var(--panel2);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 10px 12px;
+  min-height: 46px;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+#inputbar textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79, 140, 255, 0.16); }
+
+/* Βοηθητικά κείμενα */
+.hint { font-size: var(--fs-xs); color: var(--dim); line-height: 1.5; }
+
+/* Composer: καθαρό ύψος, χωρίς εσωτερική μπάρα κύλισης */
+#inputbar {
+  padding: 12px var(--space-5) 14px;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+#inputbar textarea {
+  min-height: 52px;
+  max-height: 180px;
+  padding: 13px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: var(--radius-md);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+#inputbar textarea::-webkit-scrollbar { width: 8px; }
+#inputbar textarea::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+#inputbar .btn, #inputbar button.btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--dim);
+}
+#inputbar .btn:hover { color: var(--text); border-color: var(--dim); }
+#sendbtn {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+#stopbtn { width: 34px; height: 34px; min-width: 34px; border-radius: var(--radius-sm); font-size: 13px; }
+/* Συνημμένα στο composer: κατάσταση «ανεβαίνει» και «απέτυχε».
+   Το χρώμα δείχνει τι συμβαίνει χωρίς να χαθεί το αρχείο από μπροστά σου. */
+.attach-card.pending { opacity: 0.72; }
+.attach-card.pending .attach-sub { color: var(--dim); }
+.attach-card.pending .attach-badge { position: relative; }
+.attach-card.error {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, var(--panel2));
+}
+.attach-card.error .attach-sub { color: var(--red); }
+.attach-card.error .attach-name { color: var(--red); }

@@ -551,7 +551,7 @@ function updateBadges(s) {
   document.getElementById('session-cost').textContent=document.getElementById('usage-cost').textContent;
 
   document.getElementById('supports-vision').checked=!!s.preferences?.supports_vision;
-  if(attachmentContext && attachmentContext!==(s.project+'|'+s.session_id)){attachments=[];showAttachments();}
+  if(typeof syncAttachmentsContext==='function')syncAttachmentsContext(s.project,s.session_id);
   const reminderPanel=document.getElementById('reminder-panel');reminderPanel.replaceChildren();
   for(const row of (s.reminders||[])){const item=document.createElement('div');item.className='hint';item.textContent='Υπενθύμιση: '+row.date+' '+row.time+' '+row.title+' ';const done=document.createElement('button');done.textContent='Έγινε';done.disabled=s.busy;done.onclick=()=>api('/api/reminder/done',{id:row.id});item.appendChild(done);reminderPanel.appendChild(item);}
   if (Array.isArray(s.agenda)) renderAgendaList(s.agenda);
@@ -775,7 +775,7 @@ async function send() {
   let pending = addMsg("user", text);
   el.value = ""; grow(el);
   try {
-    const r = await api("/api/send", {text,attachments});
+    const r = await api("/api/send", {text,attachments: (attachments||[]).filter(a=>a&&a.id&&!a.pending&&!a.error)});
     if (r.error) throw new Error(r.error);
     attachments=[];showAttachments();
     clearStream();

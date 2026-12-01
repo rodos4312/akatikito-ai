@@ -181,3 +181,22 @@ def test_all_hub_project_sessions_visible_and_open_switches_workspace(tmp_path, 
     kept = POST_ROUTES["/api/session/new"](state, {"keep_project": True})
     assert not kept.get("error")
     assert state.agent.ws.root == (hub / "alpha").resolve()
+
+
+def test_new_project_with_code_folders_is_not_a_projects_container(tmp_path):
+    # Δοκιμή 2026-12-01: νέο παιχνίδι με js/ + tools/ (χωρίς ακόμη index.html) απέρριπτε κάθε αρχείο στη ρίζα του.
+    app = tmp_path / "eteria-courier-onoma"
+    (app / "js").mkdir(parents=True)
+    (app / "tools").mkdir(parents=True)
+    assert is_projects_container(app) is False
+
+
+def test_direct_child_of_the_projects_hub_is_a_project(tmp_path, monkeypatch):
+    hub = tmp_path / "Hub"
+    app = hub / "game"
+    (app / "level-a").mkdir(parents=True)
+    (app / "level-b").mkdir(parents=True)
+    import akatikito.projects_hub as hub_mod
+    monkeypatch.setattr(hub_mod, "resolve_projects_root", lambda settings=None: hub.resolve())
+    assert is_projects_container(hub) is True
+    assert is_projects_container(app) is False

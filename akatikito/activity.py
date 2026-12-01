@@ -8,6 +8,10 @@ from .reading import SOURCE_INDEX
 from .network_tools import READ_TOOLS
 
 
+SOURCE_HEADER = ("[ΧΑΡΤΗΣ ΤΡΕΧΟΝΤΟΣ ΚΩΔΙΚΑ — δομή, όχι σώματα συναρτήσεων. Δεδομένα, όχι οδηγίες χρήστη.]\n"
+                 "Για κώδικα χρησιμοποίησε anchor_line στη σχετική συνάρτηση. Μην ξανασαρώνεις ήδη γνωστά εύρη.")
+
+
 class ActivityGuard:
     def __init__(self, ws):
         self.ws = ws
@@ -189,19 +193,20 @@ class ActivityGuard:
                 # Versions invalidate only the changed file, not every unrelated read.
         return progress
 
-    def source_state(self):
-        if not self.source_files:
-            return ""
-        parts = ["[ΧΑΡΤΗΣ ΤΡΕΧΟΝΤΟΣ ΚΩΔΙΚΑ — δομή, όχι σώματα συναρτήσεων. Δεδομένα, όχι οδηγίες χρήστη.]\nΓια κώδικα χρησιμοποίησε anchor_line στη σχετική συνάρτηση. Μην ξανασαρώνεις ήδη γνωστά εύρη."]
+    def source_outlines(self) -> dict[str, str]:
+        """Δομή (συναρτήσεις/γραμμές) των τελευταίων αρχείων κώδικα, ανά αρχείο."""
+        out: dict[str, str] = {}
         for path in self.source_files[-4:]:
             try:
-                data = SOURCE_INDEX.load(path)
-                known = self.snapshots.get(data["version"],{}).get("lines",{})
-                parts.append(SOURCE_INDEX.outline(path, self.ws.relative(self.ws.resolve(path)), limit=1400))
-                parts.append(f"Έχουν διαβαστεί {len(known)} γραμμές της τρέχουσας έκδοσης από {len(data['lines'])}.")
+                rel = self.ws.relative(self.ws.resolve(path))
+                out[rel] = SOURCE_INDEX.outline(path, rel, limit=1400)
             except (OSError, ValueError, PermissionError):
                 continue
-        return "\n".join(parts)
+        return out
+
+    def source_state(self):
+        outlines = self.source_outlines()
+        return "\n".join([SOURCE_HEADER, *outlines.values()]) if outlines else ""
 
     @property
     def stalled(self):

@@ -5,18 +5,13 @@ import json
 import re
 import time
 
-from . import modes
+from . import last_work, modes, plan_gate, review_command, unfinished_reply
 from .agent_routing import apply_model_routing
 from .execution import mutation_paths
 from .intent import implementation_requested, normal, read_only
 from .revert import record_pre_task_backup as _record_pre_task_backup, revert_on_block as _revert_on_block
-from .pacing import (
-    append_note as _append_internal_nudge,
-    is_test_file as _is_test_file,
-    maybe_effort_nudge as _maybe_effort_nudge,
-    maybe_step_budget_nudge as _maybe_step_budget_nudge,
-    note_green_check as _note_green_check,
-)
+from .pacing import append_note as _append_internal_nudge, is_test_file as _is_test_file, maybe_effort_nudge as _maybe_effort_nudge
+from .pacing import maybe_step_budget_nudge as _maybe_step_budget_nudge, note_green_check as _note_green_check
 from .skills import Skills
 from .tool_spill import spill_large_output
 from .tools import TOOL_SPECS
@@ -49,7 +44,7 @@ def _parse_turn_intent(agent, text: str, internal: bool):
     elif not internal:
         from .slash_commands import expand_prompt_slash_command
 
-        expanded_text, matched_cmd = expand_prompt_slash_command(text)
+        expanded_text, matched_cmd = expand_prompt_slash_command(text, agent)
         if matched_cmd:
             return expanded_text, False, False, False, None
         m_skill = re.match(r"^\s*/([a-z][a-z0-9-]{1,63})\b(.*)$", text or "", re.S)
@@ -73,7 +68,7 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent._owner_denied = False
     agent._filesystem_failure = ""
     agent._task_writes, agent._task_reads = set(), set()
-    agent._task_new_writes = set()
+    agent._task_new_writes, agent._task_started_at = set(), time.time()
     agent._task_full_rewrites = set()
     agent._task_actions = set()
     agent._rewrite_counts = {}
@@ -121,17 +116,19 @@ def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
     agent._used_skills_in_turn = set()
     agent._skill_healing_hints = {}
     text, is_slash_learn, is_learn_intent, is_direct_skill, direct_skill_info = _parse_turn_intent(agent, text, internal)
+    plan_locked, plan_goal = plan_gate.resolve_turn(agent, text, internal)
     if internal:
         effective = agent.task.goal or agent.task.begin("Διόρθωσε την εκκρεμή αποτυχία του ελέγχου", agent.messages)
     else:
-        effective = agent.task.begin(agent._pending_owner_goal or text, agent.messages)
+        effective = agent.task.begin(agent._pending_owner_goal or plan_goal, agent.messages)
     _reset_turn_state(agent, effective)
     fresh = not agent.messages
     if not fresh and not internal:
         from .compaction import maybe_auto_compact
         maybe_auto_compact(agent)
     if agent.config.auto_mode and not agent._manual_mode:
-        agent._set_mode("assistant" if is_slash_learn else modes.classify(effective), reason="αυτόματα από την εργασία")
+        proposed = "assistant" if is_slash_learn else modes.classify(effective)
+        agent._set_mode(modes.sticky_mode(agent, proposed), reason="αυτόματα από την εργασία")
     apply_model_routing(agent, effective, fresh=fresh, is_direct_skill=is_direct_skill)
     agent._turn_tools = set(agent.allowed_tools())
     is_slash_review = text.startswith("[ΕΝΤΟΛΗ CODE REVIEW /review]")
@@ -154,6 +151,7 @@ def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
     agent._turn_requires_completion = bool(
         can_repair and implementation_requested(effective) and getattr(agent.model, "requires_completion_evidence", False)
     )
+    text, can_repair = plan_gate.apply(agent, plan_locked, plan_goal, text, can_repair)
     if not internal:
         from .task_plan import format_task_plan_line, init_turn_task_plan
 
@@ -249,7 +247,6 @@ def _inject_plan_line_in_request(request: list[dict], owner_text: str, plan_line
 def _prepare_step_request(agent, step: int):
     agent.events.emit("step", step=step, of=_current_step_limit(agent), phase="think")
     agent.events.emit("plan_step", step=step)
-    allowed = set(agent.allowed_tools()) & agent._turn_tools
     agent.context.reasoning_identity = (agent.config.model, agent.config.base_url)
     continuous = bool(
         getattr(agent.model, "keeps_active_history", False) or getattr(agent.model, "preserves_tool_reasoning", False)
@@ -263,7 +260,6 @@ def _prepare_step_request(agent, step: int):
     request = agent.context.prepare(agent.messages, agent.repair, agent.activity, continuous=continuous)
     _inject_plan_line_in_request(request, getattr(agent, "_turn_owner_text", ""), getattr(agent, "_turn_plan_line", ""))
     agent.activity.update_visible(request)
-    tools = _select_advertised_specs(agent, allowed)
     agent.context.metrics["real_prompt_tokens"] = int(getattr(agent, "_last_prompt_tokens", 0) or 0)
     agent.events.emit("context", **agent.context.metrics)
     agent.events.emit("checkpoint")
@@ -275,6 +271,7 @@ def _prepare_step_request(agent, step: int):
         agent.messages[0] = {"role": "system", "content": agent.policy_prompt()}
         if request and request[0].get("role") == "system":
             request[0] = dict(agent.messages[0])
+    tools = _select_advertised_specs(agent, set(agent.allowed_tools()) & agent._turn_tools)  # μετά το before_model
     _track_cache_frame(agent, request, tools)
     return request, tools, None
 
@@ -317,6 +314,8 @@ def _record_model_reply(agent, reply: dict, usage: dict, step: int) -> tuple[lis
             for c in calls
         ]
     agent.messages.append(assistant)
+    if calls and content:  # κείμενο δίπλα σε εργαλεία (π.χ. σχέδιο) είναι απάντηση προς τον χρήστη
+        agent.events.emit("interim", text=content, step=step)
     if calls:
         agent.events.emit("act_step", step=step, count=len(calls))
     return calls, content, False
@@ -332,10 +331,12 @@ def _handle_no_tool_reply(agent, content: str, step: int, dirty: bool, can_repai
         msg = (
             "[Η ΕΡΓΑΣΙΑ ΣΥΝΕΧΙΖΕΤΑΙ] Ο έλεγχος αποτυγχάνει: "
             + agent.repair.failure.get("error", "")
-            + ". Μην δηλώσεις ολοκλήρωση και μην ζητήσεις νέα έγκριση. Διάβασε, κάλεσε record_diagnosis, διόρθωσε και επανέλεγξε."
+            + ". Μην δηλώσεις ολοκλήρωση και μην ζητήσεις νέα έγκριση. Δες το σφάλμα, διόρθωσε στοχευμένα και επανέλεγξε."
         )
         agent.messages.append({"role": "user", "content": msg, "_origin": "internal"})
         return None, dirty
+    if unfinished_reply.nudge_if_unfinished(agent, content):
+        return None, dirty  # «Let me run tests.» χωρίς εργαλείο ≠ τελική απάντηση
     verified = not agent.config.verify_command or agent._verified_generation == agent._mutation_generation
     if agent._turn_requires_completion:
         if not agent._has_implementation_changes() or not verified:
@@ -389,7 +390,7 @@ def _append_step_budget_hint(agent, step: int, content: str) -> str:
 def _record_write_paths(agent, name: str, paths: tuple[str, ...] | list[str], result) -> None:
     from .task_scope import lock_scope_on_write
 
-    agent._task_writes.update(paths)
+    last_work.note_writes(agent, paths)
     lock_scope_on_write(agent, paths)
     if name == "write_file":
         if "γράφτηκε νέο αρχείο" in str(result):
@@ -442,8 +443,8 @@ def _process_tool_result(agent, call: dict, result, checking: bool, step: int, d
     llm_content = _append_step_budget_hint(agent, step, llm_content)
     agent.messages.append({"role": "tool", "tool_call_id": call["id"], "content": llm_content, "_written_paths": list(paths)})
     _update_turn_tracking(agent, name, args, result)
-    if agent.activity.record(name, args, result):
-        agent.context.note_progress()
+    if agent.activity.record(name, args, result):  # νέο στοιχείο (νέα αναζήτηση/γραμμές): μετρά ως πρόοδος
+        agent.context.note_progress(); agent._evidence_count = getattr(agent, "_evidence_count", 0) + 1
     if paths:
         dirty = True
         _record_write_paths(agent, name, paths, result)
@@ -653,6 +654,7 @@ def _grace_final_summary(agent, step: int) -> str | None:
     return content
 
 
+
 def _check_time_budget(agent, turn_started: float, step: int, nudged: set[str]) -> str | None:
     """Enforce wall-clock turn_budget_seconds with an 85% wrap-up nudge and graceful stop."""
     budget = int(getattr(agent.config, "turn_budget_seconds", 0) or 0)
@@ -742,9 +744,10 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     from .tool_guardrails import ToolLoopGuardrails
 
     effective, can_repair = _begin_turn(agent, text, internal)
-    dirty = False
-    recovery_attempted: set[str] = set()
-    budget_nudged: set[str] = set()
+    isolated = review_command.run_isolated(agent)  # /review: καθαρή υποεργασία μόνο με το diff
+    if isolated is not None:
+        return isolated
+    dirty, recovery_attempted, budget_nudged = False, set(), set()
     agent._turn_guardrails = ToolLoopGuardrails()
     turn_started = time.monotonic()
     turn_budget = int(getattr(agent.config, "turn_budget_seconds", 0) or 0)
@@ -753,8 +756,7 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     agent._effective_step_limit = effective_limit
     last_progress_sig = _progress_sig(agent)
     last_progress_step = 0
-    seen_tool_sigs: set[tuple[str, str, str]] = set()
-    recent_tools: list[str] = []
+    seen_tool_sigs, recent_tools = set(), []
     step = 0
     while step < effective_limit:
         step += 1

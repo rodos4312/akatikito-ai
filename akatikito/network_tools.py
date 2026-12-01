@@ -1,5 +1,6 @@
 """Bounded public web/GitHub reads, Chromium headless rendering, RSS news, and YouTube transcripts."""
 from __future__ import annotations
+from .browser_local import check_public_url
 import base64
 import gzip
 import html as html_lib
@@ -306,8 +307,8 @@ def browser_fetch(ws, url: str, wait_ms: int = 2500, screenshot_path: str = '', 
     start = _integer(start_char, 0, 0, MAX_BYTES)
     length = _integer(max_chars, 8000, 100, 12000)
     wait_val = _integer(wait_ms, 2500, 500, 10000)
-    # Strict SSRF validation before launching browser
-    _public_url(url)
+    # Strict SSRF validation before launching browser (με οδηγία για σελίδες του έργου όταν απορρίπτεται)
+    check_public_url(url, _public_url)
 
     shot_target = None
     raw_shot_prev = None
@@ -786,7 +787,7 @@ S={'type':'string'};I={'type':'integer'}
 NETWORK_SPECS=[
     _spec('web_search','Search the public web by query (DuckDuckGo + Wikipedia, no API key required). Returns titles, URLs and snippets. Then call web_fetch or browser_fetch on relevant URLs.',{'query':S,'max_results':I},['query']),
     _spec('web_fetch','Read public HTTP/HTTPS text/HTML quickly without executing scripts. If a dynamic page requires JavaScript, use browser_fetch instead.',{'url':S,'start_char':I,'max_chars':I},['url']),
-    _spec('browser_fetch','Render a dynamic JavaScript/SPA webpage via isolated headless Chromium (CDP), optionally run interactive actions (click/fill/select/wait/extract), and save a .png screenshot.',{'url':S,'wait_ms':I,'screenshot_path':S,'start_char':I,'max_chars':I,'actions':{'type':'array','items':{'type':'object'}}},['url']),
+    _spec('browser_fetch','Render a PUBLIC internet JavaScript/SPA webpage via isolated headless Chromium (CDP), optionally run interactive actions (click/fill/select/wait/extract), and save a .png screenshot. Local files, localhost and private addresses are always refused: for pages of the current project use smoke_check instead.',{'url':S,'wait_ms':I,'screenshot_path':S,'start_char':I,'max_chars':I,'actions':{'type':'array','items':{'type':'object'}}},['url']),
     _spec('web_news','Search live news articles via Google News RSS (Greek or international) or read any public RSS/Atom XML feed URL directly without API keys.',{'query':S,'language':S,'max_results':I},[]),
     _spec('youtube_transcript','Extract title, channel, description, and timestamped spoken transcript (subtitles/captions) from a YouTube video URL or video ID.',{'url':S,'language':S,'max_chars':I},['url']),
     _spec('github_search','Search public GitHub repositories (no API key required). For a known repository use github_read directly.',{'query':S,'per_page':I,'page':I},['query']),

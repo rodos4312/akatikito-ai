@@ -490,6 +490,7 @@ POST_ROUTES = {
     "/api/background/stop": lambda s, _d: s.background_service_stop(),
     "/api/onboarding/detect-local": lambda s, _d: s.detect_local_ai(),
     "/api/diagnostics/preview": lambda s, _d: s.diagnostics_preview(),
+    "/api/open-external": lambda s, d: s.open_external_page(d),
 }
 
 
@@ -500,7 +501,22 @@ UI_ASSETS = {
     '/ui/chat_pro.css': ('chat_pro.css', 'text/css; charset=utf-8'),
     '/ui/chat_ux.css': ('chat_ux.css', 'text/css; charset=utf-8'),
     '/ui/chat.js': ('chat.js', 'text/javascript; charset=utf-8'),
+    '/ui/file_cards.js': ('file_cards.js', 'text/javascript; charset=utf-8'),
     '/ui/chat_pro.js': ('chat_pro.js', 'text/javascript; charset=utf-8'),
+    '/ui/live_chat.js': ('live_chat.js', 'text/javascript; charset=utf-8'),
+    '/ui/icons.js': ('icons.js', 'text/javascript; charset=utf-8'),
+    '/ui/menu.js': ('menu.js', 'text/javascript; charset=utf-8'),
+    '/ui/session_menu.js': ('session_menu.js', 'text/javascript; charset=utf-8'),
+    '/ui/menu.css': ('menu.css', 'text/css; charset=utf-8'),
+    '/ui/panel.css': ('panel.css', 'text/css; charset=utf-8'),
+    '/ui/chat_polish.css': ('chat_polish.css', 'text/css; charset=utf-8'),
+    '/ui/forms.css': ('forms.css', 'text/css; charset=utf-8'),
+    '/ui/topbar.css': ('topbar.css', 'text/css; charset=utf-8'),
+    '/ui/manage.css': ('manage.css', 'text/css; charset=utf-8'),
+    '/ui/sessions.css': ('sessions.css', 'text/css; charset=utf-8'),
+    '/ui/icon_bar.js': ('icon_bar.js', 'text/javascript; charset=utf-8'),
+    '/ui/page_dock.js': ('page_dock.js', 'text/javascript; charset=utf-8'),
+    '/ui/plan_gate.js': ('plan_gate.js', 'text/javascript; charset=utf-8'),
     '/ui/chat_ux.js': ('chat_ux.js', 'text/javascript; charset=utf-8'),
     '/ui/files.js': ('files.js', 'text/javascript; charset=utf-8'),
     '/ui/attachments.js': ('attachments.js', 'text/javascript; charset=utf-8'),
@@ -685,6 +701,7 @@ def start_server(state: AppState) -> tuple[str, ThreadingHTTPServer]:
     """Ανοίγει τοπικό server σε τυχαία ελεύθερη πόρτα (μόνο localhost)."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
     url = f"http://127.0.0.1:{server.server_address[1]}"
+    setattr(state, "server_url", url)  # το χρειάζονται τα endpoints που ανοίγουν σελίδες στον browser
     server.auth_token = secrets.token_urlsafe(32)
     server.ui_url = url + '/#token=' + server.auth_token
     return url, server

@@ -75,8 +75,9 @@ def test_confirmed_plan_excludes_new_tests_from_out_of_plan_findings(tmp_path):
     assert v["issues"] == []
 
 
-def test_unconfirmed_plan_out_of_plan_non_test_is_fix(tmp_path):
-    """Unconfirmed plan (seen by model before turn 1) + non-test file outside plan => FIX."""
+def test_unconfirmed_plan_out_of_plan_non_test_is_only_a_hint(tmp_path):
+    """Αλλαγή σχεδίασης 2026-12-01: η αυτόματη λίστα αρχείων είναι υπόδειξη, όχι δέσμευση.
+    Μόνο πλάνο που δήλωσε το μοντέλο (plan_task, confirmed) μπλοκάρει αλλαγές εκτός πλάνου."""
     (tmp_path / "billing.py").write_text("def compute_invoice(x):\n    return x\n", encoding="utf-8")
     (tmp_path / "extra.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
     v = evaluate_review_rules(
@@ -86,9 +87,8 @@ def test_unconfirmed_plan_out_of_plan_non_test_is_fix(tmp_path):
         plan_symbols=["compute_invoice"],
         plan_confirmed=False,
     )
-    assert v["approved"] is False
-    assert v["severity"] == "FIX"
-    assert any("extra.py" in i and "δεν είναι στο πλάνο" in i for i in v["issues"])
+    assert v["approved"] is True
+    assert not any("δεν είναι στο πλάνο" in i for i in v["issues"])
 
 
 def test_unconfirmed_plan_new_test_file_has_zero_plan_findings(tmp_path):
@@ -120,7 +120,7 @@ def test_code_mode_builds_and_shows_plan_in_first_turn_prompt(tmp_path):
     assert agent._task_plan is not None
     assert "billing.py" in agent._task_plan["files"]
     first_prompt = "\n".join(str(m.get("content", "")) for m in model.seen[0])
-    assert "Πλάνο εργασίας:" in first_prompt
+    assert "Πιθανά σχετικά αρχεία:" in first_prompt
     assert "billing.py" in first_prompt
 
 
@@ -135,7 +135,7 @@ def test_ask_mode_builds_no_plan_and_adds_no_plan_line(tmp_path):
     assert ans == "Εξήγηση."
     assert agent._task_plan is None
     first_prompt = "\n".join(str(m.get("content", "")) for m in model.seen[0])
-    assert "Πλάνο εργασίας:" not in first_prompt
+    assert "Πιθανά σχετικά αρχεία:" not in first_prompt
 
 
 def test_no_plan_produces_zero_plan_findings(tmp_path):

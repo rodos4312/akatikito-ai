@@ -83,6 +83,8 @@ class Config:
     subtask_limit: int = 4
     subtask_max_steps: int = 0  # 0: token-governed (no tight step cap; safety net = 100)
     subtask_token_limit: int = 200000
+    # Αυτόματος έλεγχος από δεύτερο μοντέλο μετά από κάθε μεγάλη αλλαγή· κλειστός από προεπιλογή (ζητιέται με /review).
+    auto_model_review: bool = False
     subtask_total_token_limit: int = 500000
     max_parallel_subtasks: int = 2
     code_engine_mode: str = "classic"  # "classic" | "advanced" (Hybrid Architect + Fast Workers)

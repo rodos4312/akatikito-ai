@@ -161,6 +161,11 @@ def architect_prompt_block(config: Any, mode: str, child_depth: int = 0) -> str:
     )
 
 
+REVIEW_GOAL_LIMIT = 5800  # κάτω από το όριο των 6000 χαρακτήρων μιας υποεργασίας (agent_subtasks)
+REVIEW_PACKET_BUDGET = 4300  # ώστε οδηγία + diff να χωράνε στο όριο χωρίς δεύτερη περικοπή
+REVIEW_MAX_STEPS = 4  # χωρίς όριο ο ελεγκτής έκανε έως 100 βήματα και κοβόταν στα 200k tokens χωρίς απάντηση
+
+
 def build_review_subtask_spec(
     goal: str, changed_files: list[str], verify_summary: str = "", packet: str = ""
 ) -> dict[str, Any]:
@@ -169,18 +174,26 @@ def build_review_subtask_spec(
     file_list = ", ".join(files) if files else "(τρέξε git_status_diff)"
     verify_note = f"\nΑποτέλεσμα ελέγχων: {verify_summary.strip()[:400]}" if str(verify_summary or "").strip() else ""
     if packet.strip():
+        head = (
+            f"Independent Code Review για τον στόχο: {str(goal or '').strip()[:300]}\n"
+            f"Αλλαγμένα αρχεία: {file_list}{verify_note}\n\n"
+            f"Οι αλλαγές είναι έτοιμες παρακάτω ως diff (από την αρχή της δουλειάς). Έχεις το πολύ {REVIEW_MAX_STEPS} βήματα:\n"
+            "κρίνε κυρίως από το diff· άνοιξε συγκεκριμένες γραμμές (read_file/search_in_file) μόνο αν κάτι είναι\n"
+            "πραγματικά ασαφές, και δώσε την απάντηση το αργότερο στο 3ο βήμα.\n\n"
+        )
+        tail = (
+            "\n\nΈλεγξε: bugs, edge cases, regressions, ασφάλεια, ελλείψεις tests. Μην επεξεργαστείς τίποτα. "
+            "Κλείσε ΑΥΣΤΗΡΑ με την πρώτη γραμμή 'APPROVE' ή 'CHANGES_REQUIRED:' ακολουθούμενη από bullets."
+        )
+        # Η υποεργασία δέχεται έως 6000 χαρακτήρες· με όλο το diff (έως 8000) ο έλεγχος απορριπτόταν πάντα.
+        room = max(800, REVIEW_GOAL_LIMIT - len(head) - len(tail))
+        body = packet.strip()
+        if len(body) > room:
+            body = body[: room - 80].rstrip() + "\n… (το diff κόπηκε· ζήτα τις συγκεκριμένες γραμμές που χρειάζεσαι)"
         return {
             "mode": "ask",
             "files": [],
-            "goal": (
-                f"Independent Code Review για τον στόχο: {str(goal or '').strip()[:300]}\n"
-                f"Αλλαγμένα αρχεία: {file_list}{verify_note}\n\n"
-                "Οι αλλαγές είναι έτοιμες παρακάτω ως diff. ΜΗΝ ανοίξεις αρχεία — κρίνε ΜΟΝΟ το diff·\n"
-                "αν σου λείπει πλαίσιο, ζήτα συγκεκριμένες γραμμές αντί να διαβάσεις όλο το αρχείο.\n\n"
-                f"{packet.strip()}\n\n"
-                "Έλεγξε: bugs, edge cases, regressions, ασφάλεια, ελλείψεις tests. Μην επεξεργαστείς τίποτα. "
-                "Κλείσε ΑΥΣΤΗΡΑ με την πρώτη γραμμή 'APPROVE' ή 'CHANGES_REQUIRED:' ακολουθούμενη από bullets."
-            ),
+            "goal": head + body + tail,
         }
     return {
         "mode": "ask",
@@ -253,9 +266,37 @@ def _extract_subtask_reply(raw_result: str) -> str:
     return text
 
 
+REVIEW_MIN_FILES = 4    # αυτόματος έλεγχος από δεύτερο μοντέλο μόνο σε μεγάλες αλλαγές·
+REVIEW_MIN_LINES = 150  # για μικρές ο χρήστης ζητά /review (όπως Meu / Claude Code)
+
+
+def review_is_worth_it(changed: list[str], packet: str) -> bool:
+    """Μια υποεργασία ελέγχου ξαναπληρώνει όλο το system prompt· σε μικρές αλλαγές κοστίζει περισσότερο απ' όσο πιάνει."""
+    lines = [ln for ln in str(packet or "").splitlines()
+             if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
+    return len(changed or []) >= REVIEW_MIN_FILES or len(lines) >= REVIEW_MIN_LINES or "[κόπηκε" in str(packet or "")
+
+
+def _model_review(agent: Any, goal: str, changed: list[str], pending: dict, rules_verdict: dict) -> tuple[dict, str]:
+    """Έλεγχος από δεύτερο μοντέλο: κλειστός από προεπιλογή (όπως Meu / Claude Code ζητιέται με /review)·
+    αν ανοίξει (config.auto_model_review), τρέχει μόνο σε μεγάλες αλλαγές, με όριο βημάτων."""
+    if not getattr(agent.config, "auto_model_review", False):
+        return rules_verdict, ""
+    from .review_packet import build_change_packet
+    from .review_rules import merge_review_verdicts
+
+    packet = build_change_packet(agent, changed, budget=REVIEW_PACKET_BUDGET)
+    if not review_is_worth_it(changed, packet):
+        return rules_verdict, ""
+    spec = build_review_subtask_spec(goal, changed, verify_summary=str(pending.get("evidence") or ""), packet=packet)
+    raw = agent._run_subtask(spec["goal"], "ask", max_steps=REVIEW_MAX_STEPS, workload="review")
+    model_verdict = parse_review_verdict(review_answer_text(raw))
+    return merge_review_verdicts(rules_verdict, model_verdict), str(raw or "")[:8000]
+
+
 def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
     """Run deterministic review rules in every mode; add LLM reviewer subtask only in advanced mode."""
-    from .review_rules import evaluate_review_rules, merge_review_verdicts
+    from .review_rules import evaluate_review_rules
     from .task_scope import task_scopes
 
     changed = sorted(str(p) for p in (getattr(agent, "_task_writes", set()) or ()) if str(p).strip())
@@ -276,18 +317,9 @@ def run_independent_review(agent: Any, step: int) -> dict[str, Any]:
         task_scopes=task_scopes(agent),
     )
     raw_verdict = ""
+    verdict = rules_verdict
     if is_advanced_engine(agent.config):
-        verify_summary = str(pending.get("evidence") or "")
-        from .review_packet import build_change_packet
-
-        packet = build_change_packet(agent, changed)
-        spec = build_review_subtask_spec(goal, changed, verify_summary=verify_summary, packet=packet)
-        raw = agent._run_subtask(spec["goal"], "ask", workload="review")
-        raw_verdict = str(raw or "")[:8000]
-        model_verdict = parse_review_verdict(review_answer_text(raw))
-        verdict = merge_review_verdicts(rules_verdict, model_verdict)
-    else:
-        verdict = rules_verdict
+        verdict, raw_verdict = _model_review(agent, goal, changed, pending, rules_verdict)
     round_num = int(getattr(agent, "_review_rounds", 0) or 0) + 1
     result = {
         "approved": bool(verdict.get("approved")),
