@@ -87,3 +87,13 @@ def test_a3_destructive_git_commands_are_dangerous(tmp_path):
         assert command_risk(cmd, root=tmp_path) == "dangerous", cmd
     assert command_risk("git checkout main", root=tmp_path) == "normal"
     assert command_risk("git stash list", root=tmp_path) == "normal"
+
+
+def test_a4_drive_root_paths_count_as_outside(tmp_path):
+    for cmd in (
+        r"dir \Users",
+        r"copy a.txt \Windows\x.txt",
+        "ls /etc/passwd",
+    ):
+        assert command_risk(cmd) == "dangerous", cmd
+        assert command_risk(cmd, root=tmp_path) == "dangerous", cmd

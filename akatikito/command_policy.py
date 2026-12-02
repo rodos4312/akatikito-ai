@@ -32,12 +32,19 @@ def _outside(argument, root):
         value = value.split("=", 1)[1].strip("\"'")
     if ".." in value.replace("\\", "/").split("/"):
         return True
-    if root is None:
-        return False
     path = Path(value)
     win = PureWindowsPath(value)
-    if win.drive and not win.is_absolute():
+    if value.startswith("\\") or (win.drive and not win.is_absolute()):
         return True
+    if value.startswith("/"):
+        if root is None or not path.is_absolute():
+            return True
+        try:
+            return not path.resolve().is_relative_to(Path(root).resolve())
+        except (OSError, ValueError):
+            return True
+    if root is None:
+        return False
     if not (path.is_absolute() or win.is_absolute()):
         return False
     try:
