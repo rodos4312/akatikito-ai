@@ -6,6 +6,8 @@ running spinner & unread completion badge).
 """
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -446,3 +448,84 @@ def run_chat_turn(
     finally:
         if getattr(run_agent, "_bg_slot", None) is None and state.agent is run_agent:
             _finalize_foreground_turn(state)
+
+
+def _acquire_send_slot(state: Any, text: str, attachments, submission_id: str) -> dict | None:
+    """Atomically check/claim `state.busy` under `state._lock`; return early response if busy or blocked."""
+    with state._lock:
+        if state.restart_required:
+            return {"error": "Η αναβάθμιση εφαρμόστηκε. Κλείσε και άνοιξε την εφαρμογή."}
+        if state.agent is None:
+            return {"error": "Δεν έχεις συνδεθεί ακόμα."}
+        if state.busy:
+            from .message_queue import enqueue_if_busy
+            res = enqueue_if_busy(state, text, attachments)
+            if res.get("ok"):
+                state.submissions.record(submission_id, res)
+            return res
+        voice_job = state.voice.status().get("job") or {}
+        if state.voice.busy() and voice_job.get("kind") == "transcribe":
+            return {"error": "Ολοκλήρωσε ή ακύρωσε πρώτα την υπαγόρευση."}
+        state.busy = True
+        return None
+
+
+def send_chat_message(state: Any, text: str, attachments=None, submission_id: str = "") -> dict:
+    """Thread-safe entry point for `AppState.send`: claims `busy` atomically before attachments/routing."""
+    prev = state.submissions.get(submission_id) if submission_id else None
+    if prev is not None:
+        return {**prev, "duplicate": True}
+    early = _acquire_send_slot(state, text, attachments, submission_id)
+    if early is not None:
+        return early
+    started = False
+    try:
+        text = (text or "").strip()
+        from .code_engine_orchestrator import sync_pending_to_agent
+        sync_pending_to_agent(state)
+        if not text:
+            return {"error": "Κενό μήνυμα."}
+        from .attachments import Attachments
+        try:
+            attachment_blocks, attachment_names = Attachments(state.agent.ws).content(
+                attachments or [], state.agent.config.supports_vision
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            return {"error": str(exc)}
+        from .intent import resolve_selection
+        from .projects_hub import maybe_auto_isolate_new_project
+        resolved, _ = resolve_selection(text, state.agent.messages)
+        boundary_seq = state.event_seq
+        route_err, routed = state._maybe_route_self_upgrade(resolved)
+        if route_err:
+            return route_err
+        routed = maybe_auto_isolate_new_project(state, resolved, already_routed=routed)
+        if routed:
+            boundary_seq = state.event_seq
+        if resolved != text:
+            state.agent._pending_owner_goal = resolved
+            state.agent.task.begin(resolved, state.agent.messages)
+        state.streaming = None
+        state.stop_flag = False
+        state.error = ""
+        state.started_at = time.time()
+        model_name, provider = state.agent.config.model, state.settings.provider
+        state.transcript.append({"role": "user", "text": text, "attachments": attachment_names})
+        state._save_session()
+        state.agent._session_id = str(state.session_id or "")
+        state.push("user", text=text)
+        run_agent = state.agent
+        state.suggested_project_focus = None
+        threading.Thread(
+            target=run_chat_turn,
+            args=(state, run_agent, text, attachment_blocks, model_name, provider),
+            daemon=True,
+        ).start()
+        started = True
+        out = {"ok": True, "conversation_changed": True, "last_seq": boundary_seq} if routed else {"ok": True}
+        state.submissions.record(submission_id, out)
+        return out
+    finally:
+        if not started:
+            with state._lock:
+                state.busy = False

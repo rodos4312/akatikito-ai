@@ -563,56 +563,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         return None, True
 
     def send(self, text: str, attachments=None, submission_id: str = "") -> dict:
-        prev = self.submissions.get(submission_id) if submission_id else None
-        if prev is not None: return {**prev, "duplicate": True}
-        if self.restart_required: return {"error": "Η αναβάθμιση εφαρμόστηκε. Κλείσε και άνοιξε την εφαρμογή."}
-        if self.agent is None: return {"error": "Δεν έχεις συνδεθεί ακόμα."}
-        if self.busy:
-            from .message_queue import enqueue_if_busy
-            res = enqueue_if_busy(self, text, attachments)
-            self.submissions.record(submission_id, res) if res.get("ok") else None
-            return res
-        voice_job=self.voice.status().get('job') or {}
-        if self.voice.busy() and voice_job.get('kind')=='transcribe':return {'error':'Ολοκλήρωσε ή ακύρωσε πρώτα την υπαγόρευση.'}
-        text = (text or "").strip(); __import__("akatikito.code_engine_orchestrator", fromlist=["sync_pending_to_agent"]).sync_pending_to_agent(self)
-        if not text: return {"error": "Κενό μήνυμα."}
-        from .attachments import Attachments
-        try: attachment_blocks,attachment_names=Attachments(self.agent.ws).content(attachments or [],self.agent.config.supports_vision)
-        except (OSError,ValueError,TypeError) as exc:return {'error':str(exc)}
-        from .intent import resolve_selection
-        resolved, _ = resolve_selection(text, self.agent.messages)
-        routed = False
-        boundary_seq = self.event_seq
-        route_err, routed = self._maybe_route_self_upgrade(resolved)
-        if route_err: return route_err
-        routed = __import__("akatikito.projects_hub", fromlist=["maybe_auto_isolate_new_project"]).maybe_auto_isolate_new_project(self, resolved, already_routed=routed)
-        if routed: boundary_seq = self.event_seq
-        if resolved != text:
-            self.agent._pending_owner_goal = resolved
-            self.agent.task.begin(resolved, self.agent.messages)
-        self.busy = True
-        self.streaming = None
-        self.stop_flag = False
-        self.error = ""
-        self.started_at = time.time()
-        model_name = self.agent.config.model
-        provider = self.settings.provider
-        self.transcript.append({"role": "user", "text": text, "attachments":attachment_names})
-        self._save_session()
-        self.agent._session_id = str(self.session_id or "")
-        self.push("user", text=text)
+        from .session_runner import send_chat_message
 
-        run_agent = self.agent
-        self.suggested_project_focus = None
-        from .session_runner import run_chat_turn
-        threading.Thread(
-            target=run_chat_turn,
-            args=(self, run_agent, text, attachment_blocks, model_name, provider),
-            daemon=True,
-        ).start()
-        out = {"ok": True, "conversation_changed": True, "last_seq": boundary_seq} if routed else {"ok": True}
-        self.submissions.record(submission_id, out)
-        return out
+        return send_chat_message(self, text, attachments=attachments, submission_id=submission_id)
 
     def steer(self, text: str) -> dict:
         clean = str(text or "").strip()
