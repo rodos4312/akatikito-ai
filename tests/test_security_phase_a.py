@@ -69,3 +69,21 @@ def test_a2_preview_http_csp_header_and_null_origin_rejected(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_a3_destructive_git_commands_are_dangerous(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    for cmd in (
+        "git checkout .",
+        "git checkout -- a.py",
+        "git checkout a.py",
+        "git stash drop",
+        "git stash clear",
+        "git stash pop",
+        "git rm a.py",
+        "git restore a.py",
+        "git clean -fd",
+    ):
+        assert command_risk(cmd, root=tmp_path) == "dangerous", cmd
+    assert command_risk("git checkout main", root=tmp_path) == "normal"
+    assert command_risk("git stash list", root=tmp_path) == "normal"

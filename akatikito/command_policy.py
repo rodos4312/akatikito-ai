@@ -14,7 +14,7 @@ DANGEROUS_PROGRAMS = {
     "set-executionpolicy", "mklink", "iex", "invoke-expression",
 }
 SHELLS = {"cmd", "powershell", "pwsh", "bash", "sh", "wsl"}
-DESTRUCTIVE_GIT = {"clean", "reset", "push", "rebase", "restore", "prune",
+DESTRUCTIVE_GIT = {"clean", "reset", "push", "rebase", "restore", "prune", "rm",
                    "filter-branch", "filter-repo", "update-ref"}
 
 
@@ -47,7 +47,8 @@ def _outside(argument, root):
 
 
 _DANGEROUS_GIT_FLAGS: dict[str, set[str]] = {
-    "checkout": {"--", "-f", "--force", "-b"},
+    "checkout": {".", "--", "-f", "--force", "-b"},
+    "stash": {"drop", "clear", "pop"},
     "switch": {"-c", "-f", "--force", "--discard-changes"},
     "branch": {"-d", "-f", "-m", "--delete", "--force", "--move"},
     "worktree": {"remove"},
@@ -55,16 +56,33 @@ _DANGEROUS_GIT_FLAGS: dict[str, set[str]] = {
 }
 
 
-def _git_is_dangerous_verb(verb: str, flags: list[str]) -> bool:
+def _checkout_targets_existing_path(raw_args: list[str], root) -> bool:
+    if root is None:
+        return False
+    base = Path(root)
+    for arg in raw_args:
+        if not arg or arg.startswith("-"):
+            continue
+        try:
+            if (base / arg).exists():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _git_is_dangerous_verb(verb: str, flags: list[str], raw_args: list[str] | None = None, root=None) -> bool:
     if verb in DESTRUCTIVE_GIT:
         return True
     flagged = _DANGEROUS_GIT_FLAGS.get(verb)
     if flagged and any(a in flagged for a in flags):
         return True
+    if verb == "checkout" and _checkout_targets_existing_path(raw_args or [], root):
+        return True
     return verb == "gc" and any(a.startswith("--prune") for a in flags)
 
 
-def _git_risk(arguments):
+def _git_risk(arguments, root=None):
     # -C changes directory, whereas -c can execute configured helpers/aliases.
     if any(a == "-c" or (a.startswith("-c") and len(a) > 2) or a in ("--config-env", "--exec-path")
            or a.startswith(("--config-env=", "--exec-path=")) for a in arguments):
@@ -81,8 +99,9 @@ def _git_risk(arguments):
             unknown = True
     if not rest:
         return "normal"
-    verb, flags = rest[0].casefold(), [a.casefold() for a in rest[1:]]
-    if _git_is_dangerous_verb(verb, flags):
+    verb, raw_rest = rest[0].casefold(), rest[1:]
+    flags = [a.casefold() for a in raw_rest]
+    if _git_is_dangerous_verb(verb, flags, raw_rest, root):
         return "dangerous"
     if not unknown and verb in ("status", "log", "ls-files", "show", "diff") and not any(
             a.startswith(("--output", "--exec", "--ext-diff", "--textconv")) for a in flags):
@@ -117,7 +136,7 @@ def _group_is_dangerous(words: list[str], root) -> bool:
         return True
     if any(_outside(p, root) for p in words[1:]):
         return True
-    if program == "git" and _git_risk(words[1:]) == "dangerous":
+    if program == "git" and _git_risk(words[1:], root) == "dangerous":
         return True
     if program in ("pip", "pip3", "npm", "pnpm", "yarn") and any(a in ("uninstall", "remove", "rm", "publish") for a in args):
         return True
