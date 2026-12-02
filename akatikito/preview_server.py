@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 MAX_PREVIEW_BYTES = 20 * 1024 * 1024
-_BLOCKED_PARTS = frozenset({".git", ".akatikito", ".env", "node_modules", "__pycache__"})
+_BLOCKED_PARTS = frozenset({".git", ".akatikito", ".agent", ".agent_backups", ".env", "node_modules", "__pycache__"})
 _BLOCKED_EXTS = frozenset({".key", ".pem", ".p12", ".jks", ".keystore", ".env", ".db", ".sqlite"})
 _EXTRA_MIME = {
     ".html": "text/html; charset=utf-8",
@@ -44,7 +44,7 @@ def resolve_preview_file(root: Path | None, raw_rel: str) -> tuple[bytes | None,
     if not cleaned or "\0" in cleaned:
         return None, "text/plain; charset=utf-8", 400
     parts = [p for p in cleaned.split("/") if p]
-    if not parts or any(p in (".", "..") or p in _BLOCKED_PARTS or p.startswith(".env") for p in parts):
+    if not parts or any(p in (".", "..") or p.casefold() in _BLOCKED_PARTS or p.casefold().startswith(".env") for p in parts):
         return None, "text/plain; charset=utf-8", 403
 
     try:

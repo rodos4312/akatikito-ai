@@ -620,6 +620,7 @@ def make_handler(state: AppState) -> type:
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-popups")
             self.end_headers()
             self.wfile.write(body)
 

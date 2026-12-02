@@ -22,3 +22,50 @@ def test_a1_unparsable_commands_are_dangerous(cmd):
 def test_a1_valid_commands_keep_expected_risk():
     assert command_risk('echo "hello"') == "normal"
     assert command_risk("git status") == "safe"
+
+
+def test_a2_preview_blocks_case_insensitive_and_agent_dirs(tmp_path):
+    from akatikito.preview_server import resolve_preview_file
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("secret", encoding="utf-8")
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "x").write_text("secret", encoding="utf-8")
+    (tmp_path / ".agent_backups").mkdir()
+    (tmp_path / ".agent_backups" / "y").write_text("secret", encoding="utf-8")
+    (tmp_path / ".ENV.local").write_text("API=1", encoding="utf-8")
+
+    for bad in (".GIT/config", ".git/config", ".agent/x", ".AGENT/x", ".agent_backups/y", ".ENV.local"):
+        body, _, status = resolve_preview_file(tmp_path, bad)
+        assert body is None and status in (403, 404), f"{bad} -> {status}"
+
+
+def test_a2_preview_http_csp_header_and_null_origin_rejected(tmp_path):
+    import threading
+    import urllib.request
+
+    from akatikito.api_security import request_allowed
+    from akatikito.app_api import AppState
+    from akatikito.app_api_server import start_server
+
+    assert request_allowed(
+        {"Host": "127.0.0.1:8765", "Origin": "null", "X-Akatikito-Token": "tok", "Content-Type": "application/json"},
+        8765,
+        "tok",
+        api=True,
+        post=True,
+    ) is False
+
+    (tmp_path / "index.html").write_text("<h1>Hi</h1>", encoding="utf-8")
+    state = AppState()
+    state.settings.project = str(tmp_path)
+    url, server = start_server(state)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"{url}/preview/index.html", timeout=5) as resp:
+            csp = resp.headers.get("Content-Security-Policy", "")
+            assert "sandbox" in csp and "allow-scripts" in csp and "allow-same-origin" not in csp
+    finally:
+        server.shutdown()
+        server.server_close()
