@@ -303,7 +303,7 @@ def _exec_with_steer_yield(ws: Workspace, command: str, timeout_val: int) -> str
     """Run shell command with Win32 Job Object isolation and MEU-style Auto-Yield on Steer."""
     from contextlib import suppress
     import threading
-    from .bg_processes import get_registry
+    from .bg_processes import get_registry, make_stream_decoder
     from .job_sandbox import ProcessJob
     from .toolchain_env import build_command_env
 
@@ -334,18 +334,17 @@ def _exec_with_steer_yield(ws: Workspace, command: str, timeout_val: int) -> str
             stream = proc.stdout
             if stream is None:
                 return
+            decode_chunk = make_stream_decoder()
             try:
                 read_fn = stream.read1 if hasattr(stream, "read1") else stream.readline
                 while True:
                     chunk = read_fn(4096)
+                    text = decode_chunk(chunk or b"", final=not chunk)
+                    if text:
+                        with lock:
+                            (holder[0].append if holder[0] is not None else chunks.append)(text)
                     if not chunk:
                         break
-                    text = chunk.decode("utf-8", errors="replace")
-                    with lock:
-                        if holder[0] is not None:
-                            holder[0].append(text)
-                        else:
-                            chunks.append(text)
             except (OSError, ValueError):
                 return
             finally:

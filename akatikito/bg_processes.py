@@ -95,17 +95,46 @@ def _kill_managed_entry(entry: _ManagedProcess) -> None:
     _kill_process_tree(entry.proc)
 
 
+def make_stream_decoder():
+    """Return an incremental UTF-8 decoder (with fallback to system preferred encoding on invalid non-UTF-8 start)."""
+    import codecs
+    import locale
+
+    utf8_dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    fallback_enc = locale.getpreferredencoding(False) or "cp1253"
+    state = {"dec": utf8_dec, "checked": False}
+
+    def decode_chunk(chunk: bytes, final: bool = False) -> str:
+        if not state["checked"] and chunk:
+            state["checked"] = True
+            try:
+                chunk.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                # Truncated multi-byte sequence at chunk end is valid UTF-8; only switch on truly invalid bytes.
+                if exc.reason != "unexpected end of data" and fallback_enc.lower().replace("-", "") != "utf8":
+                    state["dec"] = codecs.getincrementaldecoder(fallback_enc)(errors="replace")
+        return state["dec"].decode(chunk, final=final)
+
+    return decode_chunk
+
+
 def _reader_loop(entry: _ManagedProcess) -> None:
     stream = entry.proc.stdout
     if stream is None:
         return
+    decode_chunk = make_stream_decoder()
     try:
         read_fn = stream.read1 if hasattr(stream, "read1") else stream.readline
         while True:
             chunk = read_fn(4096)
             if not chunk:
+                tail = decode_chunk(b"", final=True)
+                if tail:
+                    entry.append(tail)
                 break
-            entry.append(chunk.decode("utf-8", errors="replace"))
+            text = decode_chunk(chunk, final=False)
+            if text:
+                entry.append(text)
     except (OSError, ValueError):
         return
     finally:

@@ -140,6 +140,8 @@ def _cached_discover() -> dict[str, str]:
 def build_command_env(ws: Any = None) -> dict[str, str]:
     """Build enriched subprocess environment for run_command with discovered toolchains."""
     env = dict(os.environ)
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env.setdefault("PYTHONUTF8", "1")
     env.update(_cached_discover())
     ws_env = getattr(ws, "command_env", None) if ws is not None else None
     if isinstance(ws_env, dict):

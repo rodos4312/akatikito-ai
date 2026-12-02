@@ -127,3 +127,28 @@ def test_b2_gateway_notifies_every_distinct_approval_ticket(tmp_path):
     ev = Inbound(platform="telegram", bot="b1", chat="c1", user="u1", text="run two cmds", update="1")
     svc.process({"id": "r1", "payload": json.dumps(ev.payload())})
     assert notified_tickets == ["t1", "t2"]
+
+
+def test_b1_incremental_utf8_decoding_across_4096_boundary_and_env(tmp_path):
+    import io
+    from types import SimpleNamespace
+    from akatikito.bg_processes import _reader_loop
+    from akatikito.toolchain_env import build_command_env
+
+    env = build_command_env(None)
+    assert env.get("PYTHONIOENCODING") == "utf-8"
+    assert env.get("PYTHONUTF8") == "1"
+
+    # Build a payload where a 2-byte Greek UTF-8 character ('Γ' = 0xCE 0x93) spans byte 4095..4096
+    raw = (b"a" * 4095) + "Γειά σου κόσμε".encode("utf-8")
+    stream = io.BytesIO(raw)
+    collected: list[str] = []
+    entry = SimpleNamespace(
+        proc=SimpleNamespace(stdout=stream, poll=lambda: 0),
+        job=None,
+        append=collected.append,
+    )
+    _reader_loop(entry)
+    out = "".join(collected)
+    assert "\ufffd" not in out
+    assert "Γειά σου κόσμε" in out
