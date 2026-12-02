@@ -15,12 +15,15 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github", re.compile(r"\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{16,}")),
     ("notion", re.compile(r"\bntn_[A-Za-z0-9]{16,}")),
     ("secret", re.compile(r"\bsecret_[A-Za-z0-9]{16,}")),
+    ("slack", re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}")),
+    ("aws", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("bearer", re.compile(r"(?i)(\b(?:authorization\s*:\s*)?bearer\s+)[A-Za-z0-9._~+/-]{12,}")),
     (
         "assign",
         re.compile(
-            r"\b([A-Z][A-Z0-9_]*(?:_KEY|_TOKEN|_SECRET|_PASSWORD)|PASSWORD|API_KEY|SECRET_KEY|ACCESS_TOKEN|BOT_TOKEN)"
-            r"(\s*[=:]\s*)[\"']?[^\s\"',;]{8,}[\"']?"
+            r"([\"']?(?:[A-Z][A-Z0-9_]*_KEY|"
+            r"(?i:[A-Za-z0-9_]*(?:(?:api|access|secret|private|auth|signing|client|master)_?key|_?token|_?secret|password|passwd|apikey)|"
+            r"password|passwd|secret|token|apikey))[\"']?)(\s*[=:]\s*)[\"']?[^\s\"',;]{8,}[\"']?"
         ),
     ),
 )

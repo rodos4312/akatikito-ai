@@ -124,3 +124,22 @@ def test_a5_gateway_mode_cannot_escalate_above_channel_config(tmp_path):
     ev_down = Inbound(platform="slack", bot="b1", chat="c2", user="u1", text="/mode ask", update="2")
     svc.process({"id": "r2", "payload": json.dumps(ev_down.payload())})
     assert svc.configs["slack"]["mode"] == "ask"
+
+
+def test_a6_redact_case_insensitive_json_slack_and_aws():
+    from akatikito.redact import redact
+
+    samples = [
+        ('api_key = "abcd1234efgh5678"', "abcd1234efgh5678"),
+        ("password: hunter2hunter2", "hunter2hunter2"),
+        ('"apiKey": "abcd1234efgh5678"', "abcd1234efgh5678"),
+        ("aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMI"),
+        ("slack xoxb-1234567890-abcdef123456", "1234567890"),
+        ("aws AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
+    ]
+    for text, secret in samples:
+        out = redact(text)
+        assert secret not in out, f"leaked in: {out}"
+
+    assert redact("tokens = 5") == "tokens = 5"
+    assert redact("password_hint") == "password_hint"
