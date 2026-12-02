@@ -12,6 +12,26 @@ from .local_store import save_json
 from .process_lock import FileLock
 from .settings import Settings,DEFAULT_PATH
 
+_MODE_RANK = {"ask": 0, "architect": 1, "assistant": 1, "code": 2, "debug": 2, "auto": 3}
+
+
+def _handle_mode_command(config: dict, arg: str) -> str:
+    from . import modes
+
+    valid_modes = set(modes.MODES.keys()) | {"auto"}
+    ceiling = str(config.setdefault("_max_mode", config.get("mode", "ask")) or "ask").lower()
+    if not arg:
+        cur = config.get("mode", "ask")
+        return f"Τρέχουσα λειτουργία: {cur} (όριο καναλιού: {ceiling}). Αλλαγή με /mode <{'|'.join(sorted(valid_modes))}>."
+    if arg not in valid_modes:
+        return f"Άγνωστη λειτουργία '{arg}'. Διαθέσιμες: {', '.join(sorted(valid_modes))}."
+    if _MODE_RANK.get(arg, 99) > _MODE_RANK.get(ceiling, 0):
+        return f"Δεν επιτρέπεται αναβάθμιση σε '{arg}': το κανάλι περιορίζεται έως '{ceiling}' στο channels.json."
+    config["mode"] = arg
+    lbl = "Αυτόματο" if arg == "auto" else modes.label(arg)
+    return f"Η λειτουργία του καναλιού άλλαξε σε: {lbl} ({arg})."
+
+
 class Gateway:
     def __init__(self,directory,settings=None,agent_factory=None,adapter_loader=None):
         self.directory=Path(directory);self.settings=settings or Settings.load()
@@ -137,17 +157,7 @@ class Gateway:
                 lines.append(f"• /{s['name']}{c_tag} — {s['description']}")
             self.store.finish(row['id'],'\n'.join(lines));return
         if command=='/mode' or command.startswith('/mode '):
-            from . import modes
-            arg=command[5:].strip().lower()
-            valid_modes=set(modes.MODES.keys())|{'auto'}
-            if not arg:
-                cur=config.get('mode','ask')
-                self.store.finish(row['id'],f"Τρέχουσα λειτουργία: {cur}. Αλλαγή με /mode <{'|'.join(sorted(valid_modes))}>.");return
-            if arg not in valid_modes:
-                self.store.finish(row['id'],f"Άγνωστη λειτουργία '{arg}'. Διαθέσιμες: {', '.join(sorted(valid_modes))}.");return
-            config['mode']=arg
-            lbl='Αυτόματο' if arg=='auto' else modes.label(arg)
-            self.store.finish(row['id'],f"Η λειτουργία του καναλιού άλλαξε σε: {lbl} ({arg}).");return
+            self.store.finish(row['id'], _handle_mode_command(config, command[5:].strip().lower()));return
         from .app_api import requests_self_upgrade
         if requests_self_upgrade(event.text,config.get('project','')):
             self.store.finish(row['id'],'Η αυτοαναβάθμιση χρειάζεται το παράθυρο της εφαρμογής και τους ελέγχους του.');return

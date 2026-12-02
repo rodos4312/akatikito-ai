@@ -97,3 +97,30 @@ def test_a4_drive_root_paths_count_as_outside(tmp_path):
     ):
         assert command_risk(cmd) == "dangerous", cmd
         assert command_risk(cmd, root=tmp_path) == "dangerous", cmd
+
+
+def test_a5_gateway_mode_cannot_escalate_above_channel_config(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from akatikito.channel_sdk import Inbound
+    from akatikito.gateway import Gateway
+
+    svc = Gateway.__new__(Gateway)
+    finished = []
+    svc.store = SimpleNamespace(
+        finish=lambda row_id, msg, status="done": finished.append((row_id, msg, status)),
+        delivery=lambda *a, **k: None,
+    )
+    svc.configs = {
+        "telegram": {"mode": "ask", "project": str(tmp_path), "allowed_users": ["u1"]},
+        "slack": {"mode": "code", "project": str(tmp_path), "allowed_users": ["u1"]},
+    }
+
+    ev_up = Inbound(platform="telegram", bot="b1", chat="c1", user="u1", text="/mode code", update="1")
+    svc.process({"id": "r1", "payload": json.dumps(ev_up.payload())})
+    assert svc.configs["telegram"]["mode"] == "ask"
+    assert finished and "δεν επιτρέπεται" in finished[-1][1].lower()
+
+    ev_down = Inbound(platform="slack", bot="b1", chat="c2", user="u1", text="/mode ask", update="2")
+    svc.process({"id": "r2", "payload": json.dumps(ev_down.payload())})
+    assert svc.configs["slack"]["mode"] == "ask"
