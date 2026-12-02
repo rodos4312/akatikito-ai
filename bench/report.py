@@ -27,6 +27,16 @@ def _owner_turns(messages: list[dict]) -> list[tuple[int, int]]:
     return [(s, (starts[k + 1] if k + 1 < len(starts) else len(messages))) for k, s in enumerate(starts)]
 
 
+def _parse_tc_args(raw: object) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(str(raw or "{}"))
+        return parsed if isinstance(parsed, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
 def _turn_calls(messages: list[dict], start: int, end: int) -> list[dict]:
     """Κάθε κλήση μοντέλου του turn: βάρος (χαρακτήρες ιστορικού) και τα εργαλεία της με το αποτέλεσμά τους."""
     results = {m.get("tool_call_id"): str(m.get("content") or "") for m in messages if m.get("role") == "tool"}
@@ -34,7 +44,7 @@ def _turn_calls(messages: list[dict], start: int, end: int) -> list[dict]:
     calls = []
     for m in messages[start:end]:
         if m.get("role") == "assistant":
-            tools = [(tc["function"]["name"], json.loads(tc["function"].get("arguments") or "{}"), results.get(tc["id"], ""))
+            tools = [(tc["function"]["name"], _parse_tc_args(tc["function"].get("arguments")), results.get(tc["id"], ""))
                      for tc in m.get("tool_calls") or []]
             calls.append({"weight": history + TOOL_SPECS_CHARS, "tools": tools})
         history += len(json.dumps(m, ensure_ascii=False))
@@ -72,10 +82,12 @@ def _turn_usage(history: list[dict], turn: int) -> dict | None:
     return {k: after[k] - before[k] for k in ("prompt", "out", "cost")}
 
 
-def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
-    snaps = json.loads(SNAPSHOTS.read_text(encoding="utf-8")) if SNAPSHOTS.exists() else {}
-    for path in sorted(SESSIONS.glob("*.json"), key=lambda p: p.stat().st_mtime):
+def generate_report(sessions_dir: Path = SESSIONS, snapshots_path: Path = SNAPSHOTS) -> str:
+    snaps = json.loads(snapshots_path.read_text(encoding="utf-8")) if snapshots_path.exists() else {}
+    lines: list[str] = []
+    if not sessions_dir.is_dir():
+        return ""
+    for path in sorted(sessions_dir.glob("*.json"), key=lambda p: p.stat().st_mtime):
         data = json.loads(path.read_text(encoding="utf-8"))
         messages = data.get("messages") or []
         turns = _owner_turns(messages)
@@ -87,19 +99,19 @@ def main() -> int:
             history.append(snap)
         else:
             history[-1] = snap
-        print(f"\n=== {path.stem} ===")
+        lines.append(f"\n=== {path.stem} ===")
         for k, (start, end) in enumerate(turns):
             ask = str(messages[start].get("content") or "")[:70].replace("\n", " ")
             calls = _turn_calls(messages, start, end)
             usage = _turn_usage(history, k)
             real = f"{usage['prompt']:,} tok · ${usage['cost']:.3f}" if usage else "χωρίς στιγμιότυπο"
-            print(f"\nTurn {k + 1}: {ask}")
+            lines.append(f"\nTurn {k + 1}: {ask}")
             if not calls or ask.startswith("[ΕΝΤΟΛΗ CODE REVIEW"):
-                print(f"  υποεργασία (/review) — {real}")
+                lines.append(f"  υποεργασία (/review) — {real}")
                 continue
             phases = _phases(calls)
             total_w = sum(c["weight"] for c in calls) or 1
-            print(f"  κλήσεις {len(calls)} · εργαλεία {sum(len(c['tools']) for c in calls)} · {real}")
+            lines.append(f"  κλήσεις {len(calls)} · εργαλεία {sum(len(c['tools']) for c in calls)} · {real}")
             for phase in ("ψάξιμο", "δουλειά", "μετά τα tests"):
                 idx = [i for i, p in enumerate(phases) if p == phase]
                 if not idx:
@@ -107,9 +119,17 @@ def main() -> int:
                 share = sum(calls[i]["weight"] for i in idx) / total_w
                 tools = sum(len(calls[i]["tools"]) for i in idx)
                 est = f" ≈ {int(share * usage['prompt']):,} tok" if usage else ""
-                print(f"  {phase:<14} κλήσεις {len(idx):>2} · εργαλεία {tools:>2} · {share:4.0%}{est}")
-    SNAPSHOTS.parent.mkdir(parents=True, exist_ok=True)
-    SNAPSHOTS.write_text(json.dumps(snaps, ensure_ascii=False, indent=1), encoding="utf-8")
+                lines.append(f"  {phase:<14} κλήσεις {len(idx):>2} · εργαλεία {tools:>2} · {share:4.0%}{est}")
+    snapshots_path.parent.mkdir(parents=True, exist_ok=True)
+    snapshots_path.write_text(json.dumps(snaps, ensure_ascii=False, indent=1), encoding="utf-8")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    out = generate_report()
+    if out:
+        print(out)
     return 0
 
 
