@@ -125,6 +125,7 @@ class ScheduledQueue:
             agenda = load_agenda(path)
             data = self.load()
             changed = False
+            unauthorized: list[str] = []
             for task in agenda.due(moment):
                 if not task.auto_run:
                     continue
@@ -133,7 +134,8 @@ class ScheduledQueue:
                 key = str(root_path) + "|" + task.id + "|" + task.when().isoformat()
                 existing = any(j["key"] == key for j in data["jobs"])
                 if current != authorization.get("expected") and not (existing and current == authorization.get("previous")):
-                    raise ValueError("Η αυτόματη εργασία δεν έχει τρέχουσα έγκριση ιδιοκτήτη: " + task.title)
+                    unauthorized.append(task.title)
+                    continue
                 if not existing:
                     if len(data["jobs"]) >= 1000:
                         raise ValueError("Η ουρά έχει 1000 εγγραφές. Χρειάζεται διαχείριση πριν προστεθούν άλλες.")
@@ -158,6 +160,8 @@ class ScheduledQueue:
                 changed = True
             if changed:
                 agenda.save()
+            if unauthorized and not changed:
+                raise ValueError("Η αυτόματη εργασία δεν έχει τρέχουσα έγκριση ιδιοκτήτη: " + unauthorized[0])
 
     def claim(self) -> dict | None:
         with self.lock:
