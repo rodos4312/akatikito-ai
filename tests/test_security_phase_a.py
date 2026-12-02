@@ -143,3 +143,27 @@ def test_a6_redact_case_insensitive_json_slack_and_aws():
 
     assert redact("tokens = 5") == "tokens = 5"
     assert redact("password_hint") == "password_hint"
+
+
+def test_a7_open_in_os_allowlist_blocks_py_allows_pdf_and_dirs(tmp_path, monkeypatch):
+    import os
+    from akatikito.app_api import AppState
+
+    (tmp_path / "run.py").write_text("print(1)\n", encoding="utf-8")
+    (tmp_path / "doc.pdf").write_bytes(b"%PDF-1.4\n")
+    (tmp_path / "sub").mkdir()
+
+    opened = []
+    monkeypatch.setattr(os, "startfile", lambda p: opened.append(p), raising=False)
+
+    state = AppState()
+    state.settings.project = str(tmp_path)
+
+    res_py = state.open_in_os("run.py")
+    assert "error" in res_py and "explorer" in res_py["error"].lower()
+
+    res_pdf = state.open_in_os("doc.pdf")
+    assert res_pdf.get("ok") is True
+
+    res_dir = state.open_in_os("sub")
+    assert res_dir.get("ok") is True

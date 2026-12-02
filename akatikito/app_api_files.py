@@ -231,9 +231,11 @@ class FilesStateMixin:
         import subprocess
         from .workspace import Workspace
 
-        _EXEC_BLOCKED = {
-            '.exe', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.js', '.jse',
-            '.wsf', '.wsh', '.msi', '.msp', '.scr', '.com', '.pif', '.hta', '.reg',
+        _SAFE_OPEN_EXTS = {
+            '.pdf', '.txt', '.md', '.docx', '.xlsx', '.pptx', '.csv',
+            '.png', '.jpg', '.jpeg', '.gif', '.svg',
+            '.mp3', '.mp4', '.wav',
+            '.zip', '.html', '.htm', '.json',
         }
         try:
             if not isinstance(path, str) or not path.strip():
@@ -246,10 +248,11 @@ class FilesStateMixin:
                 if os.name == 'nt':
                     subprocess.Popen(['explorer.exe', '/select,', str(target)])  # quality: allow FG-DETACHED — launches Windows Explorer UI
                 return {'ok': True, 'path': ws.relative(target), 'action': 'reveal'}
-            if not target.is_file():
-                raise ValueError('Μπορείς να ανοίξεις μόνο κανονικό αρχείο.')
-            if target.suffix.lower() in _EXEC_BLOCKED:
-                raise PermissionError(f'Για ασφάλεια δεν επιτρέπεται άμεση εκτέλεση αρχείου {target.suffix}. Χρησιμοποίησε «Φάκελος».')
+            if not target.is_dir():
+                if not target.is_file():
+                    raise ValueError('Μπορείς να ανοίξεις μόνο κανονικό αρχείο ή φάκελο.')
+                if target.suffix.lower() not in _SAFE_OPEN_EXTS:
+                    raise PermissionError(f'Για ασφάλεια δεν επιτρέπεται άμεσο άνοιγμα {target.suffix or "αρχείου"}. Άνοιξέ το από τον Explorer.')
             if os.name == 'nt':
                 os.startfile(str(target))  # noqa: S606
             return {'ok': True, 'path': ws.relative(target), 'action': 'open'}
