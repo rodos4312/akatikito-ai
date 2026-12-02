@@ -77,3 +77,53 @@ def test_b4_send_busy_lock_prevents_concurrent_turns(tmp_path, monkeypatch):
         gate.set()
         assert len(started_turns) == 1, f"expected 1 turn, got {len(started_turns)} ({results})"
         assert any(r.get("queued") or r.get("error") for r in results)
+
+
+def test_b2_gateway_notifies_every_distinct_approval_ticket(tmp_path):
+    import json
+    import threading
+    from types import SimpleNamespace
+    from akatikito.channel_sdk import Inbound
+    from akatikito.gateway import Gateway
+
+    svc = Gateway.__new__(Gateway)
+    svc.stop_event = threading.Event()
+    svc.active = {}
+    svc.active_lock = threading.RLock()
+    svc.adapters = {}
+    notified_tickets = []
+    svc._notify_pending_approval = lambda ev, item: notified_tickets.append(item["id"])
+    finished = []
+    svc.store = SimpleNamespace(
+        route=lambda ev: "sess1",
+        finish=lambda row_id, msg, status="done": finished.append((row_id, msg, status)),
+        delivery=lambda *a, **k: None,
+    )
+    svc.configs = {"telegram": {"mode": "code", "project": str(tmp_path), "allowed_users": ["u1"]}}
+
+    step = {"i": 0}
+    fake_state = SimpleNamespace(
+        busy=True,
+        error="",
+        transcript=[{"role": "assistant", "text": "done"}],
+        approvals=SimpleNamespace(),
+        close=lambda: None,
+        stop=lambda: None,
+        send=lambda text: {"ok": True},
+    )
+
+    def fake_pending():
+        step["i"] += 1
+        if step["i"] == 1:
+            return [{"id": "t1", "kind": "command"}]
+        if step["i"] == 2:
+            return [{"id": "t2", "kind": "command"}]
+        fake_state.busy = False
+        return []
+
+    fake_state.approvals.pending = fake_pending
+    svc._state = lambda ev, cfg, sid: fake_state
+
+    ev = Inbound(platform="telegram", bot="b1", chat="c1", user="u1", text="run two cmds", update="1")
+    svc.process({"id": "r1", "payload": json.dumps(ev.payload())})
+    assert notified_tickets == ["t1", "t2"]

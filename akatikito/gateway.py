@@ -167,15 +167,16 @@ class Gateway:
             with self.active_lock:self.active[event.key()]={'state':state,'event':event}
             result=state.send(event.text)
             if result.get('error'):raise ValueError(result['error'])
-            notified = False
+            notified_ids: set[str] = set()
             while state.busy:
                 if self.stop_event.wait(.1):
                     state.stop()
                     return
-                pending = state.approvals.pending()
-                if pending and not notified:
-                    notified = True
-                    self._notify_pending_approval(event, pending[0])
+                for item in state.approvals.pending():
+                    tid = str(item.get('id') or '')
+                    if tid and tid not in notified_ids:
+                        notified_ids.add(tid)
+                        self._notify_pending_approval(event, item)
             answers=[m['text'] for m in state.transcript if m.get('role')=='assistant' and not m.get('interim')]
             if state.error:raise ValueError('Η εργασία απέτυχε· δες τη συνεδρία στο Akatikito.')
             self.store.finish(row['id'],answers[-1] if answers else 'Η εργασία σταμάτησε χωρίς τελική απάντηση.')
