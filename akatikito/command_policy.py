@@ -157,7 +157,7 @@ def command_risk(command, root=None):
         return "dangerous"
     groups = _split_command_groups(canonical)
     if groups is None:
-        return "normal"
+        return "dangerous"
     if any(_group_is_dangerous(words, root) for words in groups):
         return "dangerous"
     if len(groups) != 1 or any(c in text for c in "&|;<>\r\n$%^" + chr(96)):
