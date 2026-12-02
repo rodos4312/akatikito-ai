@@ -167,3 +167,26 @@ def test_a7_open_in_os_allowlist_blocks_py_allows_pdf_and_dirs(tmp_path, monkeyp
 
     res_dir = state.open_in_os("sub")
     assert res_dir.get("ok") is True
+
+
+def test_n2_readonly_commands_safe_inside_project_only(tmp_path):
+    for cmd in (
+        "Get-Content ui.js",
+        "Get-ChildItem",
+        "Select-String foo ui.js",
+        "Test-Path ui.js",
+        "Get-Item ui.js",
+        "Measure-Object",
+        "dir",
+        "type ui.js",
+        "findstr foo ui.js",
+        "where node",
+        "node --version",
+        "python --version",
+        "node --check ui.js",
+    ):
+        assert command_risk(cmd, root=tmp_path) == "safe", cmd
+
+    assert command_risk(r"Get-Content ..\..\secret.txt", root=tmp_path) != "safe"
+    assert command_risk("Get-Content a.js > b.js", root=tmp_path) != "safe"
+    assert command_risk("Get-ChildItem; Remove-Item x", root=tmp_path) == "dangerous"

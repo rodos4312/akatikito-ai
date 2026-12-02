@@ -16,6 +16,10 @@ DANGEROUS_PROGRAMS = {
 SHELLS = {"cmd", "powershell", "pwsh", "bash", "sh", "wsl"}
 DESTRUCTIVE_GIT = {"clean", "reset", "push", "rebase", "restore", "prune", "rm",
                    "filter-branch", "filter-repo", "update-ref"}
+SAFE_READONLY_PROGRAMS = {
+    "dir", "ls", "pwd", "type", "findstr", "where",
+    "get-childitem", "get-content", "select-string", "test-path", "get-item", "measure-object",
+}
 
 
 def _program(token):
@@ -162,11 +166,13 @@ def _single_command_risk(words: list[str]) -> str:
     if program in ("python", "python3", "py"):
         if args[:1] == ["-b"]:
             args = args[1:]
-        if args[:2] in (["-m", "pytest"], ["-m", "unittest"]) or args[:3] == ["-m", "pip", "list"]:
+        if args == ["--version"] or args[:2] in (["-m", "pytest"], ["-m", "unittest"]) or args[:3] == ["-m", "pip", "list"]:
             return "safe"
+    if program == "node" and (args == ["--version"] or (len(args) == 2 and args[0] == "--check")):
+        return "safe"
     if program in ("pip", "pip3") and args and args[0] in ("list", "show", "check"):
         return "safe"
-    if program in ("dir", "ls", "pwd") and not any(a.startswith(("-exec", "--exec")) for a in args):
+    if program in SAFE_READONLY_PROGRAMS and not any(a.startswith(("-exec", "--exec")) for a in args):
         return "safe"
     return "normal"
 
