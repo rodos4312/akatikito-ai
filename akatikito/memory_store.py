@@ -447,18 +447,20 @@ class MemoryStore:
 
     def topic_timeline(self, topic: str, *, scope: str | None = None, limit: int = 20) -> list[dict]:
         """Return chronological fact lifecycle (active, superseded='άλλαξε', expired='έπαψε να ισχύει') for a topic."""
-        target = _clean(topic, MAX_TOPIC, "θέμα").casefold()
+        from .intent import normal
+
+        target = normal(_clean(topic, MAX_TOPIC, "θέμα"))
         if not target:
             return []
-        sql = "SELECT * FROM memories WHERE lower(topic) = ?"
-        params: list[Any] = [target]
+        cap = max(1, min(100, int(limit or 20)))
+        sql = "SELECT * FROM memories"
+        params: list[Any] = []
         if scope is not None:
-            sql += " AND scope = ?"
+            sql += " WHERE scope = ?"
             params.append(scope)
-        sql += " ORDER BY created_at ASC, id ASC LIMIT ?"
-        params.append(max(1, min(100, int(limit or 20))))
+        sql += " ORDER BY created_at ASC, id ASC"
         with self._lock:
-            rows = self._db.execute(sql, params).fetchall()
+            rows = [r for r in self._db.execute(sql, params).fetchall() if normal(str(r["topic"] or "")) == target][:cap]
         out: list[dict] = []
         for r in rows:
             item = {k: r[k] for k in _COLUMNS}

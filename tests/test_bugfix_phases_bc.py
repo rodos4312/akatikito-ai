@@ -387,3 +387,19 @@ def test_g7_model_retry_wait_aborts_promptly_on_stop():
     elapsed = time.monotonic() - t0
     assert aborted is True
     assert elapsed < 1.5, f"retry wait did not abort promptly: {elapsed:.2f}s"
+
+
+def test_g8_topic_timeline_matches_greek_case_and_accent_insensitive(tmp_path):
+    """Topic timeline matches Greek topics case-insensitively and ignoring Greek accents."""
+    from akatikito.memory_store import MemoryStore
+
+    store = MemoryStore(tmp_path / "mem.sqlite3")
+    try:
+        store.add("Επίσκεψη στο Λονδίνο τον Μάιο", topic="Λονδίνος", scope="general")
+        by_accented = store.topic_timeline("λονδίνος", scope="general")
+        by_unaccented = store.topic_timeline("λονδινος", scope="general")
+        assert len(by_accented) == 1
+        assert len(by_unaccented) == 1
+        assert by_accented[0]["topic"] == "Λονδίνος"
+    finally:
+        store.close()
