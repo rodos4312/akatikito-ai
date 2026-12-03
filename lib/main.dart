@@ -65,6 +65,7 @@ class AkatikitoMobileApp extends StatefulWidget {
 }
 
 class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final EngineClient _client = widget.client ?? EngineClient();
   late final TransferManager _transferManager = TransferManager(_client);
   String _lang = 'el';
@@ -1014,6 +1015,7 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
         builder: (ctx) {
           final cs = Theme.of(ctx).colorScheme;
           return Scaffold(
+            key: _scaffoldKey,
             drawer: _buildSessionsDrawer(ctx),
             appBar: AppBar(
               leading: _tabIndex == 0

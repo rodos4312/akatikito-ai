@@ -196,7 +196,7 @@ extension _HomeTabExt on _AkatikitoMobileAppState {
                       badge: _sessions.isNotEmpty ? '${_sessions.length}' : '',
                       onTap: () {
                         _refreshSessionsAndRoutines();
-                        Scaffold.of(ctx).openDrawer();
+                        _scaffoldKey.currentState?.openDrawer();
                       },
                     ),
                     (

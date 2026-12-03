@@ -80,6 +80,13 @@ void main() {
     expect(find.byKey(const ValueKey('akatikito-home-history')), findsOneWidget);
     expect(find.byKey(const ValueKey('akatikito-home-tools')), findsOneWidget);
 
+    // Tap "Συνομιλίες" tile and verify the Sessions drawer opens cleanly.
+    await tester.tap(find.byKey(const ValueKey('akatikito-home-history')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsOneWidget);
+    Navigator.of(tester.element(find.byType(Drawer))).pop();
+    await tester.pumpAndSettle();
+
     // Open Transfers screen from Home tile.
     await tester.tap(find.byKey(const ValueKey('akatikito-home-transfers')));
     await tester.pumpAndSettle();

@@ -93,7 +93,15 @@ class PinnedConnection(http.client.HTTPConnection):
         # Connect to the exact validated address. TLS still verifies the original hostname.
         sock=socket.create_connection((self.address,self.port),self.timeout)
         try:
-            if self.secure:sock=ssl.create_default_context().wrap_socket(sock,server_hostname=self.host)
+            if self.secure:
+                cafile = None
+                try:
+                    import certifi
+                    cafile = certifi.where()
+                except Exception:
+                    cafile = None
+                ctx = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
+                sock = ctx.wrap_socket(sock, server_hostname=self.host)
             self.sock=sock
         except BaseException:
             sock.close();raise
