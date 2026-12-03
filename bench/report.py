@@ -67,6 +67,21 @@ def _phases(calls: list[dict]) -> list[str]:
     return phases
 
 
+def _edit_stats(calls: list[dict]) -> tuple[int, int, int]:
+    """Μετρά (σύνολο edit_file, NO-OP, αποτυχημένα edit_file) στο turn."""
+    total = noop = failed = 0
+    for c in calls:
+        for name, _args, out in c["tools"]:
+            if name != "edit_file":
+                continue
+            total += 1
+            if "NO-OP" in out:
+                noop += 1
+            elif out.startswith(("ΣΦΑΛΜΑ", "ΑΠΟΡΡΙΨΗ")):
+                failed += 1
+    return total, noop, failed
+
+
 def _snapshot(data: dict) -> dict:
     tokens = data.get("tokens") or {}
     return {"turns": len(_owner_turns(data.get("messages") or [])), "prompt": int(tokens.get("prompt_tokens", 0)),
@@ -111,7 +126,9 @@ def generate_report(sessions_dir: Path = SESSIONS, snapshots_path: Path = SNAPSH
                 continue
             phases = _phases(calls)
             total_w = sum(c["weight"] for c in calls) or 1
-            lines.append(f"  κλήσεις {len(calls)} · εργαλεία {sum(len(c['tools']) for c in calls)} · {real}")
+            e_tot, e_noop, e_fail = _edit_stats(calls)
+            e_note = f" · edit_file {e_tot} (noop {e_noop}, fail {e_fail})" if e_tot else ""
+            lines.append(f"  κλήσεις {len(calls)} · εργαλεία {sum(len(c['tools']) for c in calls)} · {real}{e_note}")
             for phase in ("ψάξιμο", "δουλειά", "μετά τα tests"):
                 idx = [i for i, p in enumerate(phases) if p == phase]
                 if not idx:

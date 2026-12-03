@@ -18,14 +18,39 @@ def noop_hint(edits) -> str:
     return " Το αρχείο έχει ήδη αυτό το περιεχόμενο· μην το ξαναστείλεις, προχώρα στον έλεγχο."
 
 
+def _noop_context_snippet(target, edits) -> str:
+    """Όταν search == replace υπάρχει αυτούσιο στο αρχείο, δείξε 5 γραμμές γύρω από το σημείο."""
+    needle = next(
+        (str(e.get("search") or "") for e in (edits or []) if isinstance(e, dict) and e.get("search") and e.get("search") == e.get("replace")),
+        "",
+    )
+    if not needle or not target or not hasattr(target, "read_text"):
+        return ""
+    try:
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    pos = text.find(needle)
+    if pos < 0:
+        return ""
+    lines = text.splitlines()
+    hit_line = text[:pos].count("\n")
+    lo = max(0, hit_line - 2)
+    hi = min(len(lines), lo + 5)
+    lo = max(0, hi - 5)
+    body = "\n".join(f"  {i + 1}: {lines[i]}" for i in range(lo, hi))
+    return f"\nΤρέχον περιβάλλον ({target.name}:{lo + 1}-{hi}):\n{body}"
+
+
 def noop_message(ws, target, edits) -> str:
     """Η 2η συνεχόμενη αλλαγή χωρίς αποτέλεσμα στο ίδιο αρχείο γίνεται ΑΠΟΡΡΙΨΗ, ώστε να μετρά ως επανάληψη."""
     streak=ws.__dict__.setdefault("_noop_streak",{})
     streak[str(target)]=streak.get(str(target),0)+1
+    ctx = _noop_context_snippet(target, edits)
     if streak[str(target)]>=2:
         return (f"ΑΠΟΡΡΙΨΗ [ΕΠΑΝΑΛΗΨΗ NO-OP ×{streak[str(target)]}]: καμία αλλαγή ξανά στο {target.name}. Μην ξαναστείλεις "
-                "την ίδια αλλαγή με search/replace· προχώρα αν η αλλαγή υπάρχει ήδη."+SAFER_ROUTE)
-    return "ΠΡΟΕΙΔΟΠΟΙΗΣΗ [NO-OP]: καμία αλλαγή (changed_lines=0) — το κείμενο ήταν ήδη ίδιο."+noop_hint(edits)
+                "την ίδια αλλαγή με search/replace· προχώρα αν η αλλαγή υπάρχει ήδη."+SAFER_ROUTE+ctx)
+    return "ΠΡΟΕΙΔΟΠΟΙΗΣΗ [NO-OP]: καμία αλλαγή (changed_lines=0) — το κείμενο ήταν ήδη ίδιο."+noop_hint(edits)+ctx
 
 
 def bracket_hint(edits) -> str:
