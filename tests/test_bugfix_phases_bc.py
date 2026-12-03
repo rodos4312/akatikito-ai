@@ -209,3 +209,39 @@ def test_g2_mcp_notifications_do_not_overflow_response_queue():
     assert not terminated
     resp = client.queue.get_nowait()
     assert isinstance(resp, dict) and resp.get("id") == 1 and resp["result"]["ok"] is True
+
+
+def test_g3_session_approval_survives_request_in_another_session(tmp_path):
+    import threading
+    from akatikito.approvals import ApprovalBroker
+
+    broker = ApprovalBroker(timeout=2)
+    # 1. Approve cmd in session A with session=True
+    got_a = []
+    t = threading.Thread(
+        target=lambda: got_a.append(broker.request(tmp_path, "command", {"command": "echo hi"}, "normal", session_id="sessA")),
+        daemon=True,
+    )
+    t.start()
+    while not broker.pending():
+        threading.Event().wait(0.005)
+    ticket_a = broker.pending()[0]["id"]
+    broker.respond(ticket_a, allow=True, session=True)
+    t.join(timeout=2)
+    assert got_a == [True]
+
+    # 2. Request in session B (deny immediately)
+    got_b = []
+    tb = threading.Thread(
+        target=lambda: got_b.append(broker.request(tmp_path, "command", {"command": "echo hi"}, "normal", session_id="sessB")),
+        daemon=True,
+    )
+    tb.start()
+    while not broker.pending():
+        threading.Event().wait(0.005)
+    broker.respond(broker.pending()[0]["id"], allow=False)
+    tb.join(timeout=2)
+    assert got_b == [False]
+
+    # 3. Same command in session A must STILL be approved without prompting
+    assert broker.request(tmp_path, "command", {"command": "echo hi"}, "normal", session_id="sessA") is True

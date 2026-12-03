@@ -28,19 +28,14 @@ class ApprovalBroker:
                 h = item.strip()
                 self._entries[h] = {'hash': h, 'command': '', 'at': 0.0}
         self.allowed = set(self._entries.keys())
-        self._session_allowed: set[str] = set()
-        self._active_session_id: str = ''
+        self._session_allowed: dict[str, set[str]] = {}
         self._denials: dict[str, int] = {}
         self.timeout = timeout
         self._pending = {}
         self._lock = threading.RLock()
 
     def _sync_session(self, session_id: str) -> str:
-        sid = str(session_id or '')
-        if sid != self._active_session_id:
-            self._session_allowed.clear()
-            self._active_session_id = sid
-        return sid
+        return str(session_id or '')
 
     def is_breaker_tripped(self, session_id: str = '') -> bool:
         with self._lock:
@@ -70,7 +65,7 @@ class ApprovalBroker:
             sid = self._sync_session(session_id)
             if self._denials.get(sid, 0) >= DENIAL_BREAKER_LIMIT:
                 return False
-            if risk=='safe' or (risk!='dangerous' and (autonomous or key in self.allowed or key in self._session_allowed)):
+            if risk=='safe' or (risk!='dangerous' and (autonomous or key in self.allowed or key in self._session_allowed.get(sid, ()))):
                 return True
         ticket = uuid.uuid4().hex
         view = {'id':ticket,'kind':kind,'details':details,'risk':risk,'project':str(root),'session_id':sid,'reason':str(reason or '').strip()}
@@ -95,7 +90,7 @@ class ApprovalBroker:
             if item['allowed']:
                 self._denials.pop(sid, None)
                 if session and item['view']['risk']!='dangerous':
-                    self._session_allowed.add(item['key'])
+                    self._session_allowed.setdefault(sid, set()).add(item['key'])
                 if always and item['view']['risk']!='dangerous' and item['view']['kind']=='command':
                     cmd = str((item['view'].get('details') or {}).get('command') or '')
                     self._entries[item['key']] = {'hash': item['key'], 'command': cmd, 'at': time.time()}
