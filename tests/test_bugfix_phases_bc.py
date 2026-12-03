@@ -280,3 +280,37 @@ def test_g4_gateway_stop_marks_interrupted_and_allows_next_message(tmp_path):
     store.recover()
     row2 = store.next()
     assert row2 is not None and "second" in row2["payload"]
+
+
+def test_g5_gateway_worker_survives_sqlite_operational_error():
+    import json
+    import sqlite3
+    import threading
+    from types import SimpleNamespace
+    from akatikito.channel_sdk import Inbound
+    from akatikito.gateway import Gateway
+
+    svc = Gateway.__new__(Gateway)
+    svc.stop_event = threading.Event()
+    svc.dispatch_lock = threading.Lock()
+    svc.scheduled = set()
+    svc.configs = {"telegram": {"project": "/p"}}
+    svc._worker_backoff_base = 0.01
+    ev = Inbound(platform="telegram", bot="b1", chat="c1", user="u1", text="ok", update="1")
+    row = {"id": "r1", "payload": json.dumps(ev.payload())}
+    calls = {"n": 0}
+    processed = []
+
+    def flaky_next(_pred):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise sqlite3.OperationalError("database is locked")
+        if calls["n"] == 2:
+            return row
+        svc.stop_event.set()
+        return None
+
+    svc.store = SimpleNamespace(outbox=lambda: [], next=flaky_next)
+    svc.process = lambda r: processed.append(r["id"])
+    svc.work()
+    assert processed == ["r1"]

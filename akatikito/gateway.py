@@ -229,19 +229,29 @@ class Gateway:
         except Exception:self.store.delivery(row['id'],'failed')
         else:self.store.delivery(row['id'],'sent')
     def work(self):
+        import logging
+
+        base = float(getattr(self, '_worker_backoff_base', 1.0))
+        backoff = base
         while not self.stop_event.is_set():
-            for row in self.store.outbox():
-                if self.stop_event.is_set():return
-                self.deliver(row)
-            with self.dispatch_lock:
-                project=lambda event:self.configs.get(event.platform,{}).get('project','')
-                row=self.store.next(lambda event:self.matches_binding(event) and project(event) not in self.scheduled)
-                if row is not None:
-                    key=project(Inbound(**json.loads(row['payload'])));self.scheduled.add(key)
-            if row is None:self.stop_event.wait(.15);continue
-            try:self.process(row)
-            finally:
-                with self.dispatch_lock:self.scheduled.discard(key)
+            try:
+                for row in self.store.outbox():
+                    if self.stop_event.is_set():return
+                    self.deliver(row)
+                with self.dispatch_lock:
+                    project=lambda event:self.configs.get(event.platform,{}).get('project','')
+                    row=self.store.next(lambda event:self.matches_binding(event) and project(event) not in self.scheduled)
+                    if row is not None:
+                        key=project(Inbound(**json.loads(row['payload'])));self.scheduled.add(key)
+                backoff = base
+                if row is None:self.stop_event.wait(.15);continue
+                try:self.process(row)
+                finally:
+                    with self.dispatch_lock:self.scheduled.discard(key)
+            except Exception as exc:  # quality: allow BLE001 — worker thread must survive transient DB/adapter errors
+                logging.getLogger(__name__).warning('Gateway worker error (retrying in %.1fs): %s', backoff, exc)
+                self.stop_event.wait(backoff)
+                backoff = min(30.0, backoff * 2.0)
     def status(self):
         with self.active_lock:active=list(self.active.values())
         queue=self.store.summary()
