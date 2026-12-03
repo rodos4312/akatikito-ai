@@ -57,3 +57,32 @@ def test_n6_noop_message_includes_5_line_context_and_report_counts_edits(tmp_pat
         {"tools": [("edit_file", {}, "ΕΓΙΝΕ: ok"), ("read_file", {}, "content")]},
     ]
     assert _edit_stats(calls) == (3, 1, 1)
+
+
+def test_n7_repeat_green_test_command_without_edit_skips_reexecution(tmp_path):
+    from akatikito.agent import Akatikito
+    from akatikito.agent_dispatch import execute_call
+    from akatikito.config import Config
+
+    cfg = Config(model="unit", base_url="https://unit.invalid", api_key="sk-test", checkpoints=False)
+    agent = Akatikito(str(tmp_path), cfg, model=SimpleNamespace())
+    dispatched = []
+
+    def fake_dispatch(_ws, name, args):
+        dispatched.append((name, args.get("command")))
+        return "returncode=0\n10 passed"
+
+    turn_tools = {"run_command", "edit_file"}
+    call = {"id": "c1", "name": "run_command", "arguments": '{"command": "pytest -q"}'}
+    out1, _ = execute_call(agent, call, turn_tools, fake_dispatch)
+    assert out1.startswith("returncode=0") and len(dispatched) == 1
+
+    # Calling the exact same passing test again with NO intermediate file mutation skips re-execution
+    out2, _ = execute_call(agent, call, turn_tools, fake_dispatch)
+    assert "ΙΔΙΟ ΑΠΟΤΕΛΕΣΜΑ ΜΕ ΠΡΙΝ" in out2
+    assert len(dispatched) == 1
+
+    # After a mutation, re-running the test executes again
+    agent._mutation_generation = getattr(agent, "_mutation_generation", 0) + 1
+    out3, _ = execute_call(agent, call, turn_tools, fake_dispatch)
+    assert out3.startswith("returncode=0") and len(dispatched) == 2

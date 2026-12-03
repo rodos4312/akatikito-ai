@@ -127,13 +127,19 @@ def _check_mode_write_policy(agent, name: str, args: dict) -> str | None:
 
 
 def _check_repair_command_policy(agent, name: str, command: str, checking: bool) -> str | None:
-    """Όπως Roo/Meu/Claude Code: μετά από αποτυχία ο agent διαβάζει, δοκιμάζει και τρέχει ό,τι χρειάζεται. Μόνο ο
-    ίδιος αποτυχημένος έλεγχος χωρίς καμία αλλαγή ενδιάμεσα δεν ξανατρέχει (θα έδινε το ίδιο αποτέλεσμα)."""
-    if not (agent.repair.pending and name == "run_command" and checking):
+    """Ο ίδιος αποτυχημένος ή ήδη πράσινος έλεγχος χωρίς ενδιάμεση αλλαγή δεν ξανατρέχει."""
+    if not (name == "run_command" and checking):
         return None
-    required = agent.repair.failure.get("command") or agent.config.verify_command
-    if command == required and not agent.repair.can_verify():
-        return "ΑΠΟΡΡΙΨΗ: ο ίδιος έλεγχος μόλις απέτυχε και δεν άλλαξε τίποτα από τότε. Διόρθωσε πρώτα την αιτία."
+    if agent.repair.pending:
+        required = agent.repair.failure.get("command") or agent.config.verify_command
+        if command == required and not agent.repair.can_verify():
+            return "ΑΠΟΡΡΙΨΗ: ο ίδιος έλεγχος μόλις απέτυχε και δεν άλλαξε τίποτα από τότε. Διόρθωσε πρώτα την αιτία."
+        return None
+    if getattr(agent, "_last_green_test", None) == (command, getattr(agent, "_mutation_generation", 0)):
+        return (
+            "returncode=0\n[ΙΔΙΟ ΑΠΟΤΕΛΕΣΜΑ ΜΕ ΠΡΙΝ] Ο ίδιος έλεγχος μόλις πέρασε και δεν άλλαξε τίποτα από τότε. "
+            "Ολοκλήρωσε τώρα με την αναφορά σου."
+        )
     return None
 
 
@@ -161,6 +167,8 @@ def _record_call_effects(agent, name: str, args: dict, result, checking: bool, c
     checking = checking and result.startswith("returncode=")
     if checking:
         agent._last_verify_command = command
+        if result.startswith("returncode=0"):
+            agent._last_green_test = (command, getattr(agent, "_mutation_generation", 0))
     if name in ("read_file", "read_symbol") and not args.get("outline") and not result.startswith(ERROR_PREFIXES):
         agent.repair.note_read(args["path"])
     changed = mutation_paths(name, args, result)
