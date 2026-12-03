@@ -111,7 +111,7 @@ def _append_turn_messages(agent, text: str, internal: bool, fresh: bool, can_rep
 
 def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
     with agent._sub_lock:
-        agent._turn_id += 1
+        agent._turn_id += 1; agent._pending_steer.clear()
     agent.turn_usage = {"prompt_tokens": 0, "completion_tokens": 0, "model_calls": 0, "recall_calls": 0, "remember_calls": 0}
     agent._used_skills_in_turn = set()
     agent._skill_healing_hints = {}

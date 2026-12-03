@@ -152,3 +152,30 @@ def test_b1_incremental_utf8_decoding_across_4096_boundary_and_env(tmp_path):
     out = "".join(collected)
     assert "\ufffd" not in out
     assert "Γειά σου κόσμε" in out
+
+
+def test_g1_steer_at_end_of_turn_triggers_extra_step_and_begin_clears_stale(tmp_path):
+    from akatikito.agent import Akatikito
+    from akatikito.config import Config
+
+    class _SteerModel:
+        def __init__(self):
+            self.calls = 0
+
+        def chat(self, messages, tools=None, cache_key=""):
+            self.calls += 1
+            if self.calls == 1:
+                # Simulate owner sending steer while step 1 is finishing
+                agent.steer("Πρόσθεσε και το Β")
+                return {"content": "Πρώτη απάντηση.", "tool_calls": []}, {"prompt_tokens": 10, "completion_tokens": 5}
+            return {"content": "Τελική με Β.", "tool_calls": []}, {"prompt_tokens": 10, "completion_tokens": 5}
+
+    cfg = Config(model="unit", base_url="https://unit.invalid", api_key="sk-test", checkpoints=False, stream_responses=False)
+    model = _SteerModel()
+    agent = Akatikito(str(tmp_path), cfg, model=model)
+    # Seed stale steer before turn begins — _begin_turn must clear it
+    agent.steer("παλιό ξεχασμένο steer")
+    ans = agent.chat("Πες γεια")
+    assert model.calls == 2
+    assert "Τελική με Β." in ans
+    assert not any("παλιό ξεχασμένο steer" in str(m.get("content", "")) for m in agent.messages)

@@ -148,6 +148,10 @@ class Akatikito:
         self.events.emit("steer_queued", text=clean)
         return True
 
+    def _has_pending_steer(self) -> bool:
+        with self._sub_lock:
+            return bool(self._pending_steer)
+
     def _drain_steer(self) -> None:
         with self._sub_lock:
             if not self._pending_steer:

@@ -40,7 +40,9 @@ def _turn_used_tools(messages) -> bool:
 
 
 def nudge_if_unfinished(agent, content: str) -> bool:
-    """Αν η «τελική» απάντηση δουλειάς είναι ημιτελής, πρόσθεσε μία υπενθύμιση και συνέχισε (μία φορά ανά turn)."""
+    """Αν υπάρχει εκκρεμές steer ή η απάντηση είναι ημιτελής, συνέχισε για ένα ακόμη βήμα."""
+    if callable(getattr(agent, "_has_pending_steer", None)) and agent._has_pending_steer():
+        return True
     if getattr(agent, "_awaiting_plan_approval", False) or not ends_on_intention(content):
         return False
     if not _turn_used_tools(agent.messages):
