@@ -793,129 +793,231 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
 
   @override
   Widget build(BuildContext context) {
+    const meuAccentLight = Color(0xFF4541BB);
+    const meuAccentDark = Color(0xFF6E6AF6);
+    const meuHairlineLight = Color(0xFFE2E5F0);
+    const meuHairlineDark = Color(0xFF30363D);
+
     return MaterialApp(
       title: 'Akatikito',
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2563EB),
+          seedColor: meuAccentLight,
           brightness: Brightness.light,
         ).copyWith(
-          surface: const Color(0xFFF8FAFC),
-          surfaceContainerHighest: const Color(0xFFEFF4FA),
+          primary: meuAccentLight,
+          surface: const Color(0xFFF7F8FF),
+          surfaceContainerHighest: const Color(0xFFFFFFFF),
+          onSurface: const Color(0xFF15192B),
+          onSurfaceVariant: const Color(0xFF50576F),
+          outlineVariant: meuHairlineLight,
         ),
-        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+        scaffoldBackgroundColor: const Color(0xFFF7F8FF),
+        cardTheme: CardTheme(
+          elevation: 0,
+          color: const Color(0xFFFFFFFF),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: meuHairlineLight, width: 1),
+          ),
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: Color(0xFFFFFFFF),
+          foregroundColor: Color(0xFF15192B),
           surfaceTintColor: Colors.transparent,
           elevation: 0,
         ),
-        navigationBarTheme: const NavigationBarThemeData(
-          backgroundColor: Color(0xFFFFFFFF),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: const Color(0xFFFFFFFF),
           surfaceTintColor: Colors.transparent,
+          indicatorColor: meuAccentLight.withOpacity(0.12),
+          height: 64,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         ),
+        dividerTheme: const DividerThemeData(color: meuHairlineLight, thickness: 1, space: 1),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF4F8CFF),
+          seedColor: meuAccentDark,
           brightness: Brightness.dark,
         ).copyWith(
-          surface: const Color(0xFF0E1117),
-          surfaceContainerHighest: const Color(0xFF1A2230),
-          primary: const Color(0xFF4F8CFF),
-          primaryContainer: const Color(0xFF1D4ED8),
+          surface: const Color(0xFF0D1117),
+          surfaceContainerHighest: const Color(0xFF161B22),
+          primary: meuAccentDark,
+          primaryContainer: const Color(0xFF2B2A63),
           onPrimaryContainer: Colors.white,
+          onSurface: const Color(0xFFE6EDF3),
+          onSurfaceVariant: const Color(0xFF8B949E),
+          outlineVariant: meuHairlineDark,
         ),
-        scaffoldBackgroundColor: const Color(0xFF0E1117),
+        scaffoldBackgroundColor: const Color(0xFF0D1117),
+        cardTheme: CardTheme(
+          elevation: 0,
+          color: const Color(0xFF161B22),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: meuHairlineDark, width: 1),
+          ),
+        ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF131822),
+          backgroundColor: Color(0xFF0D1117),
+          foregroundColor: Color(0xFFE6EDF3),
           surfaceTintColor: Colors.transparent,
           elevation: 0,
         ),
-        navigationBarTheme: const NavigationBarThemeData(
-          backgroundColor: Color(0xFF131822),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: const Color(0xFF161B22),
           surfaceTintColor: Colors.transparent,
+          indicatorColor: meuAccentDark.withOpacity(0.18),
+          height: 64,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         ),
-        cardColor: const Color(0xFF161C27),
+        dividerTheme: const DividerThemeData(color: meuHairlineDark, thickness: 1, space: 1),
+        cardColor: const Color(0xFF161B22),
         useMaterial3: true,
       ),
       home: Builder(
-        builder: (ctx) => Scaffold(
-          drawer: _buildSessionsDrawer(ctx),
-          appBar: AppBar(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(t('app_title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                Text(
-                  _client.usePcCore
-                      ? (_pcOnline ? t('engine_pc') : '🔴 PC Offline')
-                      : t('engine_local'),
-                  style: Theme.of(ctx).textTheme.bodySmall,
+        builder: (ctx) {
+          final cs = Theme.of(ctx).colorScheme;
+          return Scaffold(
+            drawer: _buildSessionsDrawer(ctx),
+            appBar: AppBar(
+              titleSpacing: 4,
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: cs.outlineVariant),
+              ),
+              title: Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: cs.onSurface,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'A',
+                      style: TextStyle(
+                        color: cs.surface,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          t('app_title'),
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          _client.usePcCore
+                              ? (_pcOnline ? t('engine_pc') : 'PC Offline')
+                              : (_connected ? 'Local · $_provider' : t('engine_local')),
+                          style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                if (_hasSavedPc)
+                  IconButton(
+                    tooltip: _client.usePcCore ? t('pc_disconnect_btn') : t('pc_connect_btn'),
+                    icon: Icon(_client.usePcCore ? Icons.computer_outlined : Icons.smartphone_outlined, size: 20),
+                    onPressed: () => _togglePcCoreSwitch(ctx, !_client.usePcCore),
+                  ),
+                IconButton(
+                  tooltip: 'Theme',
+                  icon: Icon(_themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 20),
+                  onPressed: _toggleTheme,
                 ),
+                if (_tabIndex == 0)
+                  IconButton(
+                    icon: const Icon(Icons.edit_square, size: 20),
+                    tooltip: t('new_chat'),
+                    onPressed: () async {
+                      await _client.newSession();
+                      setState(() {
+                        _messages.clear();
+                        _streamingText = '';
+                      });
+                      _refreshSessionsAndRoutines();
+                    },
+                  ),
               ],
             ),
-            actions: [
-              if (_hasSavedPc)
-                IconButton(
-                  tooltip: _client.usePcCore ? t('pc_disconnect_btn') : t('pc_connect_btn'),
-                  icon: Icon(_client.usePcCore ? Icons.computer : Icons.smartphone),
-                  onPressed: () => _togglePcCoreSwitch(ctx, !_client.usePcCore),
-                ),
-              IconButton(
-                icon: Icon(_themeMode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
-                onPressed: _toggleTheme,
+            body: IndexedStack(
+              index: _tabIndex,
+              children: [
+                _buildChatTab(ctx),
+                _buildAgendaTab(ctx),
+                _buildBrainTab(ctx),
+                _buildFilesTab(ctx),
+                _buildSettingsTab(ctx),
+              ],
+            ),
+            bottomNavigationBar: Container(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: cs.outlineVariant, width: 1)),
               ),
-              if (_tabIndex == 0)
-                IconButton(
-                  icon: const Icon(Icons.add_comment_outlined),
-                  tooltip: t('new_chat'),
-                  onPressed: () async {
-                    await _client.newSession();
-                    setState(() {
-                      _messages.clear();
-                      _streamingText = '';
-                    });
-                    _refreshSessionsAndRoutines();
-                  },
-                ),
-            ],
-          ),
-          body: IndexedStack(
-            index: _tabIndex,
-            children: [
-              _buildChatTab(ctx),
-              _buildAgendaTab(ctx),
-              _buildBrainTab(ctx),
-              _buildFilesTab(ctx),
-              _buildSettingsTab(ctx),
-            ],
-          ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: _tabIndex,
-            onDestinationSelected: (idx) {
-              setState(() => _tabIndex = idx);
-              if (idx == 1) _refreshAgenda();
-              if (idx == 2) _refreshLearning();
-              if (idx == 3) {
-                if (_client.usePcCore) {
-                  _refreshPcProjects().then((_) => _refreshTree(_currentTreePath));
-                } else {
-                  _refreshTree(_currentTreePath);
-                }
-              }
-            },
-            destinations: [
-              NavigationDestination(icon: const Icon(Icons.chat_bubble_outline), label: t('tab_chat')),
-              NavigationDestination(icon: const Icon(Icons.event_note_outlined), label: t('tab_agenda')),
-              NavigationDestination(icon: const Icon(Icons.psychology_outlined), label: t('tab_brain')),
-              NavigationDestination(icon: const Icon(Icons.folder_outlined), label: t('tab_files')),
-              NavigationDestination(icon: const Icon(Icons.settings_outlined), label: t('tab_settings')),
-            ],
-          ),
-        ),
+              child: NavigationBar(
+                selectedIndex: _tabIndex,
+                onDestinationSelected: (idx) {
+                  setState(() => _tabIndex = idx);
+                  if (idx == 1) _refreshAgenda();
+                  if (idx == 2) _refreshLearning();
+                  if (idx == 3) {
+                    if (_client.usePcCore) {
+                      _refreshPcProjects().then((_) => _refreshTree(_currentTreePath));
+                    } else {
+                      _refreshTree(_currentTreePath);
+                    }
+                  }
+                },
+                destinations: [
+                  NavigationDestination(
+                    icon: const Icon(Icons.home_outlined),
+                    selectedIcon: const Icon(Icons.home),
+                    label: t('tab_chat'),
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    selectedIcon: const Icon(Icons.calendar_today),
+                    label: t('tab_agenda'),
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.menu_book_outlined),
+                    selectedIcon: const Icon(Icons.menu_book),
+                    label: t('tab_brain'),
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.folder_outlined),
+                    selectedIcon: const Icon(Icons.folder),
+                    label: t('tab_files'),
+                  ),
+                  NavigationDestination(
+                    icon: const Icon(Icons.settings_outlined),
+                    selectedIcon: const Icon(Icons.settings),
+                    label: t('tab_settings'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

@@ -147,6 +147,11 @@ class StreamReply:
         # Assemble indexed string fragments verbatim; preserve all other opaque fields.
         for raw in fragments:
             if not isinstance(raw, dict):
+                if hasattr(raw, 'model_dump') and callable(raw.model_dump):
+                    raw = raw.model_dump()
+                elif hasattr(raw, '__dict__'):
+                    raw = dict(vars(raw))
+            if not isinstance(raw, dict):
                 raise StreamAssemblyError('Μη έγκυρα reasoning_details.')
             item = copy.deepcopy(raw)
             index = item.get('index')

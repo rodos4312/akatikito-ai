@@ -52,9 +52,15 @@ class _Obj(SimpleNamespace):
         return _to_dict(self)
 
 
+_RAW_DICT_KEYS = frozenset({"reasoning_details", "model_extra"})
+
+
 def _to_obj(val: Any) -> Any:
     if isinstance(val, dict):
-        return _Obj(**{k: _to_obj(v) for k, v in val.items()})
+        return _Obj(**{
+            k: (v if k in _RAW_DICT_KEYS else _to_obj(v))
+            for k, v in val.items()
+        })
     if isinstance(val, list):
         return [_to_obj(x) for x in val]
     return val

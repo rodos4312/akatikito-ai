@@ -415,11 +415,29 @@ extension _ChatTabExt on _AkatikitoMobileAppState {
               ? ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
+                    const SizedBox(height: 28),
+                    Center(
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: cs.onSurface,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          'A',
+                          style: TextStyle(
+                            color: cs.surface,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 26,
+                          ),
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 16),
-                    Icon(_client.usePcCore ? Icons.computer : Icons.auto_awesome, size: 44, color: cs.primary),
-                    const SizedBox(height: 10),
                     Text(
-                      _client.usePcCore ? (_pcOnline ? t('engine_pc') : '🔴 PC Offline') : t('engine_local'),
+                      _client.usePcCore ? (_pcOnline ? t('engine_pc') : 'PC Offline') : t('engine_local'),
                       textAlign: TextAlign.center,
                       style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
                     ),
@@ -733,82 +751,89 @@ extension _ChatTabExt on _AkatikitoMobileAppState {
                   builder: (context, val, _) {
                     final hasText = val.text.trim().isNotEmpty || _pendingAttachments.isNotEmpty;
                     return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
                       decoration: BoxDecoration(
                         color: cs.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: cs.outlineVariant, width: 1),
                       ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          IconButton(
-                            icon: const Icon(Icons.add, size: 22),
-                            tooltip: t('attach'),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _pickAttachment(ctx),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.bolt_outlined, size: 20),
-                            tooltip: 'Γρήγορες εντολές (/)',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _openQuickCommandsSheet(ctx),
-                          ),
-                          Expanded(
-                            child: TextField(
-                              controller: _promptCtrl,
-                              minLines: 1,
-                              maxLines: 5,
-                              textInputAction: TextInputAction.newline,
-                              decoration: InputDecoration(
-                                hintText: _busy ? 'Γράψε επόμενο μήνυμα για την ουρά…' : t('prompt_hint'),
-                                border: InputBorder.none,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-                                isDense: true,
-                              ),
+                          TextField(
+                            controller: _promptCtrl,
+                            minLines: 1,
+                            maxLines: 5,
+                            textInputAction: TextInputAction.newline,
+                            decoration: InputDecoration(
+                              hintText: _busy ? 'Γράψε επόμενο μήνυμα για την ουρά…' : t('prompt_hint'),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+                              isDense: true,
                             ),
                           ),
-                          if (!_busy)
-                            IconButton(
-                              icon: const Icon(Icons.mic_none, size: 22),
-                              tooltip: 'Φωνητική υπαγόρευση',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: _startVoiceInput,
-                            ),
-                          const SizedBox(width: 2),
-                          if (_busy && hasText) ...[
-                            IconButton.filledTonal(
-                              onPressed: () => _sendPrompt(),
-                              tooltip: 'Προσθήκη στην ουρά',
-                              style: IconButton.styleFrom(
-                                minimumSize: const Size(38, 38),
-                                padding: EdgeInsets.zero,
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.add_circle_outline, size: 20),
+                                tooltip: t('attach'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _pickAttachment(ctx),
                               ),
-                              icon: const Icon(Icons.playlist_add, size: 20),
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          if (_busy)
-                            IconButton.filled(
-                              onPressed: () => _client.stop(),
-                              tooltip: t('stop'),
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.redAccent,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size(38, 38),
-                                padding: EdgeInsets.zero,
+                              IconButton(
+                                icon: const Icon(Icons.bolt_outlined, size: 20),
+                                tooltip: 'Γρήγορες εντολές (/)',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _openQuickCommandsSheet(ctx),
                               ),
-                              icon: const Icon(Icons.stop, size: 19),
-                            )
-                          else if (hasText)
-                            IconButton.filled(
-                              onPressed: () => _sendPrompt(),
-                              tooltip: t('send'),
-                              style: IconButton.styleFrom(
-                                minimumSize: const Size(38, 38),
-                                padding: EdgeInsets.zero,
-                              ),
-                              icon: const Icon(Icons.arrow_upward, size: 20),
-                            ),
+                              if (!_busy)
+                                IconButton(
+                                  icon: const Icon(Icons.mic_none_outlined, size: 20),
+                                  tooltip: 'Φωνητική υπαγόρευση',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: _startVoiceInput,
+                                ),
+                              const Spacer(),
+                              if (_busy && hasText) ...[
+                                IconButton.filledTonal(
+                                  onPressed: () => _sendPrompt(),
+                                  tooltip: 'Προσθήκη στην ουρά',
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(34, 34),
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                  icon: const Icon(Icons.playlist_add, size: 18),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              if (_busy)
+                                IconButton.filled(
+                                  onPressed: () => _client.stop(),
+                                  tooltip: t('stop'),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.redAccent,
+                                    foregroundColor: Colors.white,
+                                    minimumSize: const Size(34, 34),
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                  icon: const Icon(Icons.stop_rounded, size: 18),
+                                )
+                              else
+                                IconButton.filled(
+                                  onPressed: hasText ? () => _sendPrompt() : null,
+                                  tooltip: t('send'),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: hasText ? cs.onSurface : cs.outlineVariant,
+                                    foregroundColor: cs.surface,
+                                    minimumSize: const Size(34, 34),
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                  icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
                     );
