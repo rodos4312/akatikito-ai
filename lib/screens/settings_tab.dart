@@ -78,13 +78,15 @@ extension _SettingsTabExt on _AkatikitoMobileAppState {
                   value: _providers.contains(_provider) ? _provider : _providers.first,
                   decoration: InputDecoration(labelText: t('provider'), border: const OutlineInputBorder()),
                   items: _providers.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
-                  onChanged: (v) {
+                  onChanged: (v) async {
                     if (v != null) {
                       final sugg = List<String>.from(_suggestedModels[v] ?? []);
+                      final savedKey = await _readSavedLocalApiKey(v);
                       _updateState(() {
                         _provider = v;
                         _availableModels = sugg;
                         _modelCtrl.text = sugg.isNotEmpty ? sugg.first : '';
+                        _apiKeyCtrl.text = savedKey;
                       });
                     }
                   },

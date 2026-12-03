@@ -9,9 +9,12 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/strings.dart';
 import 'services/engine_client.dart';
+import 'services/transfer_manager.dart';
 import 'widgets/markdown_message.dart';
 
 part 'screens/actions_ext.dart';
+part 'screens/home_tab.dart';
+part 'screens/transfers_tab.dart';
 part 'screens/chat_tab.dart';
 part 'screens/brain_agenda_tab.dart';
 part 'screens/files_tab.dart';
@@ -63,6 +66,7 @@ class AkatikitoMobileApp extends StatefulWidget {
 
 class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
   late final EngineClient _client = widget.client ?? EngineClient();
+  late final TransferManager _transferManager = TransferManager(_client);
   String _lang = 'el';
   ThemeMode _themeMode = ThemeMode.dark;
   int _tabIndex = 0;
@@ -157,6 +161,27 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
     _initPrefsAndEngine();
   }
 
+  String _localApiKeyStorageKey(String provider) =>
+      'local_api_key_${provider.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
+
+  Future<String> _readSavedLocalApiKey(String provider) async {
+    try {
+      return (await const FlutterSecureStorage().read(key: _localApiKeyStorageKey(provider))) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _saveLocalApiKey(String provider, String apiKey) async {
+    if (apiKey.trim().isEmpty) return;
+    try {
+      await const FlutterSecureStorage().write(
+        key: _localApiKeyStorageKey(provider),
+        value: apiKey.trim(),
+      );
+    } catch (_) {}
+  }
+
   Future<void> _initPrefsAndEngine() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
@@ -184,12 +209,15 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
       _client.pcSessionToken = savedPcTok;
       _hasSavedPc = true;
     }
+    final savedProvider = prefs.getString('provider') ?? 'DeepSeek';
+    final savedLocalKey = await _readSavedLocalApiKey(savedProvider);
+    if (!mounted) return;
     setState(() {
       _lang = prefs.getString('ui_lang') ?? 'el';
       _themeMode = (prefs.getString('ui_theme') ?? 'dark') == 'light'
           ? ThemeMode.light
           : ThemeMode.dark;
-      _provider = prefs.getString('provider') ?? 'DeepSeek';
+      _provider = savedProvider;
       final defaults = _suggestedModels[_provider] ?? ['deepseek-chat'];
       _availableModels = List<String>.from(defaults);
       final savedModel = prefs.getString('model') ?? (defaults.isNotEmpty ? defaults.first : '');
@@ -198,6 +226,9 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
       _smartProvider = prefs.getString('smart_provider') ?? '';
       _smartModelCtrl.text = prefs.getString('smart_model') ?? '';
       _baseUrlCtrl.text = prefs.getString('base_url') ?? '';
+      if (savedLocalKey.isNotEmpty) {
+        _apiKeyCtrl.text = savedLocalKey;
+      }
       _useAutoRouting = prefs.getBool('use_auto_routing') ?? true;
       _activeModel = savedModel;
       if (savedModel.isNotEmpty && !_availableModels.contains(savedModel)) {
@@ -232,10 +263,17 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
         return;
       }
       if (!_client.usePcCore && _modelCtrl.text.trim().isNotEmpty) {
+        String keyToUse = _apiKeyCtrl.text.trim();
+        if (keyToUse.isEmpty) {
+          keyToUse = await _readSavedLocalApiKey(_provider);
+          if (keyToUse.isNotEmpty && mounted) {
+            _apiKeyCtrl.text = keyToUse;
+          }
+        }
         final res = await _client.connectLocalProvider(
           provider: _provider,
           model: _modelCtrl.text.trim(),
-          apiKey: '',
+          apiKey: keyToUse,
           baseUrl: _provider == 'Custom' ? _baseUrlCtrl.text.trim() : '',
         );
         if (mounted && !_hasErr(res) && res['connected'] == true) {
@@ -760,6 +798,7 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _transferManager.dispose();
     _chatScrollCtrl.dispose();
     _promptCtrl.dispose();
     _docSearchCtrl.dispose();
@@ -791,12 +830,104 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
   }
 
 
+  Widget _buildTopDeviceSwitcher(BuildContext ctx) {
+    final cs = Theme.of(ctx).colorScheme;
+    final isPc = _client.usePcCore;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: cs.outlineVariant, width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _devicePillSeg(
+            ctx,
+            active: !isPc,
+            icon: Icons.smartphone_rounded,
+            label: 'Κινητό',
+            onTap: () {
+              if (isPc) _togglePcCoreSwitch(ctx, false);
+            },
+          ),
+          _devicePillSeg(
+            ctx,
+            active: isPc,
+            icon: Icons.computer_rounded,
+            label: 'PC',
+            onTap: () {
+              if (!isPc) _togglePcCoreSwitch(ctx, true);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _devicePillSeg(
+    BuildContext ctx, {
+    required bool active,
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(ctx).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? cs.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: active ? Colors.white : cs.onSurfaceVariant,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: active ? Colors.white : cs.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _currentScreenTitle() {
+    switch (_tabIndex) {
+      case 1:
+        return t('tab_chat');
+      case 2:
+        return t('tab_files');
+      case 3:
+        return 'Εργασίες';
+      case 4:
+        return t('tab_settings');
+      default:
+        return t('app_title');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    const meuAccentLight = Color(0xFF4541BB);
-    const meuAccentDark = Color(0xFF6E6AF6);
-    const meuHairlineLight = Color(0xFFE2E5F0);
-    const meuHairlineDark = Color(0xFF30363D);
+    const akatiBlueLight = Color(0xFF2563EB);
+    const akatiBlueDark = Color(0xFF4F8CFF);
+    const hairlineLight = Color(0xFFDBE4F0);
+    const hairlineDark = Color(0xFF263247);
 
     return MaterialApp(
       title: 'Akatikito',
@@ -804,79 +935,79 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
       themeMode: _themeMode,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: meuAccentLight,
+          seedColor: akatiBlueLight,
           brightness: Brightness.light,
         ).copyWith(
-          primary: meuAccentLight,
-          surface: const Color(0xFFF7F8FF),
+          primary: akatiBlueLight,
+          surface: const Color(0xFFF8FAFC),
           surfaceContainerHighest: const Color(0xFFFFFFFF),
-          onSurface: const Color(0xFF15192B),
-          onSurfaceVariant: const Color(0xFF50576F),
-          outlineVariant: meuHairlineLight,
+          onSurface: const Color(0xFF0F172A),
+          onSurfaceVariant: const Color(0xFF475569),
+          outlineVariant: hairlineLight,
         ),
-        scaffoldBackgroundColor: const Color(0xFFF7F8FF),
+        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
         cardTheme: CardTheme(
           elevation: 0,
           color: const Color(0xFFFFFFFF),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: meuHairlineLight, width: 1),
+            side: const BorderSide(color: hairlineLight, width: 1),
           ),
         ),
         appBarTheme: const AppBarTheme(
           backgroundColor: Color(0xFFFFFFFF),
-          foregroundColor: Color(0xFF15192B),
+          foregroundColor: Color(0xFF0F172A),
           surfaceTintColor: Colors.transparent,
           elevation: 0,
         ),
         navigationBarTheme: NavigationBarThemeData(
           backgroundColor: const Color(0xFFFFFFFF),
           surfaceTintColor: Colors.transparent,
-          indicatorColor: meuAccentLight.withOpacity(0.12),
-          height: 64,
+          indicatorColor: akatiBlueLight.withOpacity(0.14),
+          height: 62,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         ),
-        dividerTheme: const DividerThemeData(color: meuHairlineLight, thickness: 1, space: 1),
+        dividerTheme: const DividerThemeData(color: hairlineLight, thickness: 1, space: 1),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: meuAccentDark,
+          seedColor: akatiBlueDark,
           brightness: Brightness.dark,
         ).copyWith(
-          surface: const Color(0xFF0D1117),
-          surfaceContainerHighest: const Color(0xFF161B22),
-          primary: meuAccentDark,
-          primaryContainer: const Color(0xFF2B2A63),
+          surface: const Color(0xFF0E1117),
+          surfaceContainerHighest: const Color(0xFF161C27),
+          primary: akatiBlueDark,
+          primaryContainer: const Color(0xFF1D4ED8),
           onPrimaryContainer: Colors.white,
           onSurface: const Color(0xFFE6EDF3),
-          onSurfaceVariant: const Color(0xFF8B949E),
-          outlineVariant: meuHairlineDark,
+          onSurfaceVariant: const Color(0xFF8B9BB4),
+          outlineVariant: hairlineDark,
         ),
-        scaffoldBackgroundColor: const Color(0xFF0D1117),
+        scaffoldBackgroundColor: const Color(0xFF0E1117),
         cardTheme: CardTheme(
           elevation: 0,
-          color: const Color(0xFF161B22),
+          color: const Color(0xFF161C27),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: meuHairlineDark, width: 1),
+            side: const BorderSide(color: hairlineDark, width: 1),
           ),
         ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0D1117),
+          backgroundColor: Color(0xFF0E1117),
           foregroundColor: Color(0xFFE6EDF3),
           surfaceTintColor: Colors.transparent,
           elevation: 0,
         ),
         navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: const Color(0xFF161B22),
+          backgroundColor: const Color(0xFF131822),
           surfaceTintColor: Colors.transparent,
-          indicatorColor: meuAccentDark.withOpacity(0.18),
-          height: 64,
+          indicatorColor: akatiBlueDark.withOpacity(0.18),
+          height: 62,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         ),
-        dividerTheme: const DividerThemeData(color: meuHairlineDark, thickness: 1, space: 1),
-        cardColor: const Color(0xFF161B22),
+        dividerTheme: const DividerThemeData(color: hairlineDark, thickness: 1, space: 1),
+        cardColor: const Color(0xFF161C27),
         useMaterial3: true,
       ),
       home: Builder(
@@ -885,74 +1016,44 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
           return Scaffold(
             drawer: _buildSessionsDrawer(ctx),
             appBar: AppBar(
+              leading: _tabIndex == 0
+                  ? null
+                  : IconButton(
+                      tooltip: 'Αρχική',
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 19),
+                      onPressed: () => setState(() => _tabIndex = 0),
+                    ),
               titleSpacing: 4,
               bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(1),
                 child: Container(height: 1, color: cs.outlineVariant),
               ),
-              title: Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: cs.onSurface,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'A',
-                      style: TextStyle(
-                        color: cs.surface,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          t('app_title'),
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          _client.usePcCore
-                              ? (_pcOnline ? t('engine_pc') : 'PC Offline')
-                              : (_connected ? 'Local · $_provider' : t('engine_local')),
-                          style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              title: Text(
+                _currentScreenTitle(),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16.5),
+                overflow: TextOverflow.ellipsis,
               ),
               actions: [
-                if (_hasSavedPc)
-                  IconButton(
-                    tooltip: _client.usePcCore ? t('pc_disconnect_btn') : t('pc_connect_btn'),
-                    icon: Icon(_client.usePcCore ? Icons.computer_outlined : Icons.smartphone_outlined, size: 20),
-                    onPressed: () => _togglePcCoreSwitch(ctx, !_client.usePcCore),
-                  ),
+                _buildTopDeviceSwitcher(ctx),
                 IconButton(
                   tooltip: 'Theme',
-                  icon: Icon(_themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 20),
+                  icon: Icon(
+                    _themeMode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                    size: 20,
+                  ),
                   onPressed: _toggleTheme,
                 ),
-                if (_tabIndex == 0)
+                if (_tabIndex == 1)
                   IconButton(
-                    icon: const Icon(Icons.edit_square, size: 20),
+                    icon: const Icon(Icons.add_comment_outlined, size: 20),
                     tooltip: t('new_chat'),
                     onPressed: () async {
                       await _client.newSession();
                       setState(() {
                         _messages.clear();
                         _streamingText = '';
+                        _liveSteps.clear();
+                        _lastDoneSummary = '';
                       });
                       _refreshSessionsAndRoutines();
                     },
@@ -962,58 +1063,74 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
             body: IndexedStack(
               index: _tabIndex,
               children: [
+                _buildHomeTab(ctx),
                 _buildChatTab(ctx),
-                _buildAgendaTab(ctx),
-                _buildBrainTab(ctx),
                 _buildFilesTab(ctx),
+                _buildAgendaTab(ctx),
                 _buildSettingsTab(ctx),
               ],
             ),
-            bottomNavigationBar: Container(
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: cs.outlineVariant, width: 1)),
-              ),
-              child: NavigationBar(
-                selectedIndex: _tabIndex,
-                onDestinationSelected: (idx) {
-                  setState(() => _tabIndex = idx);
-                  if (idx == 1) _refreshAgenda();
-                  if (idx == 2) _refreshLearning();
-                  if (idx == 3) {
-                    if (_client.usePcCore) {
-                      _refreshPcProjects().then((_) => _refreshTree(_currentTreePath));
-                    } else {
-                      _refreshTree(_currentTreePath);
-                    }
-                  }
-                },
-                destinations: [
-                  NavigationDestination(
-                    icon: const Icon(Icons.home_outlined),
-                    selectedIcon: const Icon(Icons.home),
-                    label: t('tab_chat'),
+            bottomNavigationBar: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx).navigationBarTheme.backgroundColor,
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: cs.outlineVariant, width: 1),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(_themeMode == ThemeMode.dark ? 0.30 : 0.08),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
-                  NavigationDestination(
-                    icon: const Icon(Icons.calendar_today_outlined),
-                    selectedIcon: const Icon(Icons.calendar_today),
-                    label: t('tab_agenda'),
+                  clipBehavior: Clip.antiAlias,
+                  child: NavigationBar(
+                    backgroundColor: Colors.transparent,
+                    selectedIndex: _tabIndex,
+                    onDestinationSelected: (idx) {
+                      setState(() => _tabIndex = idx);
+                      if (idx == 2) {
+                        if (_client.usePcCore) {
+                          _refreshPcProjects().then((_) => _refreshTree(_currentTreePath));
+                        } else {
+                          _refreshTree(_currentTreePath);
+                        }
+                      }
+                      if (idx == 3) _refreshAgenda();
+                    },
+                    destinations: [
+                      const NavigationDestination(
+                        icon: Icon(Icons.home_outlined),
+                        selectedIcon: Icon(Icons.home_rounded),
+                        label: 'Αρχική',
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.chat_bubble_outline_rounded),
+                        selectedIcon: const Icon(Icons.chat_bubble_rounded),
+                        label: t('tab_chat'),
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.folder_outlined),
+                        selectedIcon: const Icon(Icons.folder_rounded),
+                        label: t('tab_files'),
+                      ),
+                      const NavigationDestination(
+                        icon: Icon(Icons.task_alt_outlined),
+                        selectedIcon: Icon(Icons.task_alt_rounded),
+                        label: 'Εργασίες',
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.settings_outlined),
+                        selectedIcon: const Icon(Icons.settings_rounded),
+                        label: t('tab_settings'),
+                      ),
+                    ],
                   ),
-                  NavigationDestination(
-                    icon: const Icon(Icons.menu_book_outlined),
-                    selectedIcon: const Icon(Icons.menu_book),
-                    label: t('tab_brain'),
-                  ),
-                  NavigationDestination(
-                    icon: const Icon(Icons.folder_outlined),
-                    selectedIcon: const Icon(Icons.folder),
-                    label: t('tab_files'),
-                  ),
-                  NavigationDestination(
-                    icon: const Icon(Icons.settings_outlined),
-                    selectedIcon: const Icon(Icons.settings),
-                    label: t('tab_settings'),
-                  ),
-                ],
+                ),
               ),
             ),
           );

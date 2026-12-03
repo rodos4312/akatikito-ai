@@ -28,7 +28,7 @@ extension _ChatTabExt on _AkatikitoMobileAppState {
                     _streamingText = '';
                     _liveSteps.clear();
                     _lastDoneSummary = '';
-                    _tabIndex = 0;
+                    _tabIndex = 1;
                   });
                   _refreshSessionsAndRoutines();
                   if (ctx.mounted) Navigator.of(ctx).maybePop();
@@ -36,6 +36,24 @@ extension _ChatTabExt on _AkatikitoMobileAppState {
                 icon: const Icon(Icons.add),
                 label: Text(t('new_chat')),
               ),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.home_outlined, size: 20),
+              title: const Text('Αρχική'),
+              onTap: () {
+                _updateState(() => _tabIndex = 0);
+                Navigator.of(ctx).maybePop();
+              },
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.sync_alt_rounded, size: 20),
+              title: const Text('Μεταφορές Αρχείων'),
+              onTap: () {
+                Navigator.of(ctx).maybePop();
+                _openTransfersScreen(ctx);
+              },
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -821,16 +839,19 @@ extension _ChatTabExt on _AkatikitoMobileAppState {
                                   icon: const Icon(Icons.stop_rounded, size: 18),
                                 )
                               else
-                                IconButton.filled(
-                                  onPressed: hasText ? () => _sendPrompt() : null,
-                                  tooltip: t('send'),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: hasText ? cs.onSurface : cs.outlineVariant,
-                                    foregroundColor: cs.surface,
-                                    minimumSize: const Size(34, 34),
-                                    padding: EdgeInsets.zero,
+                                GestureDetector(
+                                  onLongPress: hasText ? () => _sendPrompt() : null,
+                                  child: IconButton.filled(
+                                    onPressed: hasText ? () => _sendPrompt() : null,
+                                    tooltip: t('send'),
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: hasText ? cs.primary : cs.outlineVariant,
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(36, 36),
+                                      padding: EdgeInsets.zero,
+                                    ),
+                                    icon: const Icon(Icons.arrow_upward_rounded, size: 18),
                                   ),
-                                  icon: const Icon(Icons.arrow_upward_rounded, size: 18),
                                 ),
                             ],
                           ),

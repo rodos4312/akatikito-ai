@@ -432,7 +432,11 @@ class EngineClient {
   }
 
   /// Streams a local file from the phone to the paired PC workspace (works from both Local and PC modes).
-  Future<Map<String, dynamic>> uploadFileToPc(File localFile, String remoteRelPath) async {
+  Future<Map<String, dynamic>> uploadFileToPc(
+    File localFile,
+    String remoteRelPath, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
     if (!hasPcConnection) return {'error': 'PC is not connected.'};
     if (!await localFile.exists()) return {'error': 'File not found on device.'};
     final client = httpClient ?? http.Client();
@@ -445,8 +449,11 @@ class EngineClient {
       req.headers['Content-Type'] = 'application/octet-stream';
       req.contentLength = length;
       final sendFuture = client.send(req);
+      int sent = 0;
       await for (final chunk in localFile.openRead()) {
         req.sink.add(chunk);
+        sent += chunk.length;
+        if (onProgress != null) onProgress(sent, length);
       }
       await req.sink.close();
       final streamed = await sendFuture.timeout(const Duration(minutes: 5));

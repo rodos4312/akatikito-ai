@@ -171,8 +171,36 @@ extension _ActionsExt on _AkatikitoMobileAppState {
   }
 
   Future<void> _pickAttachment(BuildContext ctx) async {
+    final choice = await showModalBottomSheet<FileType>(
+      context: ctx,
+      showDragHandle: true,
+      builder: (sCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.insert_drive_file_outlined),
+              title: const Text('Επιλογή Αρχείου'),
+              subtitle: const Text('Έγγραφα, κώδικας, PDF, κ.λπ.'),
+              onTap: () => Navigator.pop(sCtx, FileType.any),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Φωτογραφία (αυθεντική ποιότητα)'),
+              subtitle: const Text('Χωρίς συμπίεση'),
+              onTap: () => Navigator.pop(sCtx, FileType.image),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !ctx.mounted) return;
     try {
-      final result = await FilePicker.platform.pickFiles(withData: true);
+      final result = await FilePicker.platform.pickFiles(
+        type: choice,
+        withData: true,
+        compressionQuality: 0,
+      );
       if (result == null || result.files.isEmpty) return;
       final file = result.files.first;
       if (file.bytes == null) return;
@@ -230,7 +258,7 @@ extension _ActionsExt on _AkatikitoMobileAppState {
         _messages.add({'role': 'user', 'text': text.isEmpty ? '[📎 Attachment]' : text});
         _busy = true;
       }
-      _tabIndex = 0;
+      _tabIndex = 1;
     });
     _scrollChatToBottom(force: true);
     final res = await _client.sendMessageWithAttachments(text, atts);
@@ -311,13 +339,17 @@ extension _ActionsExt on _AkatikitoMobileAppState {
     final prefs = await SharedPreferences.getInstance();
     final chosenModel = _modelCtrl.text.trim();
     final customUrl = _provider == 'Custom' ? _baseUrlCtrl.text.trim() : '';
+    final enteredKey = _apiKeyCtrl.text.trim();
     await prefs.setString('provider', _provider);
     await prefs.setString('model', chosenModel);
     await prefs.setString('base_url', customUrl);
+    if (enteredKey.isNotEmpty) {
+      await _saveLocalApiKey(_provider, enteredKey);
+    }
     final res = await _client.connectLocalProvider(
       provider: _provider,
       model: chosenModel,
-      apiKey: _apiKeyCtrl.text.trim(),
+      apiKey: enteredKey,
       baseUrl: customUrl,
     );
     if (!ctx.mounted) return;
@@ -355,7 +387,7 @@ extension _ActionsExt on _AkatikitoMobileAppState {
               'role': (m['role'] ?? 'assistant').toString(),
               'text': (m['text'] ?? '').toString(),
             }));
-      _tabIndex = 0;
+      _tabIndex = 1;
     });
     if (ctx.mounted) Navigator.of(ctx).maybePop();
   }
