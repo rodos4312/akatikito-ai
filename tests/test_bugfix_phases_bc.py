@@ -245,3 +245,38 @@ def test_g3_session_approval_survives_request_in_another_session(tmp_path):
 
     # 3. Same command in session A must STILL be approved without prompting
     assert broker.request(tmp_path, "command", {"command": "echo hi"}, "normal", session_id="sessA") is True
+
+
+def test_g4_gateway_stop_marks_interrupted_and_allows_next_message(tmp_path):
+    import threading
+    from types import SimpleNamespace
+    from akatikito.channel_sdk import Inbound
+    from akatikito.gateway import Gateway
+    from akatikito.gateway_store import GatewayStore
+
+    store = GatewayStore(tmp_path / "queue.sqlite3")
+    ev1 = Inbound(platform="telegram", bot="b1", chat="c1", user="u1", text="first", update="1")
+    ev2 = Inbound(platform="telegram", bot="b1", chat="c1", user="u1", text="second", update="2")
+    store.admit("telegram:b1", "1", [ev1, ev2])
+    row1 = store.next()
+    assert row1 is not None
+
+    svc = Gateway.__new__(Gateway)
+    svc.store = store
+    svc.stop_event = threading.Event()
+    svc.stop_event.set()
+    svc.active = {}
+    svc.active_lock = threading.RLock()
+    svc.adapters = {}
+    svc.configs = {"telegram": {"mode": "ask", "project": str(tmp_path), "allowed_users": ["u1"]}}
+    fake_state = SimpleNamespace(
+        busy=True, error="", transcript=[], approvals=SimpleNamespace(pending=lambda: []),
+        close=lambda: None, stop=lambda: None, send=lambda text: {"ok": True},
+    )
+    svc._state = lambda ev, cfg, sid: fake_state
+    svc.process(row1)
+
+    # Simulate restart recovery: row1 must NOT block ev2
+    store.recover()
+    row2 = store.next()
+    assert row2 is not None and "second" in row2["payload"]

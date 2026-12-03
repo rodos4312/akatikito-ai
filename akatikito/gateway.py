@@ -171,6 +171,7 @@ class Gateway:
             while state.busy:
                 if self.stop_event.wait(.1):
                     state.stop()
+                    self.store.finish(row['id'], 'Η εργασία διακόπηκε κατά το κλείσιμο.', 'interrupted')
                     return
                 for item in state.approvals.pending():
                     tid = str(item.get('id') or '')
