@@ -115,7 +115,7 @@ def is_allowed_bench_command(command: str, bench_folder: str = BENCH_FOLDER) -> 
 def _build_config_from_settings(settings: Settings) -> Config:
     provider = settings.provider or "DeepSeek"
     base_url = settings.base_url or "https://api.deepseek.com/v1"
-    api_key = settings.get_key(provider)
+    api_key = settings.key_for(provider)
     return Config(
         model=settings.model,
         base_url=base_url,
