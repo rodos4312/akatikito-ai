@@ -314,3 +314,48 @@ def test_g5_gateway_worker_survives_sqlite_operational_error():
     svc.process = lambda r: processed.append(r["id"])
     svc.work()
     assert processed == ["r1"]
+
+
+def test_g6_github_updater_rollback_deletes_newly_added_files(tmp_path):
+    import hashlib
+    import json
+    from pathlib import Path
+    import zipfile
+    from akatikito.github_updater import apply_github_update, restore_github_update_backup
+
+    app_root = tmp_path / "app"
+    (app_root / "akatikito").mkdir(parents=True)
+    (app_root / "akatikito" / "old.py").write_text("v = 1\n", encoding="utf-8")
+
+    zpath = tmp_path / "update.zip"
+    old_new = b"v = 2\n"
+    added_new = b"x = 99\n"
+    manifest = {
+        "version": "2.6.3",
+        "files": [
+            {"path": "akatikito/old.py", "sha256": hashlib.sha256(old_new).hexdigest()},
+            {"path": "akatikito/x.py", "sha256": hashlib.sha256(added_new).hexdigest()},
+        ],
+    }
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("akatikito/old.py", old_new)
+        zf.writestr("akatikito/x.py", added_new)
+        zf.writestr("MANIFEST.json", json.dumps(manifest))
+
+    zip_bytes = zpath.read_bytes()
+    zip_sha = hashlib.sha256(zip_bytes).hexdigest()
+    sha_bytes = f"{zip_sha}  update.zip\n".encode("utf-8")
+    zip_url = "https://github.com/rodos4312/akatikito-ai/releases/download/v2.6.3/update.zip"
+    sha_url = "https://github.com/rodos4312/akatikito-ai/releases/download/v2.6.3/SHA256SUMS.txt"
+
+    def _fetch(url, _max, _accept="application/octet-stream", _timeout=25):
+        return zip_bytes if url == zip_url else sha_bytes
+
+    res = apply_github_update(app_root, zip_url, sha_url, zip_name="update.zip", fetcher=_fetch)
+    assert res["ok"] is True
+    assert (app_root / "akatikito" / "x.py").is_file()
+
+    rb = restore_github_update_backup(app_root, Path(res["backup_dir"]))
+    assert rb["ok"] is True
+    assert (app_root / "akatikito" / "old.py").read_text(encoding="utf-8") == "v = 1\n"
+    assert not (app_root / "akatikito" / "x.py").exists()

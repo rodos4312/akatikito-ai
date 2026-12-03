@@ -209,6 +209,7 @@ def apply_github_update(app_root: Path, zip_url: str, sha_url: str, zip_name: st
     backup_dir = root / ".agent_backups" / f"github-update-{stamp}"
     backup_dir.mkdir(parents=True, exist_ok=True)
     applied: list[tuple[Path, bytes | None]] = []
+    added_files: list[str] = []
     try:
         for rel, new_bytes in staged:
             target = (root / rel).resolve()
@@ -219,6 +220,8 @@ def apply_github_update(app_root: Path, zip_url: str, sha_url: str, zip_name: st
                 b_target = backup_dir / rel
                 b_target.parent.mkdir(parents=True, exist_ok=True)
                 b_target.write_bytes(prev_bytes)
+            else:
+                added_files.append(rel.as_posix())
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_name("." + target.name + ".upd.tmp")
             try:
@@ -239,6 +242,9 @@ def apply_github_update(app_root: Path, zip_url: str, sha_url: str, zip_name: st
                 pass
         raise RuntimeError(f"Η ενημέρωση απέτυχε και αναιρέθηκε με ασφάλεια: {exc}") from exc
 
+    (backup_dir / ".update_manifest.json").write_text(
+        json.dumps({"added_files": added_files}, ensure_ascii=False), encoding="utf-8"
+    )
     return {
         "ok": True,
         "version": manifest_version,
@@ -249,6 +255,30 @@ def apply_github_update(app_root: Path, zip_url: str, sha_url: str, zip_name: st
     }
 
 
+def _remove_added_from_manifest(root: Path, bdir: Path) -> int:
+    mpath = bdir / ".update_manifest.json"
+    if not mpath.is_file():
+        return 0
+    try:
+        added = json.loads(mpath.read_text(encoding="utf-8")).get("added_files") or []
+    except (OSError, ValueError):
+        return 0
+    removed = 0
+    for rel_str in added:
+        if not isinstance(rel_str, str) or not rel_str.strip():
+            continue
+        rel = Path(rel_str)
+        if not rel.parts or rel.parts[0].lower() in PROTECTED_TOP or rel.name.lower() in PROTECTED_FILES:
+            continue
+        target = (root / rel).resolve()
+        if not target.is_relative_to(root):
+            raise PermissionError(f"Μη επιτρεπτή διαδρομή επαναφοράς: {rel}")
+        if target.is_file():
+            target.unlink(missing_ok=True)
+            removed += 1
+    return removed
+
+
 def restore_github_update_backup(app_root: Path, backup_dir: Path) -> dict:
     """Restore backed-up application files from a previous update without ever touching user data/."""
     root = Path(app_root).resolve()
@@ -257,7 +287,7 @@ def restore_github_update_backup(app_root: Path, backup_dir: Path) -> dict:
         raise FileNotFoundError(f"Δεν βρέθηκε ο φάκελος αντιγράφου ασφαλείας: {bdir}")
     restored = 0
     for src in sorted(bdir.rglob("*")):
-        if not src.is_file():
+        if not src.is_file() or src.name == ".update_manifest.json":
             continue
         rel = src.relative_to(bdir)
         if not rel.parts or rel.parts[0].lower() in PROTECTED_TOP or rel.name.lower() in PROTECTED_FILES:
@@ -273,4 +303,5 @@ def restore_github_update_backup(app_root: Path, backup_dir: Path) -> dict:
         finally:
             tmp.unlink(missing_ok=True)
         restored += 1
-    return {"ok": True, "restored_files": restored, "backup_dir": str(bdir)}
+    removed = _remove_added_from_manifest(root, bdir)
+    return {"ok": True, "restored_files": restored, "removed_files": removed, "backup_dir": str(bdir)}
