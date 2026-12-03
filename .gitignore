@@ -1,0 +1,19 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+android/.gradle/
+android/local.properties
+android/app/build/
+*.iml
+*.jks
+*.keystore
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Private release signing credentials (NEVER commit!)
+android/key.properties
+*.jks
+*.keystore

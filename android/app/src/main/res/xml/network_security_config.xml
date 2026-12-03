@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Explicit cleartext allowlist for embedded Python core (loopback) and Tailscale MagicDNS.
+         Note: Android XML does not support CIDR ranges (192.168.0.0/16, 100.64.0.0/10);
+         public-internet cleartext HTTP is strictly rejected in EngineClient.isAllowedUrl(). -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="true">ts.net</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+FLUTTER_BIN="${FLUTTER_BIN:-flutter}"
+if ! command -v "$FLUTTER_BIN" >/dev/null 2>&1; then
+  if [ -x "/d/DevTools/flutter/bin/flutter" ]; then
+    FLUTTER_BIN="/d/DevTools/flutter/bin/flutter"
+  fi
+fi
+
+echo "[mobile pre-commit] flutter analyze..."
+"$FLUTTER_BIN" analyze --no-pub
+
+if [ -f "../AKATIKITO_GEMINI/scripts/sync_shared_core.py" ]; then
+  PY_BIN="../AKATIKITO_GEMINI/.venv/Scripts/python.exe"
+  [ -x "$PY_BIN" ] || PY_BIN="python"
+  echo "[mobile pre-commit] checking shared core parity..."
+  "$PY_BIN" "../AKATIKITO_GEMINI/scripts/sync_shared_core.py" check --mobile "$PWD"
+elif [ -f "../AKATIKITO_GEMINI/scripts/sync_core.py" ]; then
+  PY_BIN="../AKATIKITO_GEMINI/.venv/Scripts/python.exe"
+  [ -x "$PY_BIN" ] || PY_BIN="python"
+  echo "[mobile pre-commit] checking core sync..."
+  "$PY_BIN" "../AKATIKITO_GEMINI/scripts/sync_core.py" --check --dst "$PWD/android/app/src/main/python/akatikito"
+fi

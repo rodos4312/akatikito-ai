@@ -1,0 +1,92 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+    id "com.chaquo.python"
+}
+
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+} else if (isReleaseTask) {
+    throw new GradleException("Missing android/key.properties! Refusing to sign a release build with the debug key.")
+}
+
+android {
+    namespace = "io.github.rodos4312.akatikito.mobile"
+    compileSdk = 35
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    defaultConfig {
+        applicationId = "io.github.rodos4312.akatikito.mobile"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        def pyExe = System.getenv("CHAQUOPY_PYTHON")
+        if (pyExe != null && !pyExe.trim().isEmpty()) {
+            buildPython(pyExe)
+        } else if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+            def winPy = "C:/Users/Akati/AppData/Local/Programs/Python/Python311/python.exe"
+            if (file(winPy).exists()) {
+                buildPython(winPy)
+            } else {
+                buildPython("python")
+            }
+        } else {
+            buildPython("python3")
+        }
+        pip {
+            install "httpx"
+            install "pyyaml"
+            install "certifi"
+            install "pypdf"
+            install "python-docx"
+            install "openpyxl"
+            install "snowballstemmer"
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}
