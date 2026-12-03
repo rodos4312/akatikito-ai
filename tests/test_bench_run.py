@@ -133,8 +133,9 @@ def test_bench_run_stops_when_max_usd_exceeded(tmp_path):
 def test_build_config_from_settings_reads_key_via_key_for():
     from akatikito.settings import Settings
 
-    st = Settings(provider="OpenRouter", base_url="https://openrouter.ai/api/v1", model="particle-ai/particle-1")
+    st = Settings(provider="OpenRouter", base_url="", model="particle-ai/particle-1")
     st.set_key("OpenRouter", "sk-or-test-key")
     cfg = bench_run._build_config_from_settings(st)
     assert cfg.api_key == "sk-or-test-key"
+    assert cfg.base_url == "https://openrouter.ai/api/v1"
     assert cfg.model == "particle-ai/particle-1"
