@@ -359,3 +359,31 @@ def test_g6_github_updater_rollback_deletes_newly_added_files(tmp_path):
     assert rb["ok"] is True
     assert (app_root / "akatikito" / "old.py").read_text(encoding="utf-8") == "v = 1\n"
     assert not (app_root / "akatikito" / "x.py").exists()
+
+
+def test_g7_model_retry_wait_aborts_promptly_on_stop():
+    import threading
+    import time
+    from akatikito.config import Config
+    from akatikito.model import ModelStopped, OpenAIModel
+
+    cfg = Config(model="unit", base_url="https://unit.invalid", api_key="sk-test", model_retry_delay=4.0, model_retry_backoff=1.0)
+    m = OpenAIModel.__new__(OpenAIModel)
+    m.config = cfg
+    stop_ev = threading.Event()
+    timer = threading.Timer(0.25, stop_ev.set)
+    timer.start()
+    t0 = time.monotonic()
+    try:
+        try:
+            m._handle_stream_failure(
+                ConnectionError("temporary"), False, 0, 3, [], [], "", lambda _d: None, stop_ev.is_set
+            )
+            aborted = False
+        except ModelStopped:
+            aborted = True
+    finally:
+        timer.cancel()
+    elapsed = time.monotonic() - t0
+    assert aborted is True
+    assert elapsed < 1.5, f"retry wait did not abort promptly: {elapsed:.2f}s"

@@ -26,6 +26,18 @@ class ModelStopped(ModelError):
     pass
 
 
+def _interruptible_wait(seconds: float, should_stop=None) -> None:
+    """Sleep up to `seconds` in 0.2s slices, raising ModelStopped promptly when `should_stop()` is True."""
+    deadline = time.monotonic() + max(0.0, float(seconds or 0.0))
+    while True:
+        if callable(should_stop) and should_stop():
+            raise ModelStopped("Διακόπηκε από τον χρήστη.")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(0.2, remaining))
+
+
 def _provider_detail(exc: Exception) -> str:
     """Το πραγματικό μήνυμα του παρόχου (π.χ. 'Insufficient balance') αν το στέλνει."""
     body = getattr(exc, "body", None)
@@ -307,7 +319,7 @@ class OpenAIModel:
                 if not last_verdict.retry:
                     break
                 if last_verdict.wait > 0:
-                    time.sleep(last_verdict.wait)
+                    _interruptible_wait(last_verdict.wait, getattr(self, "_should_stop", None))
 
         if last_exc is not None:
             fb_result = self._try_fallback_chat(messages, tools, cache_key, last_verdict)
@@ -359,7 +371,7 @@ class OpenAIModel:
         )
         if verdict.retry:
             if verdict.wait > 0:
-                time.sleep(verdict.wait)
+                _interruptible_wait(verdict.wait, should_stop)
             return None
         fb_result = self._try_fallback_stream(
             messages, tools, cache_key, on_delta, should_stop, verdict, on_reasoning=on_reasoning
