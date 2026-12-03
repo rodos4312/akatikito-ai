@@ -386,7 +386,11 @@ extension _ActionsExt on _AkatikitoMobileAppState {
         ..addAll(transcript.map((m) => {
               'role': (m['role'] ?? 'assistant').toString(),
               'text': (m['text'] ?? '').toString(),
+              'model': (m['model'] ?? '').toString(),
             }));
+      _streamingText = '';
+      _liveSteps.clear();
+      _lastDoneSummary = '';
       _tabIndex = 1;
     });
     if (ctx.mounted) Navigator.of(ctx).maybePop();
@@ -448,9 +452,11 @@ extension _ActionsExt on _AkatikitoMobileAppState {
       );
       await _refreshAgenda();
     }
-    titleCtrl.dispose();
-    dateCtrl.dispose();
-    timeCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 350), () {
+      titleCtrl.dispose();
+      dateCtrl.dispose();
+      timeCtrl.dispose();
+    });
   }
 
   Future<void> _openFilePreview(BuildContext ctx, String path) async {

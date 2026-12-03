@@ -94,4 +94,62 @@ void main() {
     expect(find.text('Φωτό / Βίντεο'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  test('EngineClient handles non-JSON 502 and 401 responses without throwing', () async {
+    final client502 = EngineClient()
+      ..localUrl = 'http://127.0.0.1:9999'
+      ..httpClient = MockClient((_) async => http.Response('<html>Bad Gateway</html>', 502));
+    final r502 = await client502.status();
+    expect(r502['error'], contains('HTTP 502'));
+
+    final client401 = EngineClient()
+      ..usePcCore = true
+      ..pcUrl = 'http://192.168.1.50:18765'
+      ..pcSessionToken = 'expired'
+      ..httpClient = MockClient((_) async => http.Response('Unauthorized', 401));
+    final r401 = await client401.status();
+    expect(r401['auth_expired'], isTrue);
+  });
+
+  test('TransferManager supports cancel and retry on failed upload', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('akati_tr_retry_');
+    try {
+      final sampleFile = File('${tmpDir.path}/doc.txt');
+      await sampleFile.writeAsString('retry me');
+      int attempts = 0;
+      final client = EngineClient()
+        ..pcUrl = 'http://192.168.1.50:18765'
+        ..pcSessionToken = 'tok'
+        ..httpClient = MockClient((_) async {
+          attempts++;
+          if (attempts == 1) {
+            return http.Response(jsonEncode({'error': 'Temporary network drop'}), 500);
+          }
+          return http.Response(jsonEncode({'ok': true}), 200);
+        });
+
+      final manager = TransferManager(client);
+      final id = await manager.enqueueUpload(
+        file: sampleFile,
+        name: 'doc.txt',
+        remoteRelPath: 'from_mobile/doc.txt',
+      );
+      for (int i = 0; i < 40; i++) {
+        if (manager.transfers.value.first.status == TransferStatus.failed) break;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(manager.transfers.value.first.status, TransferStatus.failed);
+
+      manager.retry(id);
+      for (int i = 0; i < 40; i++) {
+        if (manager.transfers.value.first.status == TransferStatus.completed) break;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(manager.transfers.value.first.status, TransferStatus.completed);
+      expect(attempts, 2);
+      manager.dispose();
+    } finally {
+      await tmpDir.delete(recursive: true);
+    }
+  });
 }

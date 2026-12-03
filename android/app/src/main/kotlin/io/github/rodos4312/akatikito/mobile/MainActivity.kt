@@ -100,8 +100,12 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        pendingVoiceResult = null
         tts?.stop()
         tts?.shutdown()
+        tts = null
+        ttsReady = false
+        executor.shutdown()
         super.onDestroy()
     }
 
@@ -168,7 +172,16 @@ class MainActivity : FlutterActivity() {
 
     private fun openOrShareUri(uriStr: String, share: Boolean, result: MethodChannel.Result) {
         try {
-            val uri = android.net.Uri.parse(uriStr)
+            val clean = uriStr.trim()
+            if (clean.isEmpty()) {
+                result.success(mapOf("ok" to false, "error" to "Κενή διαδρομή αρχείου."))
+                return
+            }
+            val uri = android.net.Uri.parse(clean)
+            if (uri.scheme != "content" && uri.scheme != "http" && uri.scheme != "https") {
+                result.success(mapOf("ok" to false, "error" to "Το αρχείο αποθηκεύτηκε τοπικά: $clean"))
+                return
+            }
             val mime = applicationContext.contentResolver.getType(uri) ?: "*/*"
             val intent = if (share) {
                 Intent(Intent.ACTION_SEND).apply {
@@ -182,7 +195,11 @@ class MainActivity : FlutterActivity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
-            startActivity(Intent.createChooser(intent, if (share) "Κοινοποίηση αρχείου" else "Άνοιγμα αρχείου"))
+            val chooser = Intent.createChooser(
+                intent,
+                if (share) "Κοινοποίηση αρχείου" else "Άνοιγμα αρχείου",
+            )
+            startActivity(chooser)
             result.success(mapOf("ok" to true))
         } catch (e: Exception) {
             result.success(mapOf("ok" to false, "error" to (e.message ?: e.toString())))

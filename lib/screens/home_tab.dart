@@ -279,9 +279,12 @@ extension _HomeTabExt on _AkatikitoMobileAppState {
                 _refreshLearning();
                 Navigator.of(ctx).push(
                   MaterialPageRoute<void>(
-                    builder: (bCtx) => Scaffold(
+                    builder: (_) => Scaffold(
                       appBar: AppBar(title: Text(t('tab_brain'))),
-                      body: _buildBrainTab(bCtx),
+                      body: ValueListenableBuilder<int>(
+                        valueListenable: _dataRevision,
+                        builder: (bCtx, _, __) => _buildBrainTab(bCtx),
+                      ),
                     ),
                   ),
                 );

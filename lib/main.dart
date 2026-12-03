@@ -64,10 +64,15 @@ class AkatikitoMobileApp extends StatefulWidget {
   State<AkatikitoMobileApp> createState() => _AkatikitoMobileAppState();
 }
 
-class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
+class _AkatikitoMobileAppState extends State<AkatikitoMobileApp>
+    with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+  final ValueNotifier<int> _dataRevision = ValueNotifier<int>(0);
   late final EngineClient _client = widget.client ?? EngineClient();
   late final TransferManager _transferManager = TransferManager(_client);
+  bool _appInForeground = true;
   String _lang = 'el';
   ThemeMode _themeMode = ThemeMode.dark;
   int _tabIndex = 0;
@@ -159,7 +164,32 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initPrefsAndEngine();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final inFg = state == AppLifecycleState.resumed;
+    if (inFg == _appInForeground) return;
+    _appInForeground = inFg;
+    if (inFg && _engineReady) {
+      if (_client.usePcCore && !_pcOnline && !_pcAuthExpired) {
+        _client.probeBestPcUrl().then((ok) {
+          if (ok && mounted) {
+            setState(() {
+              _pcOnline = true;
+              _pcPollFails = 0;
+              _connected = true;
+              _engineBanner = '';
+            });
+            _refreshAllRealData();
+          }
+        });
+      } else if (!_client.usePcCore && !_connected) {
+        _autoReconnectIfSaved();
+      }
+    }
   }
 
   String _localApiKeyStorageKey(String provider) =>
@@ -337,12 +367,17 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
         _memoryEntries = (profile['entries'] as List?) ?? [];
         _skillsCatalog = (skills['catalog'] as List?) ?? [];
       });
+      _dataRevision.value++;
     } catch (_) {}
   }
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    final messenger = _messengerKey.currentState;
+    if (messenger == null) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _refreshPcProjects() async {
@@ -394,6 +429,7 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
         _currentTreePath = (res['path'] ?? path).toString();
         _treeEntries = (res['entries'] as List?) ?? [];
       });
+      _dataRevision.value++;
       if (_client.usePcCore && _pcRecentProjects.isEmpty) {
         _refreshPcProjects();
       }
@@ -577,7 +613,7 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
   void _startPolling() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
-      if (!_client.isReady || _pollInFlight) return;
+      if (!_appInForeground || !_client.isReady || _pollInFlight) return;
       if (_client.usePcCore && !_pcOnline) {
         if (_pcAuthExpired) return; // Never ping-loop when session expired — wait for user QR re-pair
         _offlineTicks++;
@@ -798,8 +834,10 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _transferManager.dispose();
+    _dataRevision.dispose();
     _chatScrollCtrl.dispose();
     _promptCtrl.dispose();
     _docSearchCtrl.dispose();
@@ -931,6 +969,7 @@ class _AkatikitoMobileAppState extends State<AkatikitoMobileApp> {
     const hairlineDark = Color(0xFF263247);
 
     return MaterialApp(
+      scaffoldMessengerKey: _messengerKey,
       title: 'Akatikito',
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,

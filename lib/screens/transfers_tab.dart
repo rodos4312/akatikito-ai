@@ -299,58 +299,76 @@ class _TransfersPageState extends State<_TransfersPage> {
 
                 const SizedBox(height: 16),
 
-                // 5. Download from PC Folder Browser
+                // 5. Download from PC Folder Browser (live synced via _dataRevision)
                 if (hasPc && _pcReachable) ...[
                   const Divider(),
-                  ExpansionTile(
-                    initiallyExpanded: true,
-                    tilePadding: EdgeInsets.zero,
-                    leading: Icon(Icons.download_rounded, color: cs.primary),
-                    title: const Text('Λήψη αρχείου από PC', style: TextStyle(fontWeight: FontWeight.w600)),
-                    trailing: TextButton.icon(
-                      onPressed: () => s._enqueuePcDownload(s._currentTreePath, isFolderZip: true),
-                      icon: const Icon(Icons.folder_zip_outlined, size: 16),
-                      label: const Text('ZIP'),
-                    ),
-                    children: [
-                      if (s._treeEntries.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            'Άνοιξε την καρτέλα «Αρχεία» σε λειτουργία PC για να φορτώσουν τα αρχεία του project.',
-                            style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
-                          ),
-                        )
-                      else
-                        for (final e in s._treeEntries)
-                          if (e is Map)
+                  ValueListenableBuilder<int>(
+                    valueListenable: s._dataRevision,
+                    builder: (context, _, __) {
+                      final parentPath = s._currentTreePath == '.' || !s._currentTreePath.contains('/')
+                          ? '.'
+                          : s._currentTreePath.substring(0, s._currentTreePath.lastIndexOf('/'));
+                      return ExpansionTile(
+                        initiallyExpanded: true,
+                        tilePadding: EdgeInsets.zero,
+                        leading: Icon(Icons.download_rounded, color: cs.primary),
+                        title: const Text('Λήψη αρχείου από PC', style: TextStyle(fontWeight: FontWeight.w600)),
+                        trailing: TextButton.icon(
+                          onPressed: () => s._enqueuePcDownload(s._currentTreePath, isFolderZip: true),
+                          icon: const Icon(Icons.folder_zip_outlined, size: 16),
+                          label: const Text('ZIP'),
+                        ),
+                        children: [
+                          if (s._currentTreePath != '.')
                             ListTile(
                               dense: true,
                               contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                              leading: Icon(
-                                e['is_dir'] == true ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
-                                size: 20,
-                                color: e['is_dir'] == true ? cs.primary : cs.onSurfaceVariant,
-                              ),
-                              title: Text((e['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              trailing: e['is_dir'] == true
-                                  ? IconButton(
-                                      tooltip: 'Λήψη φακέλου ως ZIP',
-                                      icon: const Icon(Icons.folder_zip_outlined, size: 18),
-                                      onPressed: () => s._enqueuePcDownload(
-                                        (e['path'] ?? e['name'] ?? '.').toString(),
-                                        isFolderZip: true,
-                                      ),
-                                    )
-                                  : IconButton(
-                                      tooltip: 'Λήψη στο κινητό',
-                                      icon: Icon(Icons.download_rounded, size: 19, color: cs.primary),
-                                      onPressed: () => s._enqueuePcDownload(
-                                        (e['path'] ?? e['name'] ?? '').toString(),
-                                      ),
-                                    ),
+                              leading: const Icon(Icons.arrow_upward_rounded, size: 19),
+                              title: Text('.. (${s._currentTreePath})', maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onTap: () => s._refreshTree(parentPath),
                             ),
-                    ],
+                          if (s._treeEntries.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                'Δεν βρέθηκαν αρχεία σε αυτόν τον φάκελο. Πάτα ανανέωση ή διάλεξε Project.',
+                                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                              ),
+                            )
+                          else
+                            for (final e in s._treeEntries)
+                              if (e is Map)
+                                Builder(
+                                  builder: (_) {
+                                    final isDir = e['type'] == 'dir' || e['is_dir'] == true;
+                                    final entryPath = (e['path'] ?? e['name'] ?? '').toString();
+                                    return ListTile(
+                                      dense: true,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                      leading: Icon(
+                                        isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
+                                        size: 20,
+                                        color: isDir ? cs.primary : cs.onSurfaceVariant,
+                                      ),
+                                      title: Text((e['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      onTap: isDir ? () => s._refreshTree(entryPath) : null,
+                                      trailing: isDir
+                                          ? IconButton(
+                                              tooltip: 'Λήψη φακέλου ως ZIP',
+                                              icon: const Icon(Icons.folder_zip_outlined, size: 18),
+                                              onPressed: () => s._enqueuePcDownload(entryPath, isFolderZip: true),
+                                            )
+                                          : IconButton(
+                                              tooltip: 'Λήψη στο κινητό',
+                                              icon: Icon(Icons.download_rounded, size: 19, color: cs.primary),
+                                              onPressed: () => s._enqueuePcDownload(entryPath),
+                                            ),
+                                    );
+                                  },
+                                ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ],

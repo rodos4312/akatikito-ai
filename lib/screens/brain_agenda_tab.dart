@@ -101,7 +101,7 @@ extension _BrainAgendaTabExt on _AkatikitoMobileAppState {
       ),
     );
     final raw = mdCtrl.text.trim();
-    mdCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 350), mdCtrl.dispose);
     if (ok != true || raw.isEmpty) return;
     final res = await _client.learningAction({
       'action': 'skill_import',

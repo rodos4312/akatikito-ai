@@ -225,25 +225,67 @@ class EngineClient {
     usePcCore = false;
   }
 
+  Map<String, dynamic> _decodeResponse(http.Response resp) {
+    if (resp.statusCode == 401) {
+      return {'auth_expired': true, 'error': 'HTTP 401 Unauthorized'};
+    }
+    try {
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, dynamic>) {
+        if (resp.statusCode >= 400 &&
+            (decoded['error'] == null || decoded['error'].toString().trim().isEmpty)) {
+          return {...decoded, 'error': 'HTTP ${resp.statusCode}'};
+        }
+        return decoded;
+      }
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+      return {'error': 'Μη έγκυρη απάντηση διακομιστή (HTTP ${resp.statusCode}).'};
+    } catch (_) {
+      final preview = resp.body.trim();
+      final short = preview.length > 120 ? '${preview.substring(0, 120)}…' : preview;
+      return {
+        'error': short.isNotEmpty
+            ? 'HTTP ${resp.statusCode}: $short'
+            : 'HTTP ${resp.statusCode}: κενή απάντηση.',
+      };
+    }
+  }
+
   Future<Map<String, dynamic>> _get(String localPath, String pcPath) async {
     if (!isReady) return {'error': 'Engine not ready'};
-    final resp = await http
-        .get(Uri.parse(_endpoint(localPath, pcPath)), headers: _headers())
-        .timeout(const Duration(seconds: 15));
-    return jsonDecode(resp.body) as Map<String, dynamic>;
+    final client = httpClient ?? http.Client();
+    try {
+      final resp = await client
+          .get(Uri.parse(_endpoint(localPath, pcPath)), headers: _headers())
+          .timeout(const Duration(seconds: 15));
+      return _decodeResponse(resp);
+    } catch (e) {
+      return {'error': e.toString()};
+    } finally {
+      if (httpClient == null) client.close();
+    }
   }
 
   Future<Map<String, dynamic>> _post(
       String localPath, String pcPath, Map<String, dynamic> data) async {
     if (!isReady) return {'error': 'Engine not ready'};
-    final resp = await http
-        .post(
-          Uri.parse(_endpoint(localPath, pcPath)),
-          headers: _headers(),
-          body: jsonEncode(data),
-        )
-        .timeout(const Duration(seconds: 30));
-    return jsonDecode(resp.body) as Map<String, dynamic>;
+    final client = httpClient ?? http.Client();
+    try {
+      final resp = await client
+          .post(
+            Uri.parse(_endpoint(localPath, pcPath)),
+            headers: _headers(),
+            body: jsonEncode(data),
+          )
+          .timeout(const Duration(seconds: 30));
+      return _decodeResponse(resp);
+    } catch (e) {
+      return {'error': e.toString()};
+    } finally {
+      if (httpClient == null) client.close();
+    }
   }
 
   Future<Map<String, dynamic>> status() =>
