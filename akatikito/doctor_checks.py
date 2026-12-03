@@ -496,6 +496,7 @@ def run_extended_checks(doc, make_item, *, check_api: bool = False) -> list[dict
         check_windows_shortcuts(doc, make_item),
         check_uncertain_jobs(doc, make_item),
         check_api_key(doc, make_item, run_live=check_api),
+        __import__("akatikito.doctor_models", fromlist=["check_configured_models"]).check_configured_models(doc, make_item, run_live=check_api),
         check_daily_budget(doc, make_item),
         check_checkpoint_repo(doc, make_item),
         check_disk_space(doc, make_item),
