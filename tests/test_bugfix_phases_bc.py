@@ -179,3 +179,33 @@ def test_g1_steer_at_end_of_turn_triggers_extra_step_and_begin_clears_stale(tmp_
     assert model.calls == 2
     assert "Τελική με Β." in ans
     assert not any("παλιό ξεχασμένο steer" in str(m.get("content", "")) for m in agent.messages)
+
+
+def test_g2_mcp_notifications_do_not_overflow_response_queue():
+    import collections
+    import io
+    import json
+    import queue
+    from types import SimpleNamespace
+    from akatikito.mcp_client import StdioClient
+
+    client = StdioClient.__new__(StdioClient)
+    client.closed = False
+    client.queue = queue.Queue(maxsize=256)
+    client._notifications = collections.deque(maxlen=256)
+    client._stderr_lines = collections.deque(maxlen=20)
+    client._secrets = []
+    terminated = []
+    lines = [
+        (json.dumps({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"n": i}}) + "\n").encode()
+        for i in range(300)
+    ]
+    lines.append((json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"ok": True}}) + "\n").encode())
+    client.process = SimpleNamespace(
+        stdout=io.BytesIO(b"".join(lines)),
+        terminate=lambda: terminated.append(True),
+    )
+    client._reader()
+    assert not terminated
+    resp = client.queue.get_nowait()
+    assert isinstance(resp, dict) and resp.get("id") == 1 and resp["result"]["ok"] is True

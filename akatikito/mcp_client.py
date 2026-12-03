@@ -48,6 +48,7 @@ class StdioClient:
         if not isinstance(command,str) or not command or not isinstance(args,list) or any(not isinstance(a,str) for a in args):raise ValueError('MCP command/args δεν είναι έγκυρα.')
         _check_command_available(command)
         self.lock=threading.RLock();self.queue=queue.Queue(maxsize=256);self.counter=0;self.version=MODERN;self.timeout=timeout;self.closed=False;self.capabilities={}
+        self._notifications=collections.deque(maxlen=256)
         self._stderr_lines=collections.deque(maxlen=20);self._secrets=[]
         env={k:v for k,v in os.environ.items() if not any(term in k.upper() for term in ('API_KEY','API_TOKEN','SECRET','PASSWORD','AUTH_TOKEN'))}
         additions=config.get('env',{})
@@ -102,6 +103,9 @@ class StdioClient:
                 if len(line)>MAX_LINE or not line.endswith(b'\n'):raise MCPError('Πολύ μεγάλο ή μη έγκυρο MCP μήνυμα.')
                 obj=json.loads(line)
                 if not isinstance(obj,dict) or obj.get('jsonrpc')!='2.0':raise MCPError('Μη έγκυρο JSON-RPC.')
+                if 'id' not in obj:
+                    self._notifications.append(obj)
+                    continue
                 self.queue.put_nowait(obj)
         except (OSError,ValueError,queue.Full,MCPError) as exc:
             try:self.queue.put_nowait(MCPError(str(exc)))
