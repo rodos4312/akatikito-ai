@@ -272,6 +272,7 @@ def _prepare_step_request(agent, step: int):
         if request and request[0].get("role") == "system":
             request[0] = dict(agent.messages[0])
     tools = _select_advertised_specs(agent, set(agent.allowed_tools()) & agent._turn_tools)  # μετά το before_model
+    agent._last_advertised_tools = tools
     _track_cache_frame(agent, request, tools)
     return request, tools, None
 
