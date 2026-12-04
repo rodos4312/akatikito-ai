@@ -416,19 +416,11 @@ def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "
     command = (command or "").strip()
     if not command:
         return "ΣΦΑΛΜΑ: κενή εντολή."
-    if ".." in command.replace("\\", "/").split():
-        return "ΑΠΟΡΡΙΨΗ: μην προσπαθείς να βγεις έξω από το project με '..'."
-    from .approvals import DENIAL_BREAKER_ADDENDUM, command_risk
-    guard = getattr(ws,'command_guard',None)
-    risk = command_risk(command, ws.root, allow_external=bool(getattr(ws, 'allow_external_paths', False)))
-    if guard is not None:
-        if not guard(command,risk):
-            msg = 'ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Ο χρήστης δεν ενέκρινε την εντολή ή σταμάτησε την εργασία.'
-            if getattr(guard, 'denial_breaker', lambda: False)():
-                msg += '\n' + DENIAL_BREAKER_ADDENDUM
-            return msg
-    elif risk == 'dangerous':
-        return 'ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Η επικίνδυνη εντολή χρειάζεται ρητή έγκριση στο παράθυρο.'
+    from .command_danger import authorize_shell_command
+
+    denied = authorize_shell_command(ws, command)
+    if denied:
+        return denied
     try:
         timeout_val = int(timeout or 120)
     except (TypeError, ValueError):

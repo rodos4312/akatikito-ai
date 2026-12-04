@@ -277,18 +277,9 @@ def _authorize_bg_command(ws: Workspace, command: str) -> str | None:
         return "ΑΠΟΡΡΙΨΗ: για αλλαγές/ελέγχους της εφαρμογής χρησιμοποίησε Αυτοαναβάθμιση."
     if not command:
         return "ΣΦΑΛΜΑ: κενή εντολή."
-    if ".." in command.replace("\\", "/").split():
-        return "ΑΠΟΡΡΙΨΗ: μην προσπαθείς να βγεις έξω από το project με '..'."
-    from .approvals import command_risk
+    from .command_danger import authorize_shell_command
 
-    guard = getattr(ws, "command_guard", None)
-    risk = command_risk(command, ws.root, allow_external=bool(getattr(ws, "allow_external_paths", False)))
-    if guard is not None:
-        if not guard(command, risk):
-            return "ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Ο χρήστης δεν ενέκρινε την εντολή ή σταμάτησε την εργασία."
-    elif risk == "dangerous":
-        return "ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Η επικίνδυνη εντολή χρειάζεται ρητή έγκριση στο παράθυρο."
-    return None
+    return authorize_shell_command(ws, command)
 
 
 def start_background_process(ws: Workspace, command: str, label: str = "", cwd: str = "") -> str:
