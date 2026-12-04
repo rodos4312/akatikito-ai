@@ -144,6 +144,62 @@ def search(root,keyword,max_files=10,regex=False,time_limit=2.0,files=None,stopp
             process.kill();process.communicate()
 
 
+def _glob_project_files(ws, pattern: str, max_results: int) -> str:
+    import fnmatch
+
+    matches: list[str] = []
+    pat = pattern.replace("\\", "/").strip()
+    for p in project_files(ws.root):
+        rel = ws.relative(p)
+        if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(p.name, pat):
+            matches.append(rel)
+            if len(matches) >= max_results:
+                break
+    if not matches:
+        return f"Δεν βρέθηκαν αρχεία για «{pattern}»."
+    return f"Βρέθηκαν {len(matches)} αρχεία για «{pattern}»:\n" + "\n".join(f"- {m}" for m in matches)
+
+
+def search_files(
+    ws,
+    query: str = "",
+    *,
+    mode: str = "auto",
+    path: str = "",
+    regex: bool = False,
+    max_results: int = 12,
+) -> str:
+    """MEU-style unified code & file search (content grep, file/glob lookup, references, symbols)."""
+    m = str(mode or "auto").strip().casefold()
+    q = str(query or "").strip()
+    cap = max(1, min(50, int(max_results or 12)))
+    target_path = str(path or "").strip()
+    if m in ("files", "glob"):
+        if "*" in q or "?" in q:
+            return _glob_project_files(ws, q, cap)
+        from .relevance import find_relevant_files
+
+        return find_relevant_files(ws, q, max_results=cap)
+    if m in ("references", "refs"):
+        from .dev_tools import find_references
+
+        return find_references(ws, q, path=target_path, max_results=cap)
+    if m in ("symbols", "outline"):
+        if target_path:
+            from .code_engine import read_symbol
+
+            return read_symbol(ws, target_path, symbol=q)
+        return search(ws.root, q or "def ", max_files=cap, regex=False)
+    if target_path and target_path != "." and not regex:
+        cand = ws.resolve(target_path)
+        if cand.is_file():
+            from .tools import search_in_file
+
+            return search_in_file(ws, target_path, q)
+        return search(ws.root, q, max_files=cap, regex=False, files=project_files(cand))
+    return search(ws.root, q, max_files=cap, regex=bool(regex))
+
+
 if __name__=="__main__":
     try:
         args=json.loads(sys.stdin.buffer.read(20000))
