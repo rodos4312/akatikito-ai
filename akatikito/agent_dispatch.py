@@ -120,8 +120,12 @@ def _check_learning_quota(agent, name: str, args: dict) -> tuple[tuple[str, str]
     proposals = getattr(agent, "_learning_proposals", set())
     kind_group = "skill" if name in ("propose_skill", "patch_skill") else "memory"
     key = (kind_group, topic_key(args.get("topic") or args.get("name") or ""))
+    if key in proposals:
+        return key, agent.activity.block("Η πρόταση καταγράφηκε ήδη ή έφτασε το όριο αυτού του αιτήματος.")
+    if kind_group == "skill" and bool(getattr(agent.ws, "auto_learn_skills", False)):
+        return key, None
     limit = 1 if kind_group == "skill" else 3
-    if key in proposals or sum(k[0] == kind_group for k in proposals) >= limit:
+    if sum(k[0] == kind_group for k in proposals) >= limit:
         return key, agent.activity.block("Η πρόταση καταγράφηκε ήδη ή έφτασε το όριο αυτού του αιτήματος.")
     return key, None
 

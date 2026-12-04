@@ -93,3 +93,14 @@ def test_agent_auto_learn_skills_and_unified_alias_discovery(tmp_path: Path, mon
     assert "Ενοποιημένο εργαλείο `search_files`" in desc_out
     search_out = tool_search(ws, query="search_files")
     assert "`search_files`" in search_out
+
+    # #3: When auto_learn_skills=True, multiple distinct skills are allowed in the same turn (no 1-skill quota cap)
+    from types import SimpleNamespace
+    from akatikito.agent_dispatch import _check_learning_quota
+    from akatikito.activity import ActivityGuard
+
+    dummy = SimpleNamespace(ws=ws, _learning_proposals={("skill", "existing skill")}, activity=ActivityGuard(ws))
+    k2, err2 = _check_learning_quota(dummy, "propose_skill", {"name": "second-distinct-skill"})
+    assert err2 is None and k2 == ("skill", "second distinct skill")
+    _, dup_err = _check_learning_quota(dummy, "propose_skill", {"name": "existing-skill"})
+    assert dup_err is not None
