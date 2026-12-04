@@ -104,3 +104,39 @@ def test_agent_auto_learn_skills_and_unified_alias_discovery(tmp_path: Path, mon
     assert err2 is None and k2 == ("skill", "second distinct skill")
     _, dup_err = _check_learning_quota(dummy, "propose_skill", {"name": "existing-skill"})
     assert dup_err is not None
+
+
+def test_meu_style_natural_turn_close_and_verify_on_stop(tmp_path: Path):
+    from akatikito.agent import Akatikito
+    from akatikito.config import Config
+    from akatikito.model import ScriptedModel, tool_call
+
+    # 1. No complete_task needed: write_file + direct final answer closes cleanly with no inline reviewer call
+    model = ScriptedModel([
+        {"tool_calls": [tool_call("write_file", path="hello.py", content="print('ok')\n")]},
+        {"content": "Έτοιμο το hello.py."},
+    ])
+    cfg = Config(auto_mode=False, verify_command=" ", stream_responses=False)
+    agent = Akatikito(str(tmp_path), cfg, model)
+    review_called = []
+    agent._run_subtask = lambda *a, **kw: review_called.append(True) or "APPROVE"
+    reply = agent.chat("Φτιάξε hello.py")
+    assert "Έτοιμο το hello.py." in reply
+    assert agent.task.status == "complete"
+    assert not review_called
+
+    # 2. verify_on_stop bounded nudge when verify_command is active and code not yet verified
+    proj2 = tmp_path / "verify_proj"
+    proj2.mkdir()
+    (proj2 / "ok_check.py").write_text("assert True\n", encoding="utf-8")
+    model2 = ScriptedModel([
+        {"tool_calls": [tool_call("write_file", path="mod.py", content="x = 1\n")]},
+        {"content": "Τελείωσα χωρίς έλεγχο."},  # triggers auto verification cycle / verify_on_stop
+        {"content": "Επαληθεύτηκε το mod.py."},
+    ])
+    cfg2 = Config(auto_mode=False, verify_command="python ok_check.py", stream_responses=False)
+    agent2 = Akatikito(str(proj2), cfg2, model2)
+    ans2 = agent2.chat("Γράψε mod.py")
+    assert agent2.task.status == "complete"
+    assert any(ev.kind == "verify" and ev.data.get("ok") for ev in agent2.events.log)
+    assert "Τελείωσα" in ans2
