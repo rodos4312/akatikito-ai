@@ -15,17 +15,22 @@ def encoded(value) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _append_outbound_suffix(out: dict, suffix: str) -> None:
+    if not suffix or out.get("role") != "user":
+        return
+    content = out.get("content")
+    if isinstance(content, str) and suffix not in content:
+        out["content"] = f"{content}\n\n{suffix}"
+    elif isinstance(content, list) and content and isinstance(content[0], dict):
+        first_text = str(content[0].get("text") or "")
+        if suffix not in first_text:
+            out["content"] = [{**content[0], "text": f"{first_text}\n\n{suffix}"}] + list(content[1:])
+
+
 def clean(message: dict) -> dict:
     out = copy.deepcopy({k: v for k, v in message.items() if k in ALLOWED})
-    plan_line = message.get("_plan_line")
-    if plan_line and out.get("role") == "user":
-        content = out.get("content")
-        if isinstance(content, str) and plan_line not in content:
-            out["content"] = f"{content}\n\n{plan_line}"
-        elif isinstance(content, list) and content and isinstance(content[0], dict):
-            first_text = str(content[0].get("text") or "")
-            if plan_line not in first_text:
-                out["content"] = [{**content[0], "text": f"{first_text}\n\n{plan_line}"}] + list(content[1:])
+    _append_outbound_suffix(out, str(message.get("_context_refs") or ""))
+    _append_outbound_suffix(out, str(message.get("_plan_line") or ""))
     return out
 
 
