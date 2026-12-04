@@ -394,7 +394,7 @@ def maybe_auto_isolate_new_project(state: Any, text: str, *, already_routed: boo
         return False
     if not str(getattr(state.settings, "projects_root", "") or "").strip():
         state.settings.projects_root = str(root.resolve())
-    switched = state.switch_project(str(created))
+    switched = state.switch_project(str(created), _allow_busy=True)
     if isinstance(switched, dict) and switched.get("error"):
         return False
     state.notice = f"📁 Δημιουργήθηκε αυτόματα νέο απομονωμένο έργο: {slug}"
