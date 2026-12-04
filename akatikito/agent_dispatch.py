@@ -1,6 +1,7 @@
 """Single tool-call dispatch, guards, policy checks, and post-call accounting."""
 from __future__ import annotations
 
+import json
 import time
 
 from . import modes
@@ -67,6 +68,35 @@ def _handle_plan_task(agent, args: dict, _turn_tools: set[str]) -> str:
         f"ΠΛΑΝΟ ΕΠΙΒΕΒΑΙΩΘΗΚΕ: {len(plan['files'])} αρχεία "
         f"({', '.join(plan['files'][:6]) or '—'}), "
         f"{len(plan['symbols'])} σύμβολα ({', '.join(plan['symbols'][:6]) or '—'})."
+    )
+
+
+def _handle_bridge_call(agent, args: dict, turn_tools: set[str], dispatch_fn) -> tuple[str, bool]:
+    target = str(args.get("call") or "").strip()
+    if not target:
+        return "ΣΦΑΛΜΑ: λείπει το όνομα εργαλείου (call) για το tool_search.", False
+    if target == "tool_search":
+        return "ΑΠΟΡΡΙΨΗ: δεν επιτρέπεται αναδρομική κλήση του «tool_search» μέσω call=.", False
+    raw_inner = args.get("arguments")
+    if raw_inner is None:
+        inner_args: dict = {}
+    elif isinstance(raw_inner, dict):
+        inner_args = raw_inner
+    elif isinstance(raw_inner, str):
+        try:
+            parsed = json.loads(raw_inner) if raw_inner.strip() else {}
+        except ValueError as exc:
+            return f"ΣΦΑΛΜΑ: μη έγκυρο JSON στα arguments του bridge: {exc}", False
+        if not isinstance(parsed, dict):
+            return "ΣΦΑΛΜΑ: τα arguments του bridge πρέπει να είναι JSON object.", False
+        inner_args = parsed
+    else:
+        return "ΣΦΑΛΜΑ: τα arguments του bridge πρέπει να είναι JSON object.", False
+    return execute_call(
+        agent,
+        {"name": target, "arguments": json.dumps(inner_args, ensure_ascii=False)},
+        turn_tools,
+        dispatch_fn,
     )
 
 
@@ -235,6 +265,8 @@ def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[
         invalid = validate_arguments(name, args)
         if invalid:
             return f"ΣΦΑΛΜΑ: {invalid}", False
+        if name == "tool_search" and str(args.get("call") or "").strip():
+            return _handle_bridge_call(agent, args, turn_tools, dispatch_fn)
         learning_key, quota_err = _check_learning_quota(agent, name, args)
         if quota_err:
             return quota_err, False
