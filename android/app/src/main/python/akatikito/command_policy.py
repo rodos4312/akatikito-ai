@@ -30,31 +30,40 @@ def _program(token):
     return name
 
 
-def _outside(argument, root, *, allow_external: bool = False):
+def _check_resolved_outside(value: str, root, allow_external: bool, allow_env_read: bool) -> bool:
+    from .command_danger import _is_env_target, resolve_command_path
+    from .file_safety import is_sensitive_path
+
+    try:
+        resolved = resolve_command_path(value, root)
+    except (OSError, ValueError):
+        return True
+    if root is not None and resolved.is_relative_to(Path(root).resolve()):
+        return allow_external and _is_env_target(value) and not allow_env_read
+    if not allow_external:
+        return True
+    if allow_env_read and _is_env_target(value):
+        return False
+    return is_sensitive_path(resolved) is not None
+
+
+def _outside(argument, root, *, allow_external: bool = False, allow_env_read: bool = False):
     value = argument.strip("\"'")
     if "=" in value and value.startswith("-"):
         value = value.split("=", 1)[1].strip("\"'")
-    if ".." in value.replace("\\", "/").split("/"):
+    has_dotdot = ".." in value.replace("\\", "/").split("/")
+    if has_dotdot and not allow_external:
         return True
-    path = Path(value)
-    win = PureWindowsPath(value)
+    path, win = Path(value), PureWindowsPath(value)
     if value.startswith("\\") or (win.drive and not win.is_absolute()):
         return True
-    if not (value.startswith("/") or path.is_absolute() or win.is_absolute()):
-        return False
-    if root is None:
+    is_abs = value.startswith("/") or path.is_absolute() or win.is_absolute()
+    if not is_abs and not has_dotdot:
+        from .command_danger import _is_env_target
+        return allow_external and _is_env_target(value) and not allow_env_read
+    if root is None and not allow_external:
         return value.startswith("/")
-    try:
-        resolved = path.resolve()
-        if resolved.is_relative_to(Path(root).resolve()):
-            return False
-        if allow_external:
-            from .file_safety import is_sensitive_path
-
-            return is_sensitive_path(resolved) is not None
-        return True
-    except (OSError, ValueError):
-        return True
+    return _check_resolved_outside(value, root, allow_external, allow_env_read)
 
 
 _DANGEROUS_GIT_FLAGS: dict[str, set[str]] = {
@@ -141,11 +150,14 @@ def _split_command_groups(canonical: str) -> list[list[str]] | None:
     return groups
 
 
-def _group_is_dangerous(words: list[str], root, *, allow_external: bool = False) -> bool:
+def _group_is_dangerous(words: list[str], root, *, allow_external: bool = False, raw_command: str = "") -> bool:
+    from .command_danger import is_env_read_only_group
+
     program, args = _program(words[0]), [p.casefold() for p in words[1:]]
     if program in DANGEROUS_PROGRAMS or (program in SHELLS and args):
         return True
-    if any(_outside(p, root, allow_external=allow_external) for p in words[1:]):
+    env_read_ok = allow_external and is_env_read_only_group(words, raw_command)
+    if any(_outside(p, root, allow_external=allow_external, allow_env_read=env_read_ok) for p in words[1:]):
         return True
     if program == "git" and _git_risk(words[1:], root) == "dangerous":
         return True
@@ -183,6 +195,10 @@ def command_risk(command, root=None, *, allow_external: bool = False):
     if not text or len(text) > 8192:
         return "dangerous"
     canonical = text.replace("^", "")
+    from .command_danger import is_hardline_dangerous, matches_meu_danger, touches_env_unsafely
+
+    if is_hardline_dangerous(canonical) or matches_meu_danger(canonical):
+        return "dangerous"
     if re.search(r"(?:^|[\s;&|])(?:del|erase|rd|rmdir|rm|ri|remove-item|format|reg|shutdown)(?:\s|/|$)", canonical, re.I):
         return "dangerous"
     if re.search(r"(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod).*\|.*(?:sh|bash|powershell|pwsh|iex|python|node)", canonical, re.I):
@@ -190,7 +206,9 @@ def command_risk(command, root=None, *, allow_external: bool = False):
     groups = _split_command_groups(canonical)
     if groups is None:
         return "dangerous"
-    if any(_group_is_dangerous(words, root, allow_external=allow_external) for words in groups):
+    if touches_env_unsafely(groups, text):
+        return "dangerous"
+    if any(_group_is_dangerous(words, root, allow_external=allow_external, raw_command=text) for words in groups):
         return "dangerous"
     if len(groups) != 1 or any(c in text for c in "&|;<>\r\n$%^" + chr(96)):
         return "normal"

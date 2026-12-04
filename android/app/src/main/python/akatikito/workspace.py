@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -89,6 +90,10 @@ class Workspace:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         rel = self.relative(path)
         name = re.sub(r'[<>:"/\\|?*]+', "_", rel)
+        if len(name) > 64:
+            digest = hashlib.sha256(rel.encode("utf-8")).hexdigest()[:8]
+            tail = re.sub(r'[<>:"/\\|?*]+', "_", Path(rel).name)[-48:] or "file"
+            name = f"ext_{digest}_{tail}"
         dest = self._backup_dir() / f"{stamp}-{uuid.uuid4().hex[:8]}__{name}"
         shutil.copy2(path, dest)
         with self._index().open("a", encoding="utf-8") as f:

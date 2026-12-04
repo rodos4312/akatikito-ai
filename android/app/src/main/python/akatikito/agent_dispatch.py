@@ -120,8 +120,12 @@ def _check_learning_quota(agent, name: str, args: dict) -> tuple[tuple[str, str]
     proposals = getattr(agent, "_learning_proposals", set())
     kind_group = "skill" if name in ("propose_skill", "patch_skill") else "memory"
     key = (kind_group, topic_key(args.get("topic") or args.get("name") or ""))
+    if key in proposals:
+        return key, agent.activity.block("Η πρόταση καταγράφηκε ήδη ή έφτασε το όριο αυτού του αιτήματος.")
+    if kind_group == "skill" and bool(getattr(agent.ws, "auto_learn_skills", False)):
+        return key, None
     limit = 1 if kind_group == "skill" else 3
-    if key in proposals or sum(k[0] == kind_group for k in proposals) >= limit:
+    if sum(k[0] == kind_group for k in proposals) >= limit:
         return key, agent.activity.block("Η πρόταση καταγράφηκε ήδη ή έφτασε το όριο αυτού του αιτήματος.")
     return key, None
 
@@ -180,8 +184,16 @@ def _check_repair_command_policy(agent, name: str, command: str, checking: bool)
     return None
 
 
+def _maybe_checkpoint_outside(agent, name: str, args: dict) -> None:
+    if name in ("write_file", "edit_file", "edit_block", "create_file", "apply_patch") and args.get("path"):
+        cp_out = getattr(agent, "_checkpoint_outside", None)
+        if callable(cp_out):
+            cp_out(args["path"])
+
+
 def _dispatch_tool(agent, name: str, args: dict, proj_profile: str, dispatch_fn) -> str:
     agent.ws.organization_scope = "full" if (agent.mode in ("code", "debug") and proj_profile == "developer") else "documents"
+    _maybe_checkpoint_outside(agent, name, args)
     if name in ("run_command", "run_tests") and agent._shared_command_lock is not None:
         with agent._shared_command_lock:
             result = dispatch_fn(agent.ws, name, args)
