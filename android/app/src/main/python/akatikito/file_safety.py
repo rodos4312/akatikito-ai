@@ -24,6 +24,18 @@ def _system_prefixes() -> tuple[Path, ...]:
     return tuple(Path(p).resolve() for p in ("/etc", "/usr", "/bin", "/sbin", "/boot", "/dev", "/proc", "/sys", "/System"))
 
 
+def requires_owner_confirmation(path: str | Path) -> str | None:
+    """Return a prompt reason if *path* is `.ssh/config` (non-secret but sensitive); else None."""
+    try:
+        resolved = Path(path).expanduser().resolve()
+    except (OSError, ValueError):
+        return None
+    parts = [p.casefold() for p in resolved.parts]
+    if resolved.name.casefold() == "config" and ".ssh" in parts[:-1]:
+        return "Ρυθμίσεις SSH (~/.ssh/config)"
+    return None
+
+
 def is_sensitive_path(path: str | Path) -> str | None:
     """Return a Greek refusal message if *path* hits live app source, OS dirs, or credentials; else None."""
     try:
@@ -38,6 +50,8 @@ def is_sensitive_path(path: str | Path) -> str | None:
     name = resolved.name.casefold()
     if name in _SENSITIVE_FILENAMES or name.startswith(_SENSITIVE_PREFIXES) or resolved.suffix.casefold() in _SENSITIVE_EXTS:
         return f"ΑΠΟΡΡΙΨΗ: προστατευμένο αρχείο κλειδιών/μυστικών ({resolved.name})."
+    if requires_owner_confirmation(resolved) is not None:
+        return None
     for part in resolved.parts:
         if part.casefold() in _SENSITIVE_PARTS:
             return f"ΑΠΟΡΡΙΨΗ: προστατευμένος φάκελος διαπιστευτηρίων ({part})."

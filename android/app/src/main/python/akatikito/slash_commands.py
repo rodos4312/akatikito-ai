@@ -16,6 +16,36 @@ _TEST_RE = re.compile(r"^\s*/test\b(.*)$", re.I | re.S)
 _REVIEW_RE = re.compile(r"^\s*/review\b(.*)$", re.I | re.S)
 _CONTEXT_RE = re.compile(r"^\s*/context\b", re.I)
 _USAGE_RE = re.compile(r"^\s*/usage\b", re.I)
+_DISK_RE = re.compile(r"^\s*/disk[-_]?cleanup\b(.*)$", re.I | re.S)
+_DOCTOR_RE = re.compile(r"^\s*/doctor\b(.*)$", re.I | re.S)
+
+
+def _handle_disk_cleanup_command(agent, arg: str) -> str:
+    parts = [p for p in str(arg or "").strip().split() if p]
+    first = parts[0].casefold() if parts else ""
+    if first == "clean":
+        payload = {"action": "clean", "categories": parts[1:] or None}
+    else:
+        scope = first if first in ("all", "pc", "akatikito") else "akatikito"
+        payload = {"action": "scan", "scope": scope}
+    out = dispatch(agent.ws, "disk_cleanup", payload)
+    return f"🧹 **Καθαρισμός Δίσκου** *(0 tokens)*\n\n{out}"
+
+
+def _handle_doctor_command(agent, arg: str) -> str:
+    from .doctor import Doctor
+
+    check_api = "api" in str(arg or "").casefold()
+    rep = Doctor(project_root=agent.ws.root).diagnose(check_api=check_api)
+    checks = rep.get("checks") or []
+    problems = [c for c in checks if c.get("status") in ("warn", "error")]
+    lines = [f"🩺 **Γιατρός Akatikito** — {rep.get('badge', '')} ({len(checks)} έλεγχοι) *(0 tokens)*"]
+    if not problems:
+        lines.append("Όλοι οι έλεγχοι είναι καθαροί.")
+    else:
+        for row in problems[:12]:
+            lines.append(f"- {row.get('badge', '')} **{row.get('title', row.get('id', ''))}**: {row.get('details', '')}")
+    return "\n".join(lines)
 
 
 def _handle_diff_command(agent, arg: str) -> str:
@@ -57,6 +87,12 @@ def handle_local_slash_command(agent, text: str) -> str | None:
     m_test = _TEST_RE.match(raw)
     if m_test:
         return _handle_test_command(agent, m_test.group(1))
+    m_disk = _DISK_RE.match(raw)
+    if m_disk:
+        return _handle_disk_cleanup_command(agent, m_disk.group(1))
+    m_doc = _DOCTOR_RE.match(raw)
+    if m_doc:
+        return _handle_doctor_command(agent, m_doc.group(1))
     m_rev = _REVIEW_RE.match(raw)
     if m_rev and not m_rev.group(1).strip() and not _last_task_diff(agent):
         return NOTHING_TO_REVIEW  # 0 tokens: χωρίς diff ο ελεγκτής θα έψαχνε στα τυφλά

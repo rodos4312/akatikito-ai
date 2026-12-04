@@ -51,11 +51,17 @@ class Workspace:
                     f"Απαγορεύεται: η διαδρομή '{path}' είναι έξω από το project "
                     f"({self.root}). Δούλεψε μέσα στο project."
                 )
-            from .file_safety import is_sensitive_path
+            from .file_safety import is_sensitive_path, requires_owner_confirmation
 
             denied = is_sensitive_path(target)
             if denied:
                 raise PermissionError(denied)
+            confirm_reason = requires_owner_confirmation(target)
+            if confirm_reason and target not in self._granted_external:
+                guard = getattr(self, "external_guard", None)
+                if guard is None or not guard("ssh_config", {"path": str(target), "reason": confirm_reason}):
+                    raise PermissionError(f"ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: το «{confirm_reason}» απαιτεί ρητή έγκριση χρήστη.")
+                self._granted_external.add(target)
         return target
 
     def relative(self, path: Path) -> str:
