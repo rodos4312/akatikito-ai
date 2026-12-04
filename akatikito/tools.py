@@ -420,7 +420,7 @@ def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "
         return "ΑΠΟΡΡΙΨΗ: μην προσπαθείς να βγεις έξω από το project με '..'."
     from .approvals import DENIAL_BREAKER_ADDENDUM, command_risk
     guard = getattr(ws,'command_guard',None)
-    risk = command_risk(command, ws.root)
+    risk = command_risk(command, ws.root, allow_external=bool(getattr(ws, 'allow_external_paths', False)))
     if guard is not None:
         if not guard(command,risk):
             msg = 'ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Ο χρήστης δεν ενέκρινε την εντολή ή σταμάτησε την εργασία.'

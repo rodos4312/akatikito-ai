@@ -341,9 +341,11 @@ async function _uploadOneAttachment(file, project, session_id, context, row) {
   const payload = await _attachPayload(file);
   if (payload.error) return _attachFail(row, payload.error);
   const uploadName = _resolveUploadName(file);
+  const droppedList = (typeof window !== 'undefined' && Array.isArray(window.__akatikitoDropPaths)) ? window.__akatikitoDropPaths : null;
+  const localPath = String((file && (file.path || file.pywebviewFullPath)) || (droppedList && droppedList.length ? droppedList.shift() : '') || '');
   let result = {};
   try {
-    result = await api('/api/attachments/upload', { name: uploadName, base64: payload.base64, project, session_id });
+    result = await api('/api/attachments/upload', { name: uploadName, base64: payload.base64, project, session_id, local_path: localPath });
   } catch (err) {
     return _attachFail(row, 'Το ανέβασμα απέτυχε: ' + (err.message || 'άγνωστο σφάλμα'));
   }

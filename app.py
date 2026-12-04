@@ -5,6 +5,7 @@ Launch silently via: .venv\\Scripts\\pythonw.exe app.py  (or Desktop / Start Men
 
 from __future__ import annotations
 
+from contextlib import suppress
 import os
 import sys
 import threading
@@ -88,6 +89,33 @@ def _handle_cli_flags(argv: list[str] | None) -> int | None:
     return None
 
 
+def _bind_drag_drop_paths(win) -> None:
+    """Push native dropped file paths (pywebviewFullPath) to window.__akatikitoDropPaths."""
+    def _attach() -> None:
+        with suppress(Exception):
+            dom = getattr(win, "dom", None)
+            doc = getattr(dom, "document", None)
+            events = getattr(doc, "events", None)
+            drop_ev = getattr(events, "drop", None)
+            if drop_ev is None:
+                return
+
+            def _on_drop(ev):
+                files = ((ev or {}).get("dataTransfer") or {}).get("files") or []
+                paths = [str(f.get("pywebviewFullPath") or "") for f in files if isinstance(f, dict) and f.get("pywebviewFullPath")]
+                if paths and hasattr(win, "evaluate_js"):
+                    import json
+
+                    win.evaluate_js(f"window.__akatikitoDropPaths={json.dumps(paths)};")
+
+            drop_ev += _on_drop
+
+    with suppress(Exception):
+        loaded = getattr(getattr(win, "events", None), "loaded", None)
+        if loaded is not None:
+            loaded += _attach
+
+
 def _cleanup_runtime(tray, hotkey, state, server, server_thread) -> None:
     for obj, method in ((tray, "stop"), (hotkey, "stop"), (state, "close")):
         if obj is not None:
@@ -138,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
                 background_color="#0f1117",
                 text_select=True,
             )
+            _bind_drag_drop_paths(win)
 
             def _open_doctor():
                 focus_window(win, APP_NAME)

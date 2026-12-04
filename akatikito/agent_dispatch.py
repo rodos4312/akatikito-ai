@@ -133,7 +133,11 @@ def _target_paths(args: dict) -> list[str]:
 
 
 def _has_hidden_part(agent, path) -> bool:
-    return any(part.startswith(".") for part in path.relative_to(agent.ws.root).parts)
+    try:
+        parts = path.relative_to(agent.ws.root).parts
+    except ValueError:
+        parts = (path.name,)
+    return any(part.startswith(".") for part in parts)
 
 
 def _check_mode_write_policy(agent, name: str, args: dict) -> str | None:

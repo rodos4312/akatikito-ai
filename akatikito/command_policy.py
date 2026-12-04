@@ -30,7 +30,7 @@ def _program(token):
     return name
 
 
-def _outside(argument, root):
+def _outside(argument, root, *, allow_external: bool = False):
     value = argument.strip("\"'")
     if "=" in value and value.startswith("-"):
         value = value.split("=", 1)[1].strip("\"'")
@@ -40,19 +40,19 @@ def _outside(argument, root):
     win = PureWindowsPath(value)
     if value.startswith("\\") or (win.drive and not win.is_absolute()):
         return True
-    if value.startswith("/"):
-        if root is None or not path.is_absolute():
-            return True
-        try:
-            return not path.resolve().is_relative_to(Path(root).resolve())
-        except (OSError, ValueError):
-            return True
+    if not (value.startswith("/") or path.is_absolute() or win.is_absolute()):
+        return False
     if root is None:
-        return False
-    if not (path.is_absolute() or win.is_absolute()):
-        return False
+        return value.startswith("/")
     try:
-        return not path.resolve().is_relative_to(Path(root).resolve())
+        resolved = path.resolve()
+        if resolved.is_relative_to(Path(root).resolve()):
+            return False
+        if allow_external:
+            from .file_safety import is_sensitive_path
+
+            return is_sensitive_path(resolved) is not None
+        return True
     except (OSError, ValueError):
         return True
 
@@ -141,11 +141,11 @@ def _split_command_groups(canonical: str) -> list[list[str]] | None:
     return groups
 
 
-def _group_is_dangerous(words: list[str], root) -> bool:
+def _group_is_dangerous(words: list[str], root, *, allow_external: bool = False) -> bool:
     program, args = _program(words[0]), [p.casefold() for p in words[1:]]
     if program in DANGEROUS_PROGRAMS or (program in SHELLS and args):
         return True
-    if any(_outside(p, root) for p in words[1:]):
+    if any(_outside(p, root, allow_external=allow_external) for p in words[1:]):
         return True
     if program == "git" and _git_risk(words[1:], root) == "dangerous":
         return True
@@ -177,7 +177,7 @@ def _single_command_risk(words: list[str]) -> str:
     return "normal"
 
 
-def command_risk(command, root=None):
+def command_risk(command, root=None, *, allow_external: bool = False):
     """Destructive commands never inherit autonomous or permanent permission."""
     text = str(command or "").strip()
     if not text or len(text) > 8192:
@@ -190,7 +190,7 @@ def command_risk(command, root=None):
     groups = _split_command_groups(canonical)
     if groups is None:
         return "dangerous"
-    if any(_group_is_dangerous(words, root) for words in groups):
+    if any(_group_is_dangerous(words, root, allow_external=allow_external) for words in groups):
         return "dangerous"
     if len(groups) != 1 or any(c in text for c in "&|;<>\r\n$%^" + chr(96)):
         return "normal"
