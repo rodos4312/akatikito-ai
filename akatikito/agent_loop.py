@@ -158,6 +158,7 @@ def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
     elif read_only(effective) and not is_learn_intent and not is_direct_skill:
         agent._turn_tools &= set(modes.allowed_tools("ask"))
     agent.ws.turn_allowed_tools = agent._turn_tools
+    agent.ws.unattended = bool(getattr(agent.config, "unattended", False))
     if direct_skill_info is not None:
         s_store, s_name, s_rest, _ = direct_skill_info
         preloaded = s_store.read(s_name, available_tools=agent._turn_tools)

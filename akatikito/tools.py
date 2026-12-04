@@ -439,8 +439,11 @@ def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "
     return out
 
 
-def remember(ws: Workspace, note: str, scope: str = "project") -> str:
-    """Αποθηκεύει σημείωση: project (default), global (όλα τα projects) ή user (για τον χρήστη)."""
+def remember(ws: Workspace, note: str = "", scope: str = "project", **extra) -> str:
+    """Αποθηκεύει σημείωση ή εκτελεί atomic batch memory(target, operations)."""
+    if extra.get("_memory_batch") is not None:
+        from .memory_tool import run_memory_batch
+        return run_memory_batch(ws, **extra["_memory_batch"])
     scope = (scope or "project").strip().lower()
     direct = bool(getattr(ws, "auto_apply_memory", False))
     if scope in ("global", "memory", "γενική"):

@@ -162,8 +162,29 @@ _UNIFIED_ALIAS_DOCS: dict[str, tuple[str, dict[str, Any]]] = {
         {"type": "object", "properties": {"action": {"type": "string"}, "title": {"type": "string"}, "reminder_id": {"type": "string"}}},
     ),
     "memory": (
-        "Διαχείριση μνήμης (action='list'|'add'|'propose').",
-        {"type": "object", "properties": {"action": {"type": "string"}, "note": {"type": "string"}, "query": {"type": "string"}}},
+        "Διαχείριση μνήμης (target='project'|'memory'|'user', operations=[{action:'add'|'patch'|'remove', content?, old_text?}], ή action='list'|'add'|'propose').",
+        {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "enum": ["project", "memory", "user"]},
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "action": {"type": "string", "enum": ["add", "patch", "remove"]},
+                            "content": {"type": "string"},
+                            "old_text": {"type": "string"},
+                            "topic": {"type": "string"},
+                        },
+                        "required": ["action"],
+                    },
+                },
+                "action": {"type": "string"},
+                "note": {"type": "string"},
+                "query": {"type": "string"},
+            },
+        },
     ),
     "skills_list": ("Λίστα διαθέσιμων skills.", {"type": "object", "properties": {"query": {"type": "string"}}}),
     "skill_view": ("Ανάγνωση πλήρους περιεχομένου skill.", {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}),
@@ -345,12 +366,32 @@ def _resolve_search_files_alias(forwarded: dict[str, Any]) -> tuple[str, dict[st
     return "search_project", ({**out, "path": path} if path else out)
 
 
+def _resolve_memory_alias(forwarded: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    action = str(forwarded.get("action") or "").strip().casefold()
+    if "operations" in forwarded or action in ("patch", "remove"):
+        target = _first_str(forwarded, "target", "scope") or "project"
+        if "operations" in forwarded:
+            ops = forwarded.get("operations")
+        else:
+            ops = [{
+                "action": action,
+                "old_text": _first_str(forwarded, "old_text", "old"),
+                "content": _first_str(forwarded, "content", "note", "text"),
+            }]
+        return "remember", {"note": "__memory_batch__", "_memory_batch": {"target": target, "operations": ops}}
+    _, actions = _ACTION_ALIAS_TABLE["memory"]
+    forwarded.pop("action", None)
+    return actions.get(action, "list_memory"), forwarded
+
+
 def resolve_tool_alias(name: str, args: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
     """Map unified MEU-style tool aliases (+ action) to canonical registered tool names."""
     clean_name = str(name or "").strip()
     forwarded = dict(args or {})
     if clean_name == "search_files":
         return _resolve_search_files_alias(forwarded)
+    if clean_name == "memory":
+        return _resolve_memory_alias(forwarded)
     if clean_name in _DIRECT_ALIAS_TABLE:
         return _DIRECT_ALIAS_TABLE[clean_name], forwarded
     entry = _ACTION_ALIAS_TABLE.get(clean_name)
