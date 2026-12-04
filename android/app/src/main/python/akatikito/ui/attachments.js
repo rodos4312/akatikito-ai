@@ -1,12 +1,36 @@
 // Attachments, MEU-style preview cards/lightbox, Drag & Drop (OS + in-app @file), and Ctrl+V paste.
 let attachments = [];
 let attachmentContext = '';
+
+// Κλειδί ταυτότητας συνομιλίας για τα συνημμένα: κανονικοποιεί κάθετες, πεζά και τελικά «/»,
+// ώστε «D:\proj» και «D:/proj/» να μετράνε το ίδιο και να μη σβήνονται τα συνημμένα.
+function _attachContextKey(project, session_id) {
+  const norm = (v) => String(v == null ? '' : v).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return norm(project) + '|' + norm(session_id);
+}
+// Όταν αλλάζει πραγματικά συνομιλία, φεύγουν μόνο τα ήδη ανεβασμένα (έχουν id).
+// Όσα δεν έχουν ανέβει ή απέτυχαν μένουν, και το κλειδί ενημερώνεται ώστε να μη
+// ξανατρέχει ο καθαρισμός σε κάθε ανανέωση κατάστασης.
+function syncAttachmentsContext(project, session_id) {
+  const key = _attachContextKey(project, session_id);
+  if (!key || !attachmentContext || attachmentContext === key) return false;
+  const kept = attachments.filter((row) => !row.id);
+  attachmentContext = key;
+  if (kept.length === attachments.length) return false;
+  attachments = kept;
+  showAttachments();
+  return true;
+}
+
 let _dragDepth = 0;
 
 const _INTERNAL_FILE_MIME = 'application/x-akatikito-file';
 const _TEXT_PREVIEW_EXTS = new Set([
   'txt', 'md', 'py', 'js', 'ts', 'jsx', 'tsx', 'html', 'htm', 'css', 'json',
-  'csv', 'log', 'yml', 'yaml', 'toml', 'xml', 'sql', 'sh', 'bat', 'ps1', 'ini',
+  'csv', 'tsv', 'log', 'yml', 'yaml', 'toml', 'xml', 'sql', 'sh', 'bat', 'ps1', 'ini',
+  'mq5', 'mq4', 'mqh', 'pine', 'set', 'tpl', 'c', 'cpp', 'h', 'hpp', 'cs', 'dart',
+  'go', 'rs', 'java', 'kt', 'swift', 'php', 'rb', 'lua', 'r', 'vue', 'svelte',
+  'scss', 'sass', 'less', 'cfg', 'conf', 'properties', 'diff', 'patch', 'svg',
 ]);
 
 function _extLabel(row) {
@@ -115,37 +139,36 @@ function openAttachmentPreview(row) {
   lb.classList.add('show');
 }
 
-function _buildAttachmentCard(row) {
-  const card = document.createElement('div');
-  if (typeof card.append !== 'function') {
-    const chip = document.createElement('button');
-    chip.className = 'attach-chip';
-    chip.textContent = (row.image ? '🖼️ ' : '📎 ') + (row.name || 'αρχείο') + ' ×';
-    chip.title = 'Αφαίρεση συνημμένου';
-    chip.onclick = () => { attachments = attachments.filter((x) => x !== row); showAttachments(); };
-    return chip;
-  }
-  card.className = 'attach-card';
+function _attachStateClass(row) {
+  return (row.error ? ' error' : '') + (row.pending ? ' pending' : '');
+}
 
-  const main = document.createElement('button');
-  main.type = 'button';
-  main.className = 'attach-card-main';
-  main.title = (row.name || '') + ' — κλικ για προεπισκόπηση';
-  main.onclick = () => openAttachmentPreview(row);
+function _attachChip(row) {
+  const chip = document.createElement('button');
+  chip.className = 'attach-chip' + _attachStateClass(row);
+  const mark = row.error ? ' — δεν ανέβηκε' : (row.pending ? ' — ανεβαίνει…' : '');
+  chip.textContent = (row.image ? '🖼️ ' : '📎 ') + (row.name || 'αρχείο') + mark + ' ×';
+  chip.title = row.error || 'Αφαίρεση συνημμένου';
+  chip.onclick = () => { attachments = attachments.filter((x) => x !== row); showAttachments(); };
+  return chip;
+}
 
+function _attachThumb(row, main) {
   if (row.thumbDataUrl) {
     const img = document.createElement('img');
     img.className = 'attach-thumb';
     img.src = row.thumbDataUrl;
     img.alt = row.name || 'image';
     main.appendChild(img);
-  } else {
-    const badge = document.createElement('span');
-    badge.className = 'attach-badge';
-    badge.textContent = _extLabel(row);
-    main.appendChild(badge);
+    return;
   }
+  const badge = document.createElement('span');
+  badge.className = 'attach-badge';
+  badge.textContent = _extLabel(row);
+  main.appendChild(badge);
+}
 
+function _attachMeta(row, main) {
   const meta = document.createElement('span');
   meta.className = 'attach-meta';
   const nm = document.createElement('span');
@@ -153,10 +176,12 @@ function _buildAttachmentCard(row) {
   nm.textContent = row.pasted ? 'Κείμενο επικόλλησης' : (row.name || 'αρχείο');
   const sub = document.createElement('span');
   sub.className = 'attach-sub';
-  sub.textContent = _sizeLabel(row);
+  sub.textContent = row.error ? 'Δεν ανέβηκε' : (row.pending ? 'Ανεβαίνει…' : _sizeLabel(row));
   meta.append(nm, sub);
   main.appendChild(meta);
+}
 
+function _attachRemove(row) {
   const rm = document.createElement('button');
   rm.type = 'button';
   rm.className = 'attach-card-rm';
@@ -167,8 +192,25 @@ function _buildAttachmentCard(row) {
     attachments = attachments.filter((x) => x !== row);
     showAttachments();
   };
+  return rm;
+}
 
-  card.append(main, rm);
+function _buildAttachmentCard(row) {
+  const card = document.createElement('div');
+  if (typeof card.append !== 'function') return _attachChip(row);
+  card.className = 'attach-card' + _attachStateClass(row);
+
+  const main = document.createElement('button');
+  main.type = 'button';
+  main.className = 'attach-card-main';
+  main.title = row.error
+    ? (row.name || '') + ' — ' + row.error
+    : (row.name || '') + ' — κλικ για προεπισκόπηση';
+  main.onclick = () => openAttachmentPreview(row);
+  _attachThumb(row, main);
+  _attachMeta(row, main);
+
+  card.append(main, _attachRemove(row));
   return card;
 }
 
@@ -249,64 +291,119 @@ function _resolveUploadName(file) {
   return 'pasted.png';
 }
 
-async function _uploadOneAttachment(file, project, session_id, context) {
-  if (!file || typeof file.size !== 'number') return false;
-  if (file.size === 0) {
-    showNotice('err', 'Το αρχείο «' + (file.name || 'χωρίς όνομα') + '» είναι κενό (0 bytes) ή είναι φάκελος.');
-    return false;
+function _attachFail(row, message) {
+  if (row) {
+    row.error = message;
+    row.pending = false;
+    showAttachments();
   }
-  if (file.size > 8 * 1024 * 1024) {
-    showNotice('err', 'Όριο αρχείου 8 MiB: ' + (file.name || ''));
-    return false;
-  }
+  showNotice('err', message);
+  return false;
+}
+
+function _attachCheck(file) {
+  if (!file || typeof file.size !== 'number') return 'Άκυρο αρχείο.';
+  if (file.size === 0) return 'Το αρχείο «' + (file.name || 'χωρίς όνομα') + '» είναι κενό (0 bytes) ή είναι φάκελος.';
+  if (file.size > 8 * 1024 * 1024) return 'Όριο αρχείου 8 MiB: ' + (file.name || '');
+  return '';
+}
+
+async function _attachPayload(file) {
   let dataUrl = '';
   try {
     dataUrl = await _readFileAsDataUrl(file);
   } catch (err) {
-    showNotice('err', err.message || 'Αδυναμία ανάγνωσης αρχείου.');
-    return false;
+    return { error: err.message || 'Αδυναμία ανάγνωσης αρχείου.' };
   }
   const base64 = dataUrl.split(',')[1] || '';
-  if (!base64) {
-    showNotice('err', 'Δεν διαβάστηκε περιεχόμενο από το «' + (file.name || '') + '».');
+  if (!base64) return { error: 'Δεν διαβάστηκε περιεχόμενο από το «' + (file.name || '') + '».' };
+  const previewText = await _readFilePreviewText(file);
+  return { dataUrl, base64, previewText };
+}
+
+function _applyUpload(row, result, file, payload) {
+  const merged = Object.assign({}, result, {
+    name: result.name || _resolveUploadName(file),
+    size: result.size || file.size,
+    pending: false,
+    error: '',
+  });
+  if (result.image || String(file.type || '').startsWith('image/')) {
+    merged.thumbDataUrl = payload.dataUrl;
+    merged.image = true;
+  }
+  if (payload.previewText) merged.previewText = payload.previewText;
+  if (row) Object.assign(row, merged);
+  else attachments.push(merged);
+  showAttachments();
+}
+
+async function _uploadOneAttachment(file, project, session_id, context, row) {
+  const problem = _attachCheck(file);
+  if (problem) return _attachFail(row, problem);
+  const payload = await _attachPayload(file);
+  if (payload.error) return _attachFail(row, payload.error);
+  const uploadName = _resolveUploadName(file);
+  const droppedList = (typeof window !== 'undefined' && Array.isArray(window.__akatikitoDropPaths)) ? window.__akatikitoDropPaths : null;
+  const localPath = String((file && (file.path || file.pywebviewFullPath)) || (droppedList && droppedList.length ? droppedList.shift() : '') || '');
+  let result = {};
+  try {
+    result = await api('/api/attachments/upload', { name: uploadName, base64: payload.base64, project, session_id, local_path: localPath });
+  } catch (err) {
+    return _attachFail(row, 'Το ανέβασμα απέτυχε: ' + (err.message || 'άγνωστο σφάλμα'));
+  }
+  if (context !== currentProject + '|' + currentSession) {
+    if (row) row.pending = false;
     return false;
   }
-  const previewText = await _readFilePreviewText(file);
-  const uploadName = _resolveUploadName(file);
-  const result = await api('/api/attachments/upload', { name: uploadName, base64, project, session_id });
-  if (context !== currentProject + '|' + currentSession) return false;
-  if (result.error) { showNotice('err', result.error); return false; }
-  if (attachments.length >= 8) return false;
-  if (result.image || String(file.type || '').startsWith('image/')) {
-    result.thumbDataUrl = dataUrl;
-    result.image = true;
-  }
-  if (previewText) result.previewText = previewText;
-  attachments.push(result);
-  showAttachments();
+  if (result.error) return _attachFail(row, result.error);
+  _applyUpload(row, result, file, payload);
   return true;
 }
 
 async function attachFiles(files) {
   const list = Array.from(files || []);
   if (!list.length) return;
+  const project = currentProject, session_id = currentSession;
+  const context = project + '|' + session_id;
+  attachmentContext = _attachContextKey(project, session_id);
   if (!connected) {
+    // Χωρίς σύνδεση δεν ανεβαίνει τίποτα, αλλά το αρχείο ΔΕΝ εξαφανίζεται:
+    // μένει ως κάρτα με την αιτία, ώστε να το δεις και να το σβήσεις.
+    for (const file of list) {
+      if (attachments.length >= 8) break;
+      attachments.push({
+        name: file.name || _resolveUploadName(file),
+        size: file.size,
+        pending: false,
+        image: String(file.type || '').startsWith('image/'),
+        error: 'Σύνδεσε πρώτα πάροχο/project πριν επισυνάψεις αρχεία.',
+      });
+    }
+    showAttachments();
     showNotice('err', 'Σύνδεσε πρώτα πάροχο/project πριν επισυνάψεις αρχεία.');
     return;
   }
-  const project = currentProject, session_id = currentSession;
-  const context = project + '|' + session_id;
-  attachmentContext = context;
   let added = 0;
   for (const file of list) {
     if (attachments.length >= 8) {
       showNotice('err', 'Όριο 8 συνημμένων ανά μήνυμα.');
       break;
     }
-    if (await _uploadOneAttachment(file, project, session_id, context)) added++;
+    // Δείχνεται αμέσως στο composer· αν το ανέβασμα αποτύχει, μένει με κόκκινο σημάδι
+    // και αιτία, ώστε να φαίνεται τι έγινε και να μπορείς να το αφαιρέσεις.
+    const row = {
+      name: file.name || _resolveUploadName(file),
+      size: file.size,
+      pending: true,
+      image: String(file.type || '').startsWith('image/'),
+    };
+    attachments.push(row);
+    showAttachments();
+    if (await _uploadOneAttachment(file, project, session_id, context, row)) added++;
   }
   if (added > 0) {
-    showNotice('ok', added === 1 ? '📎 Επισυνάφθηκε 1 αρχείο.' : '📎 Επισυνάφθηκαν ' + added + ' αρχεία.');
+    showNotice('ok', added === 1 ? 'Επισυνάφθηκε 1 αρχείο.' : 'Επισυνάφθηκαν ' + added + ' αρχεία.');
     const promptEl = document.getElementById('prompt');
     if (promptEl && typeof promptEl.focus === 'function') promptEl.focus();
   }
@@ -372,10 +469,24 @@ document.addEventListener('dragleave', () => {
   if (_dragDepth === 0) _setDropOverlay(false);
 });
 
+function _droppedFiles(dt) {
+  if (!dt) return [];
+  if (dt.files && dt.files.length) return Array.from(dt.files);
+  const out = [];
+  const items = dt.items ? Array.from(dt.items) : [];
+  for (const it of items) {
+    if (it && it.kind === 'file' && typeof it.getAsFile === 'function') {
+      const f = it.getAsFile();
+      if (f) out.push(f);
+    }
+  }
+  return out;
+}
+
 document.addEventListener('drop', (e) => {
   const dt = e && e.dataTransfer;
   const internalPath = dt && typeof dt.getData === 'function' ? String(dt.getData(_INTERNAL_FILE_MIME) || '').trim() : '';
-  const hasFiles = dt && dt.files && dt.files.length > 0;
+  const files = _droppedFiles(dt);
   _dragDepth = 0;
   _setDropOverlay(false);
   if (internalPath) {
@@ -383,9 +494,12 @@ document.addEventListener('drop', (e) => {
     _insertFileRef(internalPath);
     return;
   }
-  if (!hasFiles) return;
+  if (!files.length) {
+    if (_hasDraggedFiles(e)) showNotice('err', 'Το σύρσιμο δεν έφερε αρχείο — δοκίμασε ξανά ή χρησιμοποίησε το + .');
+    return;
+  }
   e.preventDefault();
-  attachFiles(dt.files);
+  attachFiles(files);
 });
 
 function hideDropOverlay() {
@@ -406,7 +520,7 @@ function addPastedAttachment(meta) {
     showNotice('err', 'Όριο 8 συνημμένων ανά μήνυμα.');
     return;
   }
-  attachmentContext = currentProject + '|' + currentSession;
+  attachmentContext = _attachContextKey(currentProject, currentSession);
   attachments.push(meta);
   showAttachments();
   showNotice('ok', '🖼️ Επισυνάφθηκε εικόνα από το πρόχειρο (' + (meta.name || 'clipboard.png') + ').');
@@ -441,7 +555,7 @@ document.addEventListener('paste', (e) => {
 async function captureScreenAttachment() {
   if (!connected) { showNotice('err', 'Συνδέσου πρώτα πριν πάρεις στιγμιότυπο.'); return; }
   const project = currentProject, session_id = currentSession;
-  attachmentContext = project + '|' + session_id;
+  attachmentContext = _attachContextKey(project, session_id);
   const r = await api('/api/attachments/screenshot', { project, session_id });
   if (r.error) { showNotice('err', r.error); return; }
   if (attachments.length < 8) {
