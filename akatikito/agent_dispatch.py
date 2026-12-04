@@ -180,8 +180,16 @@ def _check_repair_command_policy(agent, name: str, command: str, checking: bool)
     return None
 
 
+def _maybe_checkpoint_outside(agent, name: str, args: dict) -> None:
+    if name in ("write_file", "edit_file", "edit_block", "create_file", "apply_patch") and args.get("path"):
+        cp_out = getattr(agent, "_checkpoint_outside", None)
+        if callable(cp_out):
+            cp_out(args["path"])
+
+
 def _dispatch_tool(agent, name: str, args: dict, proj_profile: str, dispatch_fn) -> str:
     agent.ws.organization_scope = "full" if (agent.mode in ("code", "debug") and proj_profile == "developer") else "documents"
+    _maybe_checkpoint_outside(agent, name, args)
     if name in ("run_command", "run_tests") and agent._shared_command_lock is not None:
         with agent._shared_command_lock:
             result = dispatch_fn(agent.ws, name, args)

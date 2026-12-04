@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import uuid
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 from . import memory as global_memory
@@ -494,6 +496,32 @@ class Akatikito:
         except (OSError, ValueError) as exc:
             self.events.emit("learning_error", text=str(exc))
 
+    def _checkpoint_outside(self, file_path: str | Path) -> str | None:
+        """Create a project-level shadow checkpoint before mutating an external folder."""
+        if self.checkpoint_store is None:
+            return None
+        from .checkpoints import Checkpoints, external_checkpoint_target
+
+        ext_root = external_checkpoint_target(self.ws.root, file_path)
+        if ext_root is None:
+            return None
+        ext_map = getattr(self, "_external_checkpoints", None)
+        if ext_map is None:
+            ext_map = {}
+            self._external_checkpoints = ext_map
+        if ext_root in ext_map:
+            return ext_map[ext_root][1]
+        try:
+            digest = hashlib.sha256(str(ext_root).encode("utf-8")).hexdigest()[:16]
+            store_dir = self.ws.resolve(f".agent/external_checkpoints/{digest}")
+            cp = Checkpoints(ext_root, folder=store_dir)
+            ext_key = cp.begin()
+            ext_map[ext_root] = (cp, ext_key)
+            return ext_key
+        except (OSError, ValueError) as exc:
+            self.events.emit("checkpoint_error", text=f"({ext_root.name}): {exc}")
+            return None
+
     def chat(self, text: str, internal: bool = False, attachments=None) -> str:
         pin_reply = self._try_local_slash(text, internal)
         if pin_reply is not None:
@@ -501,13 +529,14 @@ class Akatikito:
             return pin_reply
         self._attachment_blocks = list(attachments or [])
         self.last_checkpoint = ''
+        self._external_checkpoints = {}
         key = ''
         if self.checkpoint_store is not None:
             try:
                 key = self.checkpoint_store.begin()
                 self.last_checkpoint = key
-            except Exception as exc:
-                return self._progress_report('Δεν δημιουργήθηκε checkpoint: ' + str(exc))
+            except (OSError, ValueError) as exc:
+                self.events.emit('checkpoint_error', text=str(exc))
         if not internal and not getattr(self,'_child_depth',0):
             self._learning_proposals=set()
         try:
@@ -517,7 +546,12 @@ class Akatikito:
         finally:
             if key:
                 try:self.checkpoint_store.finish(key)
-                except Exception as exc:self.events.emit('checkpoint_error',text=str(exc))
+                except (OSError, ValueError) as exc:self.events.emit('checkpoint_error',text=str(exc))
+            for ext_cp, ext_key in list(self._external_checkpoints.values()):
+                try:
+                    ext_cp.finish(ext_key)
+                except (OSError, ValueError) as exc:
+                    self.events.emit('checkpoint_error', text=str(exc))
 
     def _chat(self, text: str, internal: bool = False) -> str:
         from . import agent_loop as _loop

@@ -19,13 +19,38 @@ SKIP = {
     '.pytest_cache', 'dist', 'build', '.build', '.gradle', '.dart_tool', '.pub-cache',
     '.android', '.cxx', 'target', '.next', '.nuxt', 'out',
 }
-SKIP_LARGE_EXTS = {'.rar', '.zip', '.7z', '.tar', '.gz', '.apk', '.aab', '.iso', '.msi', '.exe', '.mp4', '.mkv', '.mov'}
+SKIP_LARGE_EXTS = {
+    '.rar', '.zip', '.7z', '.tar', '.gz', '.bz2', '.xz', '.apk', '.aab', '.iso', '.msi', '.exe',
+    '.mp4', '.mkv', '.mov', '.avi', '.mp3', '.wav', '.db', '.sqlite', '.sqlite3', '.log',
+}
 LARGE_BINARY_SKIP_BYTES = 4 * 1024 * 1024
 MAX_FILE = 32*1024*1024
 MAX_TOTAL = 256*1024*1024
+MAX_SCAN_FILES = 50_000
 DEFAULT_MAX_SNAPSHOTS = 20
 DEFAULT_MAX_REPO_BYTES = 500 * 1024 * 1024
 DEFAULT_GC_INTERVAL_SECONDS = 86400
+
+
+def external_checkpoint_target(ws_root: str | Path, file_path: str | Path) -> Path | None:
+    """Resolve an external project folder to snapshot when editing outside ws_root."""
+    try:
+        target = Path(file_path).expanduser().resolve()
+        ws = Path(ws_root).resolve()
+    except (OSError, ValueError):
+        return None
+    if target.is_relative_to(ws):
+        return None
+    home = Path.home().resolve()
+    cur = target if target.is_dir() else target.parent
+    fallback = cur
+    while cur != cur.parent and cur != home:
+        if (cur / '.git').exists():
+            return cur
+        cur = cur.parent
+    if fallback == fallback.parent or fallback == home:
+        return None
+    return fallback
 
 
 def _should_skip_file(path: Path) -> bool:
@@ -38,8 +63,10 @@ def _should_skip_file(path: Path) -> bool:
 
 
 class Checkpoints:
-    def __init__(self,root,max_snapshots=DEFAULT_MAX_SNAPSHOTS,max_repo_bytes=DEFAULT_MAX_REPO_BYTES,gc_interval_seconds=DEFAULT_GC_INTERVAL_SECONDS):
-        self.ws=Workspace(root);self.folder=self.ws.resolve('.agent/checkpoints');self.repo=self.folder/'objects.git'
+    def __init__(self,root,max_snapshots=DEFAULT_MAX_SNAPSHOTS,max_repo_bytes=DEFAULT_MAX_REPO_BYTES,gc_interval_seconds=DEFAULT_GC_INTERVAL_SECONDS,*,folder=None):
+        self.ws=Workspace(root)
+        self.folder=Path(folder).resolve() if folder else self.ws.resolve('.agent/checkpoints')
+        self.repo=self.folder/'objects.git'
         self.git=shutil.which('git')
         self.max_snapshots=max(1,int(max_snapshots))
         self.max_repo_bytes=max(1024*1024,int(max_repo_bytes))
@@ -69,8 +96,8 @@ class Checkpoints:
                 if _should_skip_file(p):continue
                 st_before = p.stat()
                 size=st_before.st_size
-                if size>MAX_FILE or len(pending)>=10000:
-                    raise ValueError('Το project ξεπερνά το όριο checkpoint (32 MiB ανά αρχείο / 256 MiB συνολικά).')
+                if size>MAX_FILE or len(pending)>=MAX_SCAN_FILES:
+                    raise ValueError('Το project ξεπερνά το όριο checkpoint (32 MiB ανά αρχείο / 50.000 αρχεία / 256 MiB συνολικά).')
                 with p.open("rb") as stream:data=stream.read(MAX_FILE+1)
                 total+=len(data)
                 if total>MAX_TOTAL:raise ValueError("Το project ξεπερνά το συνολικό όριο checkpoint.")
