@@ -104,7 +104,7 @@ class Observation:
 
 
 def memory_block(s: MemoryStore, question: str, project_root: Path | str | None,
-                 max_chars: int = 3000) -> tuple[str, list[dict], str]:
+                 max_chars: int = 3000, *, semantic: bool = False) -> tuple[str, list[dict], str]:
     """``(block, used, mode)``: all project + global memories while they fit, else what ``question`` needs."""
     scope = project_scope(project_root) if project_root is not None else None
     kinds = ("fact", "belief", "episode")
@@ -114,7 +114,7 @@ def memory_block(s: MemoryStore, question: str, project_root: Path | str | None,
         if len(HEADER) + sum(len(line) + 1 for line in lines) <= max_chars:
             used = [{"id": r["id"], "text": r["text"], "why": []} for r in rows]
             return ("\n".join([HEADER, *lines]) if lines else ""), used, "all"
-    result = recall(s, question, project_scope=scope, max_chars=max_chars)
+    result = recall(s, question, project_scope=scope, max_chars=max_chars, semantic=semantic)
     return result.text, [{"id": i.id, "text": i.row["text"], "why": i.why} for i in result.items], "recall"
 
 
@@ -122,38 +122,39 @@ _MEMO: dict[str, tuple[tuple, Observation]] = {}
 
 
 def observations(question: str, project_root: Path | str | None, *, core_chars: int = 4000,
-                 memory_chars: int = 3000) -> Observation | None:
+                 memory_chars: int = 3000, semantic: bool = False) -> Observation | None:
     """What the agent sees for ``question``, or ``None`` when the store is unavailable.
 
     The agent asks before every model call of a task; the answer is reused until the task or a
     memory file changes, so a memory is counted as used once per task, not once per step."""
     try:
         with opened() as s:
-            return _observations(refresh(s, project_root), question, project_root, core_chars, memory_chars)
+            return _observations(refresh(s, project_root), question, project_root, core_chars, memory_chars, semantic=semantic)
     except FAILURES as exc:
         log.warning("Central memory unavailable, using the legacy memory files: %s", exc)
         return None
 
 
-def _observations(s: MemoryStore, question: str, project_root, core_chars: int, memory_chars: int) -> Observation:
+def _observations(s: MemoryStore, question: str, project_root, core_chars: int, memory_chars: int,
+                  *, semantic: bool = False) -> Observation:
     scope = project_scope(project_root) if project_root is not None else ""
-    key = (question, scope, s.meta("sync:global"), s.meta(f"sync:{scope}"), s.count(), core_chars, memory_chars)
+    key = (question, scope, s.meta("sync:global"), s.meta(f"sync:{scope}"), s.count(), core_chars, memory_chars, bool(semantic))
     cached = _MEMO.get(str(s.path))
     if cached and cached[0] == key:
         return replace(cached[1], fresh=False)
     profile, full = core_profile(s, core_chars, question)
-    block, used, mode = memory_block(s, question, project_root, memory_chars)
+    block, used, mode = memory_block(s, question, project_root, memory_chars, semantic=semantic)
     result = Observation(profile, block, full, used, mode)
     _MEMO[str(s.path)] = (key, result)
     return result
 
 
-def search(query: str, project_root: Path | str | None, limit: int = 8) -> list[dict]:
+def search(query: str, project_root: Path | str | None, limit: int = 8, *, semantic: bool = False) -> list[dict]:
     """Owner/model search over every memory kind, with why each one matched."""
     scope = project_scope(project_root) if project_root is not None else None
     with opened() as s:
         result = recall(refresh(s, project_root), query, project_scope=scope, limit=max(1, min(20, int(limit))),
-                        max_chars=20_000)
+                        max_chars=20_000, semantic=semantic)
     return [{"id": i.id, "kind": i.row["kind"], "status": i.row["status"], "topic": i.row["topic"],
              "text": i.row["text"], "scope": "project" if i.row["scope"] != "global" else "global",
              "matched": i.why} for i in result.items]

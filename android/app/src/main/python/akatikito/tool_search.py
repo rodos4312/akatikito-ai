@@ -272,10 +272,41 @@ _DIRECT_ALIAS_TABLE: dict[str, str] = {
 }
 
 
+def _first_str(data: dict[str, Any], *keys: str) -> str:
+    for key in keys:
+        val = data.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return ""
+
+
+def _resolve_search_files_alias(forwarded: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    mode = _first_str(forwarded, "mode").casefold() or "auto"
+    query = _first_str(forwarded, "query", "pattern", "keyword")
+    path = _first_str(forwarded, "path")
+    symbol = _first_str(forwarded, "symbol") or query
+    limit = forwarded.get("max_results") or forwarded.get("max_files") or 12
+    if mode in ("files", "glob"):
+        return "find_relevant_files", {"query": query or path, "max_results": limit}
+    if mode in ("references", "refs"):
+        out: dict[str, Any] = {"symbol": symbol, "max_results": limit}
+        return "find_references", ({**out, "path": path} if path else out)
+    if mode in ("symbols", "outline") and path:
+        return "read_symbol", {"path": path, "symbol": symbol}
+    if path and path != "." and mode in ("file", "in_file") and not forwarded.get("regex"):
+        return "search_in_file", {"path": path, "keyword": query}
+    out = {"keyword": query or symbol, "max_files": limit}
+    if "regex" in forwarded:
+        out["regex"] = bool(forwarded["regex"])
+    return "search_project", ({**out, "path": path} if path else out)
+
+
 def resolve_tool_alias(name: str, args: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
     """Map unified MEU-style tool aliases (+ action) to canonical registered tool names."""
     clean_name = str(name or "").strip()
     forwarded = dict(args or {})
+    if clean_name == "search_files":
+        return _resolve_search_files_alias(forwarded)
     if clean_name in _DIRECT_ALIAS_TABLE:
         return _DIRECT_ALIAS_TABLE[clean_name], forwarded
     entry = _ACTION_ALIAS_TABLE.get(clean_name)

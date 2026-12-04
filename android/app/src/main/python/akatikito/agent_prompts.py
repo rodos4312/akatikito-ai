@@ -205,11 +205,12 @@ def memory_observations(agent, task: str) -> tuple[str, str]:
     """(profile, memories): the central memory when enabled and healthy, else the legacy excerpts."""
     config = agent.config
     if getattr(config, "memory_recall", True):
-        from . import memory_central
+        from . import advanced, memory_central
 
+        semantic = advanced.enabled(getattr(agent.ws, "advanced_settings", None), "semantic_memory")
         central = memory_central.observations(
             agent._current_task, agent.ws.root, core_chars=getattr(config, "memory_core_chars", 4000),
-            memory_chars=getattr(config, "memory_recall_chars", 3000))
+            memory_chars=getattr(config, "memory_recall_chars", 3000), semantic=semantic)
         if central is not None:
             profile, memories, full_profile = central.profile, central.memories, central.full_profile
             if central.fresh and central.used:
