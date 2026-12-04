@@ -338,11 +338,22 @@ function _applyUpload(row, result, file, payload) {
   showAttachments();
 }
 
-async function _uploadOneAttachment(file, project, session_id, context, row) {
+async function _waitDropPaths(files) {
+  if (typeof window === 'undefined' || !window.pywebview || !files.length) return;
+  if (files.some((f) => f && (f.path || f.pywebviewFullPath))) return;
+  const deadline = Date.now() + 250;
+  while (Date.now() < deadline) {
+    if (Array.isArray(window.__akatikitoDropPaths) && window.__akatikitoDropPaths.length) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+async function _uploadOneAttachment(file, project, session_id, context, row, fromDrop = false) {
   const problem = _attachCheck(file);
   if (problem) return _attachFail(row, problem);
   const payload = await _attachPayload(file);
   if (payload.error) return _attachFail(row, payload.error);
+  if (fromDrop) await _waitDropPaths([file]);
   const uploadName = _resolveUploadName(file);
   const droppedList = (typeof window !== 'undefined' && Array.isArray(window.__akatikitoDropPaths)) ? window.__akatikitoDropPaths : null;
   const localPath = String((file && (file.path || file.pywebviewFullPath)) || (droppedList && droppedList.length ? droppedList.shift() : '') || '');
@@ -361,7 +372,7 @@ async function _uploadOneAttachment(file, project, session_id, context, row) {
   return true;
 }
 
-async function attachFiles(files) {
+async function attachFiles(files, fromDrop = false) {
   const list = Array.from(files || []);
   if (!list.length) return;
   const project = currentProject, session_id = currentSession;
@@ -400,7 +411,7 @@ async function attachFiles(files) {
     };
     attachments.push(row);
     showAttachments();
-    if (await _uploadOneAttachment(file, project, session_id, context, row)) added++;
+    if (await _uploadOneAttachment(file, project, session_id, context, row, fromDrop)) added++;
   }
   if (added > 0) {
     showNotice('ok', added === 1 ? 'Επισυνάφθηκε 1 αρχείο.' : 'Επισυνάφθηκαν ' + added + ' αρχεία.');
@@ -499,7 +510,7 @@ document.addEventListener('drop', (e) => {
     return;
   }
   e.preventDefault();
-  attachFiles(files);
+  attachFiles(files, true);
 });
 
 function hideDropOverlay() {
