@@ -173,6 +173,7 @@ class Settings:
     cautious_edits: bool = False
     auto_apply_memory: bool = True
     allow_external_files: bool = True
+    auto_learn_skills: bool = True
     advanced_view: bool = False
     advanced_features: list[str] = field(default_factory=list)
     daily_budget: float = 0.0
@@ -263,6 +264,7 @@ class Settings:
         settings.cautious_edits = data.get("cautious_edits") is True
         settings.auto_apply_memory = data.get("auto_apply_memory", True) is True
         settings.allow_external_files = data.get("allow_external_files", True) is True
+        settings.auto_learn_skills = data.get("auto_learn_skills", True) is True
         settings.checkpoints = data.get("checkpoints", True) is True
         settings.global_hotkey = str(data.get("global_hotkey", "Alt+Space") or "").strip()
         settings.background_mode = data.get("background_mode") is True
@@ -339,6 +341,7 @@ class Settings:
             'cautious_edits': self.cautious_edits,
             'auto_apply_memory': bool(self.auto_apply_memory),
             'allow_external_files': bool(self.allow_external_files),
+            'auto_learn_skills': bool(self.auto_learn_skills),
             'checkpoints': self.checkpoints,
             'advanced_view':self.advanced_view,'advanced_features':list(self.advanced_features),'daily_budget':self.daily_budget,'model_prices':self.model_prices,
             'allowed_commands':self.allowed_commands, 'vision_models':self.vision_models,

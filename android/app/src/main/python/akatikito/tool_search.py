@@ -148,11 +148,44 @@ def build_tool_search_spec(allowed: set[str], advertised: set[str]) -> dict[str,
     }
 
 
+_UNIFIED_ALIAS_DOCS: dict[str, tuple[str, dict[str, Any]]] = {
+    "search_files": (
+        "Ενοποιημένη αναζήτηση (mode='auto'|'files'|'glob'|'references'|'symbols', query, path).",
+        {"type": "object", "properties": {"query": {"type": "string"}, "mode": {"type": "string"}, "path": {"type": "string"}}},
+    ),
+    "process_manage": (
+        "Διαχείριση διεργασιών παρασκηνίου (action='start'|'read'|'log'|'list'|'stop'|'kill').",
+        {"type": "object", "properties": {"action": {"type": "string"}, "command": {"type": "string"}, "process_id": {"type": "string"}}},
+    ),
+    "reminders": (
+        "Διαχείριση υπενθυμίσεων (action='list'|'add'|'done').",
+        {"type": "object", "properties": {"action": {"type": "string"}, "title": {"type": "string"}, "reminder_id": {"type": "string"}}},
+    ),
+    "memory": (
+        "Διαχείριση μνήμης (action='list'|'add'|'propose').",
+        {"type": "object", "properties": {"action": {"type": "string"}, "note": {"type": "string"}, "query": {"type": "string"}}},
+    ),
+    "skills_list": ("Λίστα διαθέσιμων skills.", {"type": "object", "properties": {"query": {"type": "string"}}}),
+    "skill_view": ("Ανάγνωση πλήρους περιεχομένου skill.", {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}),
+    "skill_manage": (
+        "Δημιουργία ή επιδιόρθωση skill (action='propose'|'patch').",
+        {"type": "object", "properties": {"action": {"type": "string"}, "name": {"type": "string"}}},
+    ),
+}
+
+
 def tool_describe(ws, name: str = "") -> str:
     """Return description and JSON parameter schema for an allowed deferred/catalog tool."""
     target = str(name or "").strip()
     if not target:
         return "ΣΦΑΛΜΑ: δώσε όνομα εργαλείου (π.χ. 'create_pdf_document')."
+    if target in _UNIFIED_ALIAS_DOCS:
+        desc, params = _UNIFIED_ALIAS_DOCS[target]
+        return (
+            f"Ενοποιημένο εργαλείο `{target}` (καλείται με `tool_search(call='{target}', arguments=...)`):\n"
+            f"Περιγραφή: {desc}\n"
+            f"Παράμετροι (JSON schema): {json.dumps(params, ensure_ascii=False)}"
+        )
     spec = _all_catalog_specs().get(target)
     if spec is None:
         return f"ΣΦΑΛΜΑ: άγνωστο εργαλείο «{target}»."
@@ -213,12 +246,23 @@ def tool_search(
         ws._unlocked_tools = unlocked
 
     hits = _score_catalog_matches(tokens, allowed, cap)
-    if not hits:
+    alias_hits = [
+        (name, desc)
+        for name, (desc, _) in sorted(_UNIFIED_ALIAS_DOCS.items())
+        if any(tok in name.casefold() or tok in desc.casefold() for tok in tokens)
+    ]
+    if not hits and not alias_hits:
         return f"Δεν βρέθηκαν εργαλεία για «{query}»."
-    lines = [f"Ξεκλειδώθηκαν {len(hits)} εργαλεία (διαθέσιμα από το επόμενο βήμα):"]
-    for _, name, desc in hits:
-        unlocked.add(name)
-        lines.append(f"- `{name}`: {desc}")
+    lines: list[str] = []
+    if hits:
+        lines.append(f"Ξεκλειδώθηκαν {len(hits)} εργαλεία (διαθέσιμα από το επόμενο βήμα):")
+        for _, name, desc in hits:
+            unlocked.add(name)
+            lines.append(f"- `{name}`: {desc}")
+    if alias_hits:
+        lines.append("Ενοποιημένα MEU εργαλεία (κλήση με `tool_search(call=..., arguments=...)`):")
+        for name, desc in alias_hits[:5]:
+            lines.append(f"- `{name}`: {desc}")
     return "\n".join(lines)
 
 
