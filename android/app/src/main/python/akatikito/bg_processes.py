@@ -331,6 +331,36 @@ def stop_background_process(ws: Workspace, proc_id: str) -> str:
     return f"ΕΓΙΝΕ: σταμάτησε η {entry.proc_id} (status={entry.status_str()}).{suffix}"
 
 
+def process_manage(
+    ws: Workspace,
+    action: str = "list",
+    proc_id: str = "",
+    command: str = "",
+    label: str = "",
+    cwd: str = "",
+    tail_chars: int = 4000,
+) -> str:
+    """Unified background process helper (list/start/poll/kill) wrapping the registry safely."""
+    act = str(action or "list").strip().lower()
+    if act == "list":
+        reg = get_registry(ws)
+        with reg._lock:
+            items = list(reg._items.values())
+        if not items:
+            return "Δεν υπάρχουν background διεργασίες."
+        return "\n".join(
+            f"- {item.proc_id} · status={item.status_str()} · label={item.label or item.command[:40]}"
+            for item in items
+        )
+    if act == "start":
+        return start_background_process(ws, command=command, label=label, cwd=cwd)
+    if act in ("poll", "read", "status"):
+        return read_background_process(ws, proc_id=proc_id, tail_chars=tail_chars)
+    if act in ("kill", "stop"):
+        return stop_background_process(ws, proc_id=proc_id)
+    return "ΣΦΑΛΜΑ: άγνωστο action (επιτρεπτά: list, start, poll, kill)."
+
+
 BG_PROCESS_SPECS = [
     {
         "type": "function",

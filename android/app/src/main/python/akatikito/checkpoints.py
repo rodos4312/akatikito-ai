@@ -1,5 +1,6 @@
 """Local Git object snapshots, separate from the owner's repository and index."""
 from __future__ import annotations
+from contextlib import suppress
 import difflib
 import hashlib
 import json
@@ -8,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 import uuid
 from pathlib import Path
 from .workspace import Workspace
@@ -21,6 +23,9 @@ SKIP_LARGE_EXTS = {'.rar', '.zip', '.7z', '.tar', '.gz', '.apk', '.aab', '.iso',
 LARGE_BINARY_SKIP_BYTES = 4 * 1024 * 1024
 MAX_FILE = 32*1024*1024
 MAX_TOTAL = 256*1024*1024
+DEFAULT_MAX_SNAPSHOTS = 20
+DEFAULT_MAX_REPO_BYTES = 500 * 1024 * 1024
+DEFAULT_GC_INTERVAL_SECONDS = 86400
 
 
 def _should_skip_file(path: Path) -> bool:
@@ -33,9 +38,12 @@ def _should_skip_file(path: Path) -> bool:
 
 
 class Checkpoints:
-    def __init__(self,root):
+    def __init__(self,root,max_snapshots=DEFAULT_MAX_SNAPSHOTS,max_repo_bytes=DEFAULT_MAX_REPO_BYTES,gc_interval_seconds=DEFAULT_GC_INTERVAL_SECONDS):
         self.ws=Workspace(root);self.folder=self.ws.resolve('.agent/checkpoints');self.repo=self.folder/'objects.git'
         self.git=shutil.which('git')
+        self.max_snapshots=max(1,int(max_snapshots))
+        self.max_repo_bytes=max(1024*1024,int(max_repo_bytes))
+        self.gc_interval_seconds=max(0,int(gc_interval_seconds))
 
     def _git(self,*args,data=None):
         if not self.git:raise ValueError('Χρειάζεται Git για checkpoints. Μπορείς να τα απενεργοποιήσεις από τις Ρυθμίσεις.')
@@ -96,12 +104,133 @@ class Checkpoints:
         target=self.folder/(record['id']+'.json');temp=target.with_suffix('.tmp')
         temp.write_text(json.dumps(record,ensure_ascii=False,sort_keys=True),encoding='utf-8');os.replace(temp,target)
 
+    def _ref_name(self, key: str) -> str:
+        return f'refs/akatikito/cp-{key}'
+
+    def _pin_record_ref(self, record: dict) -> None:
+        if not self.repo.exists():
+            return
+        blobs: list[str] = []
+        seen: set[str] = set()
+        for stage in ('before', 'after'):
+            for row in (record.get(stage) or {}).values():
+                blob = str((row or {}).get('blob') or '')
+                if blob and blob not in seen:
+                    seen.add(blob)
+                    blobs.append(blob)
+        entries = '\n'.join(f'100644 blob {b}\tb{idx:06d}' for idx, b in enumerate(blobs))
+        tree_in = (entries + '\n').encode('ascii') if entries else b''
+        tree_id = self._git('mktree', data=tree_in).decode('ascii').strip()
+        commit_id = self._git(
+            'commit-tree', tree_id, '-m', f"checkpoint {record['id']}",
+        ).decode('ascii').strip()
+        self._git('update-ref', self._ref_name(record['id']), commit_id)
+
+    def _repo_bytes(self) -> int:
+        if not self.repo.exists():
+            return 0
+        total = 0
+        for dirpath, _, filenames in os.walk(self.repo):
+            for name in filenames:
+                try:
+                    total += (Path(dirpath) / name).stat().st_size
+                except OSError:
+                    continue
+        return total
+
+    def _list_records_oldest_first(self) -> list[tuple[float, str, Path]]:
+        if not self.folder.exists():
+            return []
+        rows: list[tuple[float, str, Path]] = []
+        for path in self.folder.glob('*.json'):
+            key = path.stem
+            if not re.fullmatch(r'[a-f0-9]{32}', key):
+                continue
+            ts = 0.0
+            with suppress(OSError, ValueError, TypeError):
+                data = json.loads(path.read_text(encoding='utf-8'))
+                ts = float(data.get('created_at') or 0.0)
+            if ts <= 0.0:
+                try:
+                    ts = path.stat().st_mtime
+                except OSError:
+                    ts = 0.0
+            rows.append((ts, key, path))
+        rows.sort(key=lambda item: (item[0], item[1]))
+        return rows
+
+    def _ensure_all_refs_pinned(self) -> None:
+        if not self.repo.exists():
+            return
+        existing_refs: set[str] = set()
+        with suppress(ValueError):
+            out = self._git('for-each-ref', '--format=%(refname)', 'refs/akatikito/').decode('utf-8', errors='replace')
+            existing_refs = {line.strip() for line in out.splitlines() if line.strip()}
+        for _, key, path in self._list_records_oldest_first():
+            if self._ref_name(key) in existing_refs:
+                continue
+            try:
+                rec = json.loads(path.read_text(encoding='utf-8'))
+                if rec.get('id') == key:
+                    self._pin_record_ref(rec)
+            except (OSError, ValueError):
+                continue
+
+    def _maybe_run_gc(self, force: bool = False) -> bool:
+        if not self.repo.exists():
+            return False
+        stamp = self.folder / '.last_gc'
+        now = time.time()
+        if not force and stamp.exists():
+            with suppress(OSError, ValueError):
+                if now - float(stamp.read_text(encoding='utf-8').strip()) < self.gc_interval_seconds:
+                    return False
+        self._ensure_all_refs_pinned()
+        try:
+            self._git('gc', '--prune=now', '--quiet')
+        except ValueError:
+            return False
+        with suppress(OSError):
+            stamp.write_text(str(now), encoding='utf-8')
+        return True
+
+    def prune(self, *, max_snapshots: int | None = None, max_bytes: int | None = None, force_gc: bool = False) -> list[str]:
+        """Remove oldest checkpoints exceeding count or byte budget; never drops the newest one."""
+        limit_n = max(1, int(self.max_snapshots if max_snapshots is None else max_snapshots))
+        limit_b = max(1, int(self.max_repo_bytes if max_bytes is None else max_bytes))
+        records = self._list_records_oldest_first()
+        removed: list[str] = []
+        while len(records) > limit_n:
+            _, key, path = records.pop(0)
+            self._delete_checkpoint(key, path)
+            removed.append(key)
+        over_budget = self._repo_bytes() > limit_b
+        while over_budget and len(records) > 1:
+            _, key, path = records.pop(0)
+            self._delete_checkpoint(key, path)
+            removed.append(key)
+            self._maybe_run_gc(force=True)
+            over_budget = self._repo_bytes() > limit_b
+        if removed or force_gc:
+            self._maybe_run_gc(force=force_gc)
+        return removed
+
+    def _delete_checkpoint(self, key: str, path: Path) -> None:
+        with suppress(ValueError):
+            self._git('update-ref', '-d', self._ref_name(key))
+        with suppress(OSError):
+            path.unlink(missing_ok=True)
+
     def begin(self):
-        record={'id':uuid.uuid4().hex,'root':str(self.ws.root),'before':self._scan(),'after':None}
-        self._save(record);return record['id']
+        record={'id':uuid.uuid4().hex,'root':str(self.ws.root),'created_at':time.time(),'before':self._scan(),'after':None}
+        self._save(record)
+        self._pin_record_ref(record)
+        return record['id']
 
     def finish(self,key):
         record=self.load(key);record['after']=self._scan();self._save(record)
+        self._pin_record_ref(record)
+        self.prune()
 
     def load(self,key):
         if not isinstance(key,str) or not re.fullmatch('[a-f0-9]{32}',key):raise ValueError('Μη έγκυρο checkpoint.')

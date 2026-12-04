@@ -194,9 +194,9 @@ class FilesStateMixin:
         except Exception as exc:
             return {'error': str(exc)}
 
-    def switch_project(self, project: str):
+    def switch_project(self, project: str, *, _allow_busy: bool = False):
         """1-click switch to a recent or newly picked project folder using current provider/model."""
-        if self.busy or self.self_update:
+        if (self.busy and not _allow_busy) or self.self_update:
             return {'error': 'Περίμενε να ολοκληρωθεί η τρέχουσα εργασία.'}
         target = str(project or '').strip()
         if not target:
@@ -212,6 +212,7 @@ class FilesStateMixin:
             project=str(p),
             max_steps=self.settings.max_steps,
             verify=self.settings.verify_command,
+            _allow_busy=_allow_busy,
         )
 
     def mobile_bridge_status(self):

@@ -148,6 +148,28 @@ def done_reminder(ws,id):
     with AGENDA_LOCK: return 'ΕΓΙΝΕ: '+json.dumps(agenda_for(ws).toggle(id,True).to_dict(),ensure_ascii=False)
 
 
+def reminders(
+    ws,
+    action: str = "list",
+    title: str = "",
+    date: str = "",
+    time: str = "",
+    note: str = "",
+    repeat: str = "none",
+    auto_run: bool = False,
+    id: str = "",
+) -> str:
+    """Unified reminder dispatcher (list/add/done) preserving full Agenda locking & validation."""
+    act = str(action or "list").strip().lower()
+    if act == "list":
+        return list_reminders(ws)
+    if act == "add":
+        return add_reminder(ws, title=title, date=date, time=time, note=note, repeat=repeat, auto_run=auto_run)
+    if act == "done":
+        return done_reminder(ws, id=id)
+    return "ΣΦΑΛΜΑ: άγνωστο action (επιτρεπτά: list, add, done)."
+
+
 from .skills import Skills
 
 

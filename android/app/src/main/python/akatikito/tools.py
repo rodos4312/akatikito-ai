@@ -400,7 +400,10 @@ def _exec_with_steer_yield(ws: Workspace, command: str, timeout_val: int) -> str
             job.close()
 
 
-def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "") -> str:
+def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "", background: bool = False) -> str:
+    if background:
+        from .bg_processes import start_background_process
+        return start_background_process(ws, command=command)
     validator = getattr(ws, "update_validator", None)
     if validator is not None:
         if (command or "").strip() != "verify":
@@ -595,6 +598,7 @@ TOOL_SPECS = [
                     "command": {"type": "string", "description": "Command to run, e.g. 'python -m pytest -q'"},
                     "timeout": {"type": "integer", "description": "Seconds before giving up (default 120)"},
                     "expect": {"type": "string", "description": "Optional expected substring in output to get instant EXPECT=PASS/FAIL"},
+                    "background": {"type": "boolean", "description": "If true, launch as a managed background process and return proc_id"},
                 },
                 "required": ["command"],
             },
@@ -758,18 +762,12 @@ _HANDLERS = {
     "remember": remember,
 }
 
-_HANDLERS.update(NETWORK_HANDLERS)
-_HANDLERS.update(FEATURE_HANDLERS)
-_HANDLERS.update(RELEVANCE_HANDLERS)
-_HANDLERS.update(CODE_ENGINE_HANDLERS)
-_HANDLERS.update(DEV_TOOLS_HANDLERS)
-_HANDLERS.update(BG_PROCESS_HANDLERS)
-_HANDLERS.update(CONTEXT_PIN_HANDLERS)
-_HANDLERS.update(NOTES_HANDLERS)
-_HANDLERS.update(CONTENT_HANDLERS)
-_HANDLERS.update(GIT_WORKFLOW_HANDLERS)
-_HANDLERS.update(EMAIL_HANDLERS)
-_HANDLERS.update(COORDINATOR_HANDLERS)
+for _h in (
+    NETWORK_HANDLERS, FEATURE_HANDLERS, RELEVANCE_HANDLERS, CODE_ENGINE_HANDLERS,
+    DEV_TOOLS_HANDLERS, BG_PROCESS_HANDLERS, CONTEXT_PIN_HANDLERS, NOTES_HANDLERS,
+    CONTENT_HANDLERS, GIT_WORKFLOW_HANDLERS, EMAIL_HANDLERS, COORDINATOR_HANDLERS,
+):
+    _HANDLERS.update(_h)
 
 
 def dispatch(ws: Workspace, name: str, arguments: str | dict | None) -> str:

@@ -88,18 +88,21 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent._review_rounds = 0
     agent._last_review = None
     agent._task_plan = None
-    agent._turn_plan_line = ""
-    agent._turn_owner_text = ""
     agent.repair.attempts = 0
 
 
-def _append_turn_messages(agent, text: str, internal: bool, fresh: bool, can_repair: bool) -> None:
+def _append_turn_messages(
+    agent, text: str, internal: bool, fresh: bool, can_repair: bool, *, plan_line: str = "",
+) -> None:
     if fresh:
         agent.messages.append({"role": "system", "content": agent.policy_prompt()})
     elif agent.messages[0].get("role") == "system":
         agent.messages[0] = {"role": "system", "content": agent.policy_prompt()}
     content = [{"type": "text", "text": text}] + agent._attachment_blocks if getattr(agent, "_attachment_blocks", None) else text
-    agent.messages.append({"role": "user", "content": content, "_origin": "internal" if internal else "owner"})
+    user_msg: dict = {"role": "user", "content": content, "_origin": "internal" if internal else "owner"}
+    if plan_line:
+        user_msg["_plan_line"] = plan_line
+    agent.messages.append(user_msg)
     if agent.repair.pending and can_repair:
         agent._set_mode("debug", reason="συνέχεια εκκρεμούς διόρθωσης")
         agent.messages.append({
@@ -107,6 +110,15 @@ def _append_turn_messages(agent, text: str, internal: bool, fresh: bool, can_rep
             "content": "[ΕΚΚΡΕΜΗΣ ΑΠΟΤΥΧΙΑ] " + agent.repair.terminal() + "\nΔιάβασε ξανά τα σχετικά αρχεία και συνέχισε τη διάγνωση.",
             "_origin": "internal",
         })
+
+
+def _build_plan_line(agent, effective: str, internal: bool) -> str:
+    if internal:
+        return ""
+    from .task_plan import format_task_plan_line, init_turn_task_plan
+
+    plan = init_turn_task_plan(agent, effective)
+    return format_task_plan_line(plan) if plan is not None else ""
 
 
 def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
@@ -152,14 +164,8 @@ def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
         can_repair and implementation_requested(effective) and getattr(agent.model, "requires_completion_evidence", False)
     )
     text, can_repair = plan_gate.apply(agent, plan_locked, plan_goal, text, can_repair)
-    if not internal:
-        from .task_plan import format_task_plan_line, init_turn_task_plan
-
-        plan = init_turn_task_plan(agent, effective)
-        if plan is not None:
-            agent._turn_plan_line = format_task_plan_line(plan)
-            agent._turn_owner_text = text
-    _append_turn_messages(agent, text, internal, fresh, can_repair)
+    plan_line = _build_plan_line(agent, effective, internal)
+    _append_turn_messages(agent, text, internal, fresh, can_repair, plan_line=plan_line)
     agent.events.emit("user", text=text)
     agent.events.emit("mode", mode=agent.mode, label=modes.label(agent.mode), reason=agent.mode_reason)
     return effective, can_repair
@@ -228,22 +234,6 @@ def _select_advertised_specs(agent, allowed: set[str]) -> list[dict]:
     return specs
 
 
-def _inject_plan_line_in_request(request: list[dict], owner_text: str, plan_line: str) -> None:
-    """Attach the 1-line task plan to the turn's user message in the outbound model request only."""
-    if not plan_line:
-        return
-    for msg in reversed(request):
-        if msg.get("role") != "user":
-            continue
-        content = msg.get("content")
-        if isinstance(content, str) and content == owner_text:
-            msg["content"] = f"{content}\n\n{plan_line}"
-            return
-        if isinstance(content, list) and content and isinstance(content[0], dict) and content[0].get("text") == owner_text:
-            msg["content"] = [{**content[0], "text": f"{owner_text}\n\n{plan_line}"}] + list(content[1:])
-            return
-
-
 def _prepare_step_request(agent, step: int):
     agent.events.emit("step", step=step, of=_current_step_limit(agent), phase="think")
     agent.events.emit("plan_step", step=step)
@@ -258,7 +248,6 @@ def _prepare_step_request(agent, step: int):
     agent._drain_steer()
     agent._observe_request_state()
     request = agent.context.prepare(agent.messages, agent.repair, agent.activity, continuous=continuous)
-    _inject_plan_line_in_request(request, getattr(agent, "_turn_owner_text", ""), getattr(agent, "_turn_plan_line", ""))
     agent.activity.update_visible(request)
     agent.context.metrics["real_prompt_tokens"] = int(getattr(agent, "_last_prompt_tokens", 0) or 0)
     agent.events.emit("context", **agent.context.metrics)
@@ -272,6 +261,7 @@ def _prepare_step_request(agent, step: int):
         if request and request[0].get("role") == "system":
             request[0] = dict(agent.messages[0])
     tools = _select_advertised_specs(agent, set(agent.allowed_tools()) & agent._turn_tools)  # μετά το before_model
+    agent._last_advertised_tools = tools
     _track_cache_frame(agent, request, tools)
     return request, tools, None
 

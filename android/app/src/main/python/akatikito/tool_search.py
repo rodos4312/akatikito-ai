@@ -9,6 +9,7 @@ reachability via:
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -127,24 +128,79 @@ def build_tool_search_spec(allowed: set[str], advertised: set[str]) -> dict[str,
         "function": {
             "name": "tool_search",
             "description": (
-                "Search and unlock ALL deferred tools needed for the project in ONE call using comma- or "
-                "space-separated keywords/names (e.g. 'browser_fetch, build_web_apk, image_tools' instead of "
-                "one tool at a time). Matched tools are unlocked immediately for the next step." + extra
+                "3-in-1 deferred tool bridge: (1) query='kw1, kw2' searches & unlocks tools; "
+                "(2) describe='tool_name' inspects full JSON schema without changing tools[]; "
+                "(3) call='tool_name', arguments={...} runs an allowed deferred tool directly "
+                "without mutating tools[] (keeps prompt cache warm)." + extra
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Comma/space-separated keywords or exact tool names to unlock together"},
+                    "query": {"type": "string", "description": "Comma/space-separated keywords or exact tool names to search/unlock"},
                     "limit": {"type": "integer", "description": "Max tools to unlock in this batch (default 10, max 12)"},
+                    "describe": {"type": "string", "description": "Exact tool name to inspect parameters & description"},
+                    "call": {"type": "string", "description": "Exact allowed deferred tool name to execute via the bridge"},
+                    "arguments": {"type": "object", "description": "JSON arguments object passed to `call`"},
                 },
-                "required": ["query"],
+                "required": [],
             },
         },
     }
 
 
-def tool_search(ws, query: str = "", limit: int = 10) -> str:
-    """Search allowed deferred tools by keyword/name and unlock matches into the active session."""
+def tool_describe(ws, name: str = "") -> str:
+    """Return description and JSON parameter schema for an allowed deferred/catalog tool."""
+    target = str(name or "").strip()
+    if not target:
+        return "ΣΦΑΛΜΑ: δώσε όνομα εργαλείου (π.χ. 'create_pdf_document')."
+    spec = _all_catalog_specs().get(target)
+    if spec is None:
+        return f"ΣΦΑΛΜΑ: άγνωστο εργαλείο «{target}»."
+    allowed = set(getattr(ws, "turn_allowed_tools", None) or ())
+    if allowed and target not in allowed:
+        return f"ΑΠΟΡΡΙΨΗ: το εργαλείο «{target}» δεν επιτρέπεται σε αυτή τη λειτουργία/εργασία."
+    fn = spec.get("function") or {}
+    desc = str(fn.get("description") or "").strip()
+    params = fn.get("parameters") or {"type": "object", "properties": {}}
+    return (
+        f"Εργαλείο `{target}`:\n"
+        f"Περιγραφή: {desc}\n"
+        f"Παράμετροι (JSON schema): {json.dumps(params, ensure_ascii=False)}"
+    )
+
+
+def _score_catalog_matches(
+    tokens: list[str],
+    allowed: set[str],
+    cap: int,
+) -> list[tuple[int, str, str]]:
+    catalog = _all_catalog_specs()
+    scored: list[tuple[int, str, str]] = []
+    for name, spec in catalog.items():
+        if (allowed and name not in allowed) or name == "tool_search":
+            continue
+        desc = str((spec.get("function") or {}).get("description") or "")
+        hay = f"{name} {desc}".casefold()
+        score = sum(3 if tok in name.casefold() else (1 if tok in hay else 0) for tok in tokens)
+        if score > 0:
+            scored.append((score, name, desc[:180]))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return scored[:cap]
+
+
+def tool_search(
+    ws,
+    query: str = "",
+    limit: int = 10,
+    describe: str = "",
+    call: str = "",
+    arguments: dict[str, Any] | None = None,
+) -> str:
+    """3-in-1 bridge: search/unlock deferred tools, describe schema, or execute via execute_call."""
+    if str(describe or "").strip():
+        return tool_describe(ws, describe)
+    if str(call or "").strip():
+        return "ΣΦΑΛΜΑ: η κλήση tool_search(call=...) εκτελείται μέσω του κεντρικού dispatcher."
     raw = str(query or "").strip().casefold()
     if not raw:
         return "ΣΦΑΛΜΑ: δώσε λέξη-κλειδί ή όνομα εργαλείου (π.χ. 'apk', 'pdf', 'email', 'github')."
@@ -156,20 +212,7 @@ def tool_search(ws, query: str = "", limit: int = 10) -> str:
         unlocked = set()
         ws._unlocked_tools = unlocked
 
-    catalog = _all_catalog_specs()
-    scored: list[tuple[int, str, str]] = []
-    for name, spec in catalog.items():
-        if allowed and name not in allowed:
-            continue
-        if name == "tool_search":
-            continue
-        desc = str((spec.get("function") or {}).get("description") or "")
-        hay = f"{name} {desc}".casefold()
-        score = sum(3 if tok in name.casefold() else (1 if tok in hay else 0) for tok in tokens)
-        if score > 0:
-            scored.append((score, name, desc[:180]))
-    scored.sort(key=lambda item: (-item[0], item[1]))
-    hits = scored[:cap]
+    hits = _score_catalog_matches(tokens, allowed, cap)
     if not hits:
         return f"Δεν βρέθηκαν εργαλεία για «{query}»."
     lines = [f"Ξεκλειδώθηκαν {len(hits)} εργαλεία (διαθέσιμα από το επόμενο βήμα):"]

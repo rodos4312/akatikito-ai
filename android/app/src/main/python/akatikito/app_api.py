@@ -341,11 +341,12 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
 
     def connect(self, provider: str, base_url: str, model: str, api_key: str,
                 project: str, max_steps: int = 50, verify: str = "", confirm_key_destination: bool = False,
-                context_active_max_bytes: int | None = None, auto_compact_threshold: float | None = None) -> dict:
+                context_active_max_bytes: int | None = None, auto_compact_threshold: float | None = None,
+                *, _allow_busy: bool = False) -> dict:
         from .agent import Akatikito  # τοπικό import: αποφεύγει κύκλο
 
         with self._lock:
-            if self.busy:
+            if self.busy and not _allow_busy:
                 return {"error": "Περίμενε να ολοκληρωθεί η τρέχουσα εργασία."}
             if self.self_update is not None:
                 return {"error": "Ολοκλήρωσε ή ακύρωσε πρώτα την αυτοαναβάθμιση."}
@@ -423,27 +424,31 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             try:self._save_settings(updated)
             except (OSError,ValueError):
                 return {'error':'Δεν αποθηκεύτηκαν οι ρυθμίσεις. Ο οδηγός δεν ολοκληρώθηκε· η προηγούμενη σύνδεση διατηρήθηκε.'}
-            self.settings=updated
-            self.agent=new_agent
-            from . import advanced
-            self.agent._blocked_advanced_tools = advanced.blocked_tools(updated)
-            self.agent.ws.advanced_settings = updated
-            self.agent._ui_sub = self.agent.events.subscribe(self.emit_event)
-            self._bind_permissions(self.agent)
-            self.store = SessionStore(project)
-            self.session_id = None
-            self.transcript = []
-            self.streaming = None
-            self.files = []
-            self.error = ""
+            return self._activate_connection(updated, new_agent, project, _allow_busy)
+
+    def _activate_connection(self, updated, new_agent, project: str, allow_busy: bool) -> dict:
+        self.settings = updated
+        self.agent = new_agent
+        from . import advanced
+        self.agent._blocked_advanced_tools = advanced.blocked_tools(updated)
+        self.agent.ws.advanced_settings = updated
+        self.agent._ui_sub = self.agent.events.subscribe(self.emit_event)
+        self._bind_permissions(self.agent)
+        self.store = SessionStore(project)
+        self.session_id = None
+        self.transcript = []
+        self.streaming = None
+        self.files = []
+        self.error = ""
+        if not allow_busy:
             self.busy = False
-            self.notice = "Συνδέθηκες."
-            from .features import AGENDA_LOCK
-            with AGENDA_LOCK:
-                self._load_auto_queue()
-            if not getattr(self, '_gateway_worker', False):
-                threading.Thread(target=self._auto_connect_mcp, daemon=True).start()
-            return self.status()
+        self.notice = "Συνδέθηκες."
+        from .features import AGENDA_LOCK
+        with AGENDA_LOCK:
+            self._load_auto_queue()
+        if not getattr(self, '_gateway_worker', False):
+            threading.Thread(target=self._auto_connect_mcp, daemon=True).start()
+        return self.status()
 
     def _auto_connect_mcp(self):
         try:
@@ -555,7 +560,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         if self.agent._manual_mode and self.agent.mode == "ask":
             return {"error": "Για αυτοαναβάθμιση επίλεξε Αυτόματο ή Κώδικα από το μενού."}, False
         requested_mode = self.agent.mode if self.agent._manual_mode else modes.classify(resolved)
-        result = self.start_upgrade()
+        result = self.start_upgrade(_allow_busy=True)
         if result.get("error"):
             return result, False
         if requested_mode == "architect":

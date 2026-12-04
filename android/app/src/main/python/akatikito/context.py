@@ -16,7 +16,17 @@ def encoded(value) -> str:
 
 
 def clean(message: dict) -> dict:
-    return copy.deepcopy({k:v for k,v in message.items() if k in ALLOWED})
+    out = copy.deepcopy({k: v for k, v in message.items() if k in ALLOWED})
+    plan_line = message.get("_plan_line")
+    if plan_line and out.get("role") == "user":
+        content = out.get("content")
+        if isinstance(content, str) and plan_line not in content:
+            out["content"] = f"{content}\n\n{plan_line}"
+        elif isinstance(content, list) and content and isinstance(content[0], dict):
+            first_text = str(content[0].get("text") or "")
+            if plan_line not in first_text:
+                out["content"] = [{**content[0], "text": f"{first_text}\n\n{plan_line}"}] + list(content[1:])
+    return out
 
 
 def owner(message: dict) -> bool:

@@ -238,12 +238,12 @@ class SessionsUpgradeStateMixin:
             return self.new_session()
         return {"ok": True}
 
-    def start_upgrade(self) -> dict:
+    def start_upgrade(self, *, _allow_busy: bool = False) -> dict:
         from . import advanced
 
         if not advanced.enabled(self.settings, "self_update"):
             return {"error": "Η αυτοαναβάθμιση είναι κλειστή. Ενεργοποίησέ την από Ρυθμίσεις → Advanced."}
-        if self.busy or self.self_update or self.restart_required:
+        if (self.busy and not _allow_busy) or self.self_update or self.restart_required:
             return {"error": "Περίμενε να ολοκληρωθεί η εργασία ή κλείσε το προηγούμενο υποψήφιο."}
         if self.agent is None:
             return {"error": "Συνδέσου πρώτα με πάροχο και μοντέλο."}
