@@ -132,6 +132,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         agent.ws.clarify_callback=lambda qs:self.clarify.request(qs,session_id=_sid(),stopped=lambda:agent._stop)
         agent.ws.auto_apply_memory = bool(getattr(self.settings, 'auto_apply_memory', True))
         agent.ws.allow_external_paths = bool(getattr(self.settings, 'allow_external_files', True)) and self.self_update is None
+        agent.ws.auto_learn_skills = bool(getattr(self.settings, 'auto_learn_skills', True))
         price_key=lambda:self.settings.provider+'|'+agent.config.base_url+'|'+agent.config.model
         agent.before_model=lambda:self.usage_ledger.check(self.settings.daily_budget,agent.cache_id,self.settings.model_prices.get(price_key()))
         agent.usage_hook=lambda usage:self.usage_ledger.record(
@@ -210,16 +211,17 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         return self.status()
 
     def _apply_bool_prefs(self, data: dict) -> str | None:
-        keys = ('autonomous', 'cautious_edits', 'auto_apply_memory', 'allow_external_files', 'checkpoints', 'advanced_view', 'supports_vision')
+        keys = ('autonomous', 'cautious_edits', 'auto_apply_memory', 'allow_external_files', 'auto_learn_skills', 'checkpoints', 'advanced_view', 'supports_vision')
         for key in keys:
             if key in data and type(data[key]) is not bool:
                 return 'Χρειάζεται boolean προτίμηση.'
-        for name in ('autonomous', 'cautious_edits', 'auto_apply_memory', 'allow_external_files', 'checkpoints', 'advanced_view'):
+        for name in ('autonomous', 'cautious_edits', 'auto_apply_memory', 'allow_external_files', 'auto_learn_skills', 'checkpoints', 'advanced_view'):
             if name in data:
                 setattr(self.settings, name, data[name])
         if self.agent is not None:
             self.agent.ws.auto_apply_memory = bool(self.settings.auto_apply_memory)
             self.agent.ws.allow_external_paths = bool(self.settings.allow_external_files) and self.self_update is None
+            self.agent.ws.auto_learn_skills = bool(self.settings.auto_learn_skills)
         return None
 
     def _apply_routing_and_model_prefs(self, data: dict) -> str | None:
@@ -539,6 +541,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
                 'cautious_edits': self.settings.cautious_edits,
                 'auto_apply_memory': self.settings.auto_apply_memory,
                 'allow_external_files': self.settings.allow_external_files,
+                'auto_learn_skills': self.settings.auto_learn_skills,
                 'checkpoints': self.settings.checkpoints,
                 'supports_vision': bool(agent and agent.config.supports_vision),
                 'advanced_view': self.settings.advanced_view,

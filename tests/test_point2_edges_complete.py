@@ -66,3 +66,30 @@ def test_image_attachment_includes_local_disk_path_for_in_place_edits(tmp_path: 
     assert names == ["photo.png"]
     assert any(b.get("type") == "image_url" for b in blocks)
     assert any(b.get("type") == "text" and "Αρχική διαδρομή στον δίσκο" in b.get("text", "") and str(img_path.resolve()) in b.get("text", "") for b in blocks)
+
+
+def test_agent_auto_learn_skills_and_unified_alias_discovery(tmp_path: Path, monkeypatch):
+    from akatikito import memory as global_memory
+    from akatikito.features import propose_skill
+    from akatikito.tool_search import tool_search
+
+    mem_dir = tmp_path / "mem"
+    mem_dir.mkdir()
+    monkeypatch.setattr(global_memory, "DIR", mem_dir)
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    ws = Workspace(proj)
+    ws.auto_learn_skills = True
+    out = propose_skill(
+        ws,
+        name="quick-deploy-check",
+        description="Έλεγχος deploy χωρίς προηγούμενη επανάληψη",
+        steps=["Έλεγξε τα builds.", "Τρέξε τα smoke tests.", "Επιβεβαίωσε το artifact."],
+    )
+    assert "ΠΡΟΤΑΣΗ SKILL" in out
+
+    desc_out = tool_search(ws, describe="search_files")
+    assert "Ενοποιημένο εργαλείο `search_files`" in desc_out
+    search_out = tool_search(ws, query="search_files")
+    assert "`search_files`" in search_out

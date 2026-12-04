@@ -26,6 +26,7 @@ Checked automatically against `Settings` by `scripts/release_check.py` (Q11 docs
 | `cautious_edits` | `False` | When `True`, requires approval even for ordinary workspace edits. |
 | `auto_apply_memory` | `True` | Hermes/MEU-style direct memory writes for `remember`/`propose_memory` (always filtered by `memory_guard`). |
 | `allow_external_files` | `True` | Hermes/MEU-style permission to inspect/edit normal user files outside the project folder while still protecting OS & credential paths (`file_safety.py`). |
+| `auto_learn_skills` | `True` | MEU-style free skill creation: lets the live agent save new reusable skills via `propose_skill` without requiring 2+ prior workflow repeats (still guarded by `skills_guard`). |
 | `advanced_view` | `False` | Toggles Simple vs Pro UI layout. |
 | `advanced_features` | `[]` | Opt-in high-risk features gated by `advanced.py` (`self_update`, `subtasks`, `git`). |
 | `daily_budget` | `0.0` | Daily USD spend cap (`0.0` = unlimited). |

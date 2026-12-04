@@ -218,7 +218,7 @@ def propose_memory(ws,topic,text,kind='belief',status='unconfirmed',replaces=Non
 
 
 def propose_skill(ws,**args):
-    if getattr(ws, 'learn_requested', False):
+    if getattr(ws, 'learn_requested', False) or getattr(ws, 'auto_learn_skills', False):
         args.setdefault('direct_learn', True)
     return Skills(ws.root).propose(**args)
 
