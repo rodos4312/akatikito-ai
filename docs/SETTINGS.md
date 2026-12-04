@@ -24,6 +24,7 @@ Checked automatically against `Settings` by `scripts/release_check.py` (Q11 docs
 | `key_origins` | `{}` | Expected API base host per provider (prevents cross-host key leaks). |
 | `autonomous` | `False` | When `True`, skips owner approval prompts for commands/writes. |
 | `cautious_edits` | `False` | When `True`, requires approval even for ordinary workspace edits. |
+| `auto_apply_memory` | `True` | Hermes/MEU-style direct memory writes for `remember`/`propose_memory` (always filtered by `memory_guard`). |
 | `advanced_view` | `False` | Toggles Simple vs Pro UI layout. |
 | `advanced_features` | `[]` | Opt-in high-risk features gated by `advanced.py` (`self_update`, `subtasks`, `git`). |
 | `daily_budget` | `0.0` | Daily USD spend cap (`0.0` = unlimited). |

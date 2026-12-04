@@ -450,12 +450,15 @@ def run_command(ws: Workspace, command: str, timeout: int = 120, expect: str = "
 def remember(ws: Workspace, note: str, scope: str = "project") -> str:
     """Αποθηκεύει σημείωση: project (default), global (όλα τα projects) ή user (για τον χρήστη)."""
     scope = (scope or "project").strip().lower()
+    direct = bool(getattr(ws, "auto_apply_memory", False))
     if scope in ("global", "memory", "γενική"):
+        from . import memory as global_memory
         from .profile import Profile
-        return Profile().propose_global(note)
+        return global_memory.append("memory", note) if direct else Profile().propose_global(note)
     if scope in ("user", "profile", "χρήστης"):
+        from . import memory as global_memory
         from .profile import Profile
-        return Profile().propose(str(note)[:120],note,"fact","confirmed")
+        return global_memory.append("user", note) if direct else Profile().propose(str(note)[:120], note, "fact", "confirmed")
     return ws.append_memory(note)
 
 

@@ -130,6 +130,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         _sid=lambda:getattr(agent,'_session_id','')
         agent.ws.external_guard=lambda kind,details:self.approvals.request(agent.ws.root,kind,details,stopped=lambda:agent._stop,session_id=_sid(),reason=f"Για ενέργεια {kind}")
         agent.ws.clarify_callback=lambda qs:self.clarify.request(qs,session_id=_sid(),stopped=lambda:agent._stop)
+        agent.ws.auto_apply_memory = bool(getattr(self.settings, 'auto_apply_memory', True))
         price_key=lambda:self.settings.provider+'|'+agent.config.base_url+'|'+agent.config.model
         agent.before_model=lambda:self.usage_ledger.check(self.settings.daily_budget,agent.cache_id,self.settings.model_prices.get(price_key()))
         agent.usage_hook=lambda usage:self.usage_ledger.record(
@@ -208,12 +209,15 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         return self.status()
 
     def _apply_bool_prefs(self, data: dict) -> str | None:
-        for key in ('autonomous', 'cautious_edits', 'checkpoints', 'advanced_view', 'supports_vision'):
+        keys = ('autonomous', 'cautious_edits', 'auto_apply_memory', 'checkpoints', 'advanced_view', 'supports_vision')
+        for key in keys:
             if key in data and type(data[key]) is not bool:
                 return 'Χρειάζεται boolean προτίμηση.'
-        for name in ('autonomous', 'cautious_edits', 'checkpoints', 'advanced_view'):
+        for name in ('autonomous', 'cautious_edits', 'auto_apply_memory', 'checkpoints', 'advanced_view'):
             if name in data:
                 setattr(self.settings, name, data[name])
+        if self.agent is not None:
+            self.agent.ws.auto_apply_memory = bool(self.settings.auto_apply_memory)
         return None
 
     def _apply_routing_and_model_prefs(self, data: dict) -> str | None:
@@ -531,6 +535,7 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             'preferences': {
                 'autonomous': self.settings.autonomous,
                 'cautious_edits': self.settings.cautious_edits,
+                'auto_apply_memory': self.settings.auto_apply_memory,
                 'checkpoints': self.settings.checkpoints,
                 'supports_vision': bool(agent and agent.config.supports_vision),
                 'advanced_view': self.settings.advanced_view,
