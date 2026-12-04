@@ -159,6 +159,7 @@ def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
         agent._turn_tools &= set(modes.allowed_tools("ask"))
     agent.ws.turn_allowed_tools = agent._turn_tools
     agent.ws.unattended = bool(getattr(agent.config, "unattended", False))
+    agent._verify_stop_nudges = 0
     if direct_skill_info is not None:
         s_store, s_name, s_rest, _ = direct_skill_info
         preloaded = s_store.read(s_name, available_tools=agent._turn_tools)
@@ -334,7 +335,9 @@ def _handle_no_tool_reply(agent, content: str, step: int, dirty: bool, can_repai
         return None, dirty
     if unfinished_reply.nudge_if_unfinished(agent, content):
         return None, dirty  # «Let me run tests.» χωρίς εργαλείο ≠ τελική απάντηση
-    verified = not agent.config.verify_command or agent._verified_generation == agent._mutation_generation
+    nudged, verified = unfinished_reply.nudge_verify_on_stop(agent, can_repair)
+    if nudged:
+        return None, dirty
     if agent._turn_requires_completion:
         if not agent._has_implementation_changes() or not verified:
             return agent._progress_report("Ο agent τερμάτισε χωρίς τεκμηριωμένη υλοποίηση.\nΤελευταία ανεπιβεβαίωτη απάντηση: " + content), dirty

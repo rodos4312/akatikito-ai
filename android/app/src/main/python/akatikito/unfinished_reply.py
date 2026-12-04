@@ -53,3 +53,24 @@ def nudge_if_unfinished(agent, content: str) -> bool:
     agent._intent_nudged_turn = turn
     agent.messages.append({"role": "user", "content": NUDGE, "_origin": "internal"})
     return True
+
+
+def nudge_verify_on_stop(agent, can_repair: bool) -> tuple[bool, bool]:
+    """Meu-style bounded verify-on-stop gate (max 2 nudges). Returns (nudged, verified)."""
+    verify_cmd = str(getattr(agent.config, "verify_command", "") or "").strip()
+    verified = not verify_cmd or agent._verified_generation == agent._mutation_generation
+    if verified or not getattr(agent, "_task_writes", None) or not can_repair:
+        return False, verified
+    count = int(getattr(agent, "_verify_stop_nudges", 0) or 0)
+    if count >= 2:
+        return False, verified
+    agent._verify_stop_nudges = count + 1
+    agent.messages.append({
+        "role": "user",
+        "content": (
+            f"[VERIFY ON STOP ({agent._verify_stop_nudges}/2)] Έγιναν αλλαγές αρχείων χωρίς έλεγχο "
+            f"μετά την τελευταία τροποποίηση. Τρέξε `{verify_cmd}` και δώσε την τελική απάντηση."
+        ),
+        "_origin": "internal",
+    })
+    return True, False
