@@ -112,18 +112,47 @@ def format_block(items: list[RecallItem], max_chars: int) -> tuple[list[RecallIt
     return kept, ("\n".join(lines) if kept else "")
 
 
+def _merge_semantic_candidates(store, question: str, scopes: list[str], pool: int,
+                               base: list[tuple[dict, float]]) -> tuple[list[tuple[dict, float]], set[int]]:
+    from .memory_semantic import semantic_candidates
+
+    sem = semantic_candidates(store, question, scopes, limit=pool)
+    if not sem:
+        return base, set()
+    by_id: dict[int, tuple[dict, float]] = {}
+    base_max = max((rel for _, rel in base), default=0.0) or 1.0
+    for row, rel in base:
+        by_id[row["id"]] = (row, rel / base_max)
+    sem_only: set[int] = set()
+    for row, sim in sem:
+        mid = row["id"]
+        if mid in by_id:
+            prev_row, prev_score = by_id[mid]
+            by_id[mid] = (prev_row, prev_score + 0.45 * sim)
+        else:
+            by_id[mid] = (row, sim)
+            sem_only.add(mid)
+    merged = sorted(by_id.values(), key=lambda pair: pair[1], reverse=True)
+    return merged[:pool], sem_only
+
+
 def recall(store, question: str, *, project_scope: str | None = None, limit: int = 8, max_chars: int = 2000,
-           now: float | None = None, touch: bool = True) -> Recall:
+           now: float | None = None, touch: bool = True, semantic: bool = False) -> Recall:
     """The memories ``question`` needs: global ones plus those of ``project_scope``, best first."""
     terms = query_terms(question)
-    if terms.empty():
+    if terms.empty() and not (semantic and str(question or "").strip()):
         return Recall([], "", terms)
     scopes = ["global", project_scope] if project_scope else ["global"]
     pool = max(50, limit * 10)
-    if store.fts:
+    if terms.empty():
+        candidates = []
+    elif store.fts:
         candidates = store.candidates(match_expression(terms), scopes, limit=pool)
     else:
         candidates = _scan_candidates(store, terms, scopes, pool)
+    sem_ids: set[int] = set()
+    if semantic:
+        candidates, sem_ids = _merge_semantic_candidates(store, question, scopes, pool, candidates)
     if not candidates:
         return Recall([], "", terms)
     best_rel = max(rel for _, rel in candidates) or 1.0
@@ -131,8 +160,15 @@ def recall(store, question: str, *, project_scope: str | None = None, limit: int
     weighted = sorted(((row, _weight(row, rel / best_rel, project_scope, now)) for row, rel in candidates),
                       key=lambda pair: pair[1], reverse=True)
     top = weighted[0][1]
-    chosen = [RecallItem(row["id"], row, round(score, 4), _why(row, terms))
-              for row, score in weighted[:limit] if score >= MIN_SHARE * top]
+    chosen = [
+        RecallItem(
+            row["id"],
+            row,
+            round(score, 4),
+            _why(row, terms) or (["~νοηματικό"] if row["id"] in sem_ids else []),
+        )
+        for row, score in weighted[:limit] if score >= MIN_SHARE * top
+    ]
     chosen, text = format_block(chosen, max_chars)
     if touch and chosen:
         store.touch(item.id for item in chosen)

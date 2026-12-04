@@ -193,9 +193,10 @@ def list_memory(ws, offset=0, limit=30, query=''):
     from .profile import Profile
     from .tools import _clip_with_archive
     if str(query or '').strip():
-        from . import memory_central
+        from . import advanced, memory_central
         try:
-            found = memory_central.search(str(query)[:300], ws.root, limit=limit if 0 < int(limit) <= 20 else 8)
+            sem = advanced.enabled(getattr(ws, 'advanced_settings', None), 'semantic_memory')
+            found = memory_central.search(str(query)[:300], ws.root, limit=limit if 0 < int(limit) <= 20 else 8, semantic=sem)
         except memory_central.FAILURES as exc:
             return f"ΣΦΑΛΜΑ: η αναζήτηση μνήμης δεν είναι διαθέσιμη ({exc}). Χρησιμοποίησε list_memory χωρίς query."
         return _clip_with_archive(ws,json.dumps({'query':query,'results':found},ensure_ascii=False))
