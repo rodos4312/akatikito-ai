@@ -27,7 +27,10 @@ let _dragDepth = 0;
 const _INTERNAL_FILE_MIME = 'application/x-akatikito-file';
 const _TEXT_PREVIEW_EXTS = new Set([
   'txt', 'md', 'py', 'js', 'ts', 'jsx', 'tsx', 'html', 'htm', 'css', 'json',
-  'csv', 'log', 'yml', 'yaml', 'toml', 'xml', 'sql', 'sh', 'bat', 'ps1', 'ini',
+  'csv', 'tsv', 'log', 'yml', 'yaml', 'toml', 'xml', 'sql', 'sh', 'bat', 'ps1', 'ini',
+  'mq5', 'mq4', 'mqh', 'pine', 'set', 'tpl', 'c', 'cpp', 'h', 'hpp', 'cs', 'dart',
+  'go', 'rs', 'java', 'kt', 'swift', 'php', 'rb', 'lua', 'r', 'vue', 'svelte',
+  'scss', 'sass', 'less', 'cfg', 'conf', 'properties', 'diff', 'patch', 'svg',
 ]);
 
 function _extLabel(row) {

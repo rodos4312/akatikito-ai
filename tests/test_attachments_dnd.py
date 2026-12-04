@@ -36,9 +36,30 @@ def test_attachments_accepts_modern_code_and_config_extensions(tmp_path):
         assert names == [fname]
         assert len(blocks) == 1 and body.decode("utf-8").strip() in blocks[0]["text"]
 
-    # Still strictly rejects executable / unsupported extensions and empty files
+    # MQL5 / trading scripts & UTF-16 MetaEditor files + safe unlisted text extensions
+    for fname, body in (
+        ("EA_SCALPER_XAUUSD.mq5", "//+------------------------------------------------------------------+\nvoid OnTick() {}\n".encode("utf-8")),
+        ("Helper.mqh", "// UTF-16 MetaEditor include\ninput int Lots = 1;\n".encode("utf-16")),
+        ("EA_SCALPER_XAUUSD.mq4", b"int start() { return(0); }\n"),
+        ("strategy.pine", b"//@version=5\nindicator('X')\n"),
+        ("preset.set", b"Lots=0.10\n"),
+        ("notes.customtxt", b"plain text note\n"),
+    ):
+        b64 = base64.b64encode(body).decode("ascii")
+        meta = store.upload(fname, b64)
+        blocks, names = store.content([meta])
+        assert names == [fname]
+        assert len(blocks) == 1
+
+    # Still strictly rejects executable / binary / NUL-byte / empty / extensionless files
     with pytest.raises(ValueError):
         store.upload("malware.exe", base64.b64encode(b"MZ").decode("ascii"))
+    with pytest.raises(ValueError):
+        store.upload("archive.zip", base64.b64encode(b"PK\x03\x04").decode("ascii"))
+    with pytest.raises(ValueError):
+        store.upload("blob.custom", base64.b64encode(b"\x00\x01\x02\x03").decode("ascii"))
+    with pytest.raises(ValueError):
+        store.upload(".env", base64.b64encode(b"API_KEY=secret").decode("ascii"))
     with pytest.raises(ValueError):
         store.upload("empty.yaml", "")
 
