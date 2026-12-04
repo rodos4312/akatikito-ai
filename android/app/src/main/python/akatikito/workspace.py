@@ -16,22 +16,46 @@ MEMORY_FILE = "MEMORY.md"
 
 
 class Workspace:
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, allow_external_paths: bool = False) -> None:
         self.root = Path(root).expanduser().resolve()
+        self.allow_external_paths = bool(allow_external_paths)
+        self._granted_external: set[Path] = set()
         if not self.root.is_dir():
             raise ValueError(f"Ο φάκελος του project δεν υπάρχει: {self.root}")
 
     # ---------- περιορισμός ----------
 
+    def grant_external_path(self, path: str | Path) -> Path:
+        """Authorize in-place access to a specific user-dropped external file or folder."""
+        from .file_safety import is_sensitive_path
+
+        target = Path(str(path).strip().strip('"')).expanduser().resolve()
+        denied = is_sensitive_path(target)
+        if denied:
+            raise PermissionError(denied)
+        self._granted_external.add(target)
+        return target
+
+    def _external_allowed(self, target: Path) -> bool:
+        if self.allow_external_paths:
+            return True
+        return target in self._granted_external or any(g in target.parents for g in self._granted_external)
+
     def resolve(self, path: str) -> Path:
-        """Επιστρέφει τη διαδρομή μόνο αν είναι μέσα στο project."""
-        raw = Path(str(path).strip().strip('"'))
+        """Επιστρέφει τη διαδρομή αν είναι στο project ή σε εξουσιοδοτημένη εξωτερική θέση."""
+        raw = Path(str(path).strip().strip('"')).expanduser()
         target = raw.resolve() if raw.is_absolute() else (self.root / raw).resolve()
         if target != self.root and self.root not in target.parents:
-            raise PermissionError(
-                f"Απαγορεύεται: η διαδρομή '{path}' είναι έξω από το project "
-                f"({self.root}). Δούλεψε μέσα στο project."
-            )
+            if not self._external_allowed(target):
+                raise PermissionError(
+                    f"Απαγορεύεται: η διαδρομή '{path}' είναι έξω από το project "
+                    f"({self.root}). Δούλεψε μέσα στο project."
+                )
+            from .file_safety import is_sensitive_path
+
+            denied = is_sensitive_path(target)
+            if denied:
+                raise PermissionError(denied)
         return target
 
     def relative(self, path: Path) -> str:
@@ -54,9 +78,11 @@ class Workspace:
         """Κρατά αντίγραφο πριν από αλλαγή. Επιστρέφει το id του αντιγράφου."""
         if not path.is_file():
             return None
+        import re
+
         stamp = time.strftime("%Y%m%d-%H%M%S")
         rel = self.relative(path)
-        name = rel.replace("/", "__")
+        name = re.sub(r'[<>:"/\\|?*]+', "_", rel)
         dest = self._backup_dir() / f"{stamp}-{uuid.uuid4().hex[:8]}__{name}"
         shutil.copy2(path, dest)
         with self._index().open("a", encoding="utf-8") as f:

@@ -222,5 +222,69 @@ def tool_search(
     return "\n".join(lines)
 
 
+_ACTION_ALIAS_TABLE: dict[str, tuple[str, dict[str, str]]] = {
+    "process_manage": (
+        "read_background_process",
+        {
+            "start": "start_background_process",
+            "read": "read_background_process",
+            "log": "read_background_process",
+            "poll": "read_background_process",
+            "list": "read_background_process",
+            "stop": "stop_background_process",
+            "kill": "stop_background_process",
+        },
+    ),
+    "reminders": (
+        "list_reminders",
+        {
+            "list": "list_reminders",
+            "add": "add_reminder",
+            "create": "add_reminder",
+            "done": "done_reminder",
+            "complete": "done_reminder",
+        },
+    ),
+    "memory": (
+        "list_memory",
+        {
+            "list": "list_memory",
+            "search": "list_memory",
+            "add": "remember",
+            "remember": "remember",
+            "save": "remember",
+            "propose": "propose_memory",
+        },
+    ),
+    "skill_manage": (
+        "propose_skill",
+        {
+            "patch": "patch_skill",
+            "edit": "patch_skill",
+            "propose": "propose_skill",
+            "create": "propose_skill",
+        },
+    ),
+}
+_DIRECT_ALIAS_TABLE: dict[str, str] = {
+    "skills_list": "list_skills",
+    "skill_view": "use_skill",
+}
+
+
+def resolve_tool_alias(name: str, args: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
+    """Map unified MEU-style tool aliases (+ action) to canonical registered tool names."""
+    clean_name = str(name or "").strip()
+    forwarded = dict(args or {})
+    if clean_name in _DIRECT_ALIAS_TABLE:
+        return _DIRECT_ALIAS_TABLE[clean_name], forwarded
+    entry = _ACTION_ALIAS_TABLE.get(clean_name)
+    if entry is None:
+        return clean_name, forwarded
+    default_target, actions = entry
+    action = str(forwarded.pop("action", "") or "").strip().casefold()
+    return actions.get(action, default_target), forwarded
+
+
 TOOL_SEARCH_SPECS: list[dict[str, Any]] = [build_tool_search_spec(set(), set())]
 TOOL_SEARCH_HANDLERS = {"tool_search": tool_search}

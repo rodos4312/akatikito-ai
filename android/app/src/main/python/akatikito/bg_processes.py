@@ -282,7 +282,7 @@ def _authorize_bg_command(ws: Workspace, command: str) -> str | None:
     from .approvals import command_risk
 
     guard = getattr(ws, "command_guard", None)
-    risk = command_risk(command, ws.root)
+    risk = command_risk(command, ws.root, allow_external=bool(getattr(ws, "allow_external_paths", False)))
     if guard is not None:
         if not guard(command, risk):
             return "ΑΠΟΡΡΙΨΗ [OWNER_DENIED]: Ο χρήστης δεν ενέκρινε την εντολή ή σταμάτησε την εργασία."

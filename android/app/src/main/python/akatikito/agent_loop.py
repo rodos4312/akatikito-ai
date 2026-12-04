@@ -92,7 +92,8 @@ def _reset_turn_state(agent, effective: str) -> None:
 
 
 def _append_turn_messages(
-    agent, text: str, internal: bool, fresh: bool, can_repair: bool, *, plan_line: str = "",
+    agent, text: str, internal: bool, fresh: bool, can_repair: bool,
+    *, plan_line: str = "", context_refs: str = "",
 ) -> None:
     if fresh:
         agent.messages.append({"role": "system", "content": agent.policy_prompt()})
@@ -100,6 +101,8 @@ def _append_turn_messages(
         agent.messages[0] = {"role": "system", "content": agent.policy_prompt()}
     content = [{"type": "text", "text": text}] + agent._attachment_blocks if getattr(agent, "_attachment_blocks", None) else text
     user_msg: dict = {"role": "user", "content": content, "_origin": "internal" if internal else "owner"}
+    if context_refs:
+        user_msg["_context_refs"] = context_refs
     if plan_line:
         user_msg["_plan_line"] = plan_line
     agent.messages.append(user_msg)
@@ -112,13 +115,16 @@ def _append_turn_messages(
         })
 
 
-def _build_plan_line(agent, effective: str, internal: bool) -> str:
+def _turn_outbound_metadata(agent, effective: str, text: str, internal: bool) -> tuple[str, str]:
     if internal:
-        return ""
+        return "", ""
+    from .context_references import expand_at_references
     from .task_plan import format_task_plan_line, init_turn_task_plan
 
     plan = init_turn_task_plan(agent, effective)
-    return format_task_plan_line(plan) if plan is not None else ""
+    plan_line = format_task_plan_line(plan) if plan is not None else ""
+    context_refs = expand_at_references(agent.ws, text) if "@" in str(text or "") else ""
+    return plan_line, context_refs
 
 
 def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
@@ -164,8 +170,8 @@ def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
         can_repair and implementation_requested(effective) and getattr(agent.model, "requires_completion_evidence", False)
     )
     text, can_repair = plan_gate.apply(agent, plan_locked, plan_goal, text, can_repair)
-    plan_line = _build_plan_line(agent, effective, internal)
-    _append_turn_messages(agent, text, internal, fresh, can_repair, plan_line=plan_line)
+    plan_line, context_refs = _turn_outbound_metadata(agent, effective, text, internal)
+    _append_turn_messages(agent, text, internal, fresh, can_repair, plan_line=plan_line, context_refs=context_refs)
     agent.events.emit("user", text=text)
     agent.events.emit("mode", mode=agent.mode, label=modes.label(agent.mode), reason=agent.mode_reason)
     return effective, can_repair

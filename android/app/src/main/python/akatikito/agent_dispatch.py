@@ -92,9 +92,12 @@ def _handle_bridge_call(agent, args: dict, turn_tools: set[str], dispatch_fn) ->
         inner_args = parsed
     else:
         return "ΣΦΑΛΜΑ: τα arguments του bridge πρέπει να είναι JSON object.", False
+    from .tool_search import resolve_tool_alias
+
+    target, resolved_args = resolve_tool_alias(target, inner_args)
     return execute_call(
         agent,
-        {"name": target, "arguments": json.dumps(inner_args, ensure_ascii=False)},
+        {"name": target, "arguments": json.dumps(resolved_args, ensure_ascii=False)},
         turn_tools,
         dispatch_fn,
     )
@@ -130,7 +133,11 @@ def _target_paths(args: dict) -> list[str]:
 
 
 def _has_hidden_part(agent, path) -> bool:
-    return any(part.startswith(".") for part in path.relative_to(agent.ws.root).parts)
+    try:
+        parts = path.relative_to(agent.ws.root).parts
+    except ValueError:
+        parts = (path.name,)
+    return any(part.startswith(".") for part in parts)
 
 
 def _check_mode_write_policy(agent, name: str, args: dict) -> str | None:
@@ -257,11 +264,14 @@ def execute_call(agent, call: dict, turn_tools: set[str], dispatch_fn) -> tuple[
     name = call["name"]
     if agent._stop or getattr(agent, "_owner_denied", False):
         return "ΑΠΟΡΡΙΨΗ: ο χρήστης σταμάτησε ή δεν ενέκρινε την εκτέλεση.", False
-    blocked = agent._tool_guard_error(name, turn_tools, allow_mode_change=True)
-    if blocked:
-        return blocked, False
     try:
         args = call_arguments(call)
+        from .tool_search import resolve_tool_alias
+
+        name, args = resolve_tool_alias(name, args)
+        blocked = agent._tool_guard_error(name, turn_tools, allow_mode_change=True)
+        if blocked:
+            return blocked, False
         invalid = validate_arguments(name, args)
         if invalid:
             return f"ΣΦΑΛΜΑ: {invalid}", False

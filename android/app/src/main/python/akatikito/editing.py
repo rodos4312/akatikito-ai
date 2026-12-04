@@ -413,9 +413,19 @@ def check_syntax(target: Path, text: str):
     checker(target, text)
 
 
+def _target_rel_parts(ws, target: Path) -> tuple[str, tuple[str, ...]]:
+    try:
+        rel = target.relative_to(ws.root)
+        return str(rel), rel.parts
+    except ValueError:
+        if hasattr(ws, "_external_allowed") and ws._external_allowed(target):
+            return str(target), target.parts
+        raise
+
+
 def commit(ws, target: Path, original: bytes | None, updated: bytes):
-    relative = target.relative_to(ws.root)
-    if '.git' in relative.parts or relative.parts[:2] in (('.agent','checkpoints'),('.agent','context')):
+    relative, parts = _target_rel_parts(ws, target)
+    if '.git' in parts or parts[:2] in (('.agent','checkpoints'),('.agent','context')):
         raise EditError('Τα εσωτερικά δεδομένα Git/checkpoint/context δεν αλλάζουν με εργαλεία αρχείων.')
     from .projects_hub import check_hub_root_new_file
     try:
@@ -458,13 +468,13 @@ def _validate_batch_changes(ws, changes, checked) -> None:
     for target, original, updated in changes:
         try:
             checked(target)
-            relative = target.relative_to(ws.root)
+            relative, raw_parts = _target_rel_parts(ws, target)
         except (ValueError, OSError) as exc:
             raise EditError(f"Μη επιτρεπτή διαδρομή: {target}. Δεν εφαρμόστηκε τίποτα.") from exc
         if target == ws.root or target in seen:
             raise EditError(f"{relative}: διπλή ή μη έγκυρη διαδρομή. Δεν εφαρμόστηκε τίποτα.")
         seen.add(target)
-        parts = tuple(p.casefold() for p in relative.parts)
+        parts = tuple(p.casefold() for p in raw_parts)
         if ".git" in parts or parts[:2] in ((".agent", "checkpoints"), (".agent", "context")):
             raise EditError(f"{relative}: προστατευμένα εσωτερικά δεδομένα. Δεν εφαρμόστηκε τίποτα.")
         if not isinstance(updated, bytes) or (original is not None and not isinstance(original, bytes)):

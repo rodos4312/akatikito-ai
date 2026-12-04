@@ -208,6 +208,10 @@ def list_skills(ws,offset=0,limit=10,query='',category=''):
 
 
 def propose_memory(ws,topic,text,kind='belief',status='unconfirmed',replaces=None):
+    if getattr(ws,'auto_apply_memory',False):
+        from . import memory as global_memory
+        note=f"{topic}: {text}" if str(topic or '').strip() else str(text or '')
+        return global_memory.append('user',note)
     from .profile import Profile
     return Profile().propose(topic,text,kind,status,replaces)
 
