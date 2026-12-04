@@ -91,13 +91,18 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent.repair.attempts = 0
 
 
-def _append_turn_messages(agent, text: str, internal: bool, fresh: bool, can_repair: bool) -> None:
+def _append_turn_messages(
+    agent, text: str, internal: bool, fresh: bool, can_repair: bool, *, plan_line: str = "",
+) -> None:
     if fresh:
         agent.messages.append({"role": "system", "content": agent.policy_prompt()})
     elif agent.messages[0].get("role") == "system":
         agent.messages[0] = {"role": "system", "content": agent.policy_prompt()}
     content = [{"type": "text", "text": text}] + agent._attachment_blocks if getattr(agent, "_attachment_blocks", None) else text
-    agent.messages.append({"role": "user", "content": content, "_origin": "internal" if internal else "owner"})
+    user_msg: dict = {"role": "user", "content": content, "_origin": "internal" if internal else "owner"}
+    if plan_line:
+        user_msg["_plan_line"] = plan_line
+    agent.messages.append(user_msg)
     if agent.repair.pending and can_repair:
         agent._set_mode("debug", reason="συνέχεια εκκρεμούς διόρθωσης")
         agent.messages.append({
@@ -107,16 +112,13 @@ def _append_turn_messages(agent, text: str, internal: bool, fresh: bool, can_rep
         })
 
 
-def _append_plan_line_once(agent, effective: str, text: str, internal: bool) -> str:
+def _build_plan_line(agent, effective: str, internal: bool) -> str:
     if internal:
-        return text
+        return ""
     from .task_plan import format_task_plan_line, init_turn_task_plan
 
     plan = init_turn_task_plan(agent, effective)
-    if plan is None:
-        return text
-    plan_line = format_task_plan_line(plan)
-    return f"{text}\n\n{plan_line}" if plan_line and plan_line not in text else text
+    return format_task_plan_line(plan) if plan is not None else ""
 
 
 def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
@@ -162,10 +164,9 @@ def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:
         can_repair and implementation_requested(effective) and getattr(agent.model, "requires_completion_evidence", False)
     )
     text, can_repair = plan_gate.apply(agent, plan_locked, plan_goal, text, can_repair)
-    display_text = text
-    text = _append_plan_line_once(agent, effective, text, internal)
-    _append_turn_messages(agent, text, internal, fresh, can_repair)
-    agent.events.emit("user", text=display_text)
+    plan_line = _build_plan_line(agent, effective, internal)
+    _append_turn_messages(agent, text, internal, fresh, can_repair, plan_line=plan_line)
+    agent.events.emit("user", text=text)
     agent.events.emit("mode", mode=agent.mode, label=modes.label(agent.mode), reason=agent.mode_reason)
     return effective, can_repair
 
