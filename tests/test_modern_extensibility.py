@@ -450,7 +450,7 @@ def test_gateway_skills_mode_commands_and_media_attachments(tmp_path):
 
     ChannelConfig(data_dir / "channels.json").save(
         "telegram",
-        {"token": "tok", "allowed_users": ["10"], "allowed_chats": [], "project": str(proj), "mode": "ask", "enabled": True},
+        {"token": "tok", "allowed_users": ["10"], "allowed_chats": [], "project": str(proj), "mode": "assistant", "enabled": True},
         {"telegram": {}},
     )
     gw = Gateway(data_dir)
@@ -464,7 +464,13 @@ def test_gateway_skills_mode_commands_and_media_attachments(tmp_path):
     gw.store.claim_delivery(out1["id"])
     gw.store.delivery(out1["id"], "sent")
 
-    # 2. /mode command over gateway
+    # 2. /mode command over gateway (downgrade and restore within configured channel ceiling)
+    gw.receive("telegram", "100", "2b", [Inbound("telegram", "100", "10", "10", "2a", "/mode ask")])
+    gw.process(gw.store.next())
+    out_ask = gw.store.outbox()[0]
+    gw.store.claim_delivery(out_ask["id"])
+    gw.store.delivery(out_ask["id"], "sent")
+
     e_mode = Inbound("telegram", "100", "10", "10", "2", "/mode assistant")
     gw.receive("telegram", "100", "3", [e_mode])
     gw.process(gw.store.next())

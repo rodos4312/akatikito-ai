@@ -336,7 +336,7 @@ def check_subagents_runtime(doc, make_item) -> dict[str, Any]:
             fixable=False,
             meta={"token_limit": per_tok, "total_token_limit": tot_tok, "workers": eff_workers, "code_engine_mode": ce_mode, "missing_keys": missing_keys},
         )
-    if ce_mode == "advanced" and not fast_ask:
+    if raw and ce_mode == "advanced" and not fast_ask:
         return make_item(
             "subagents_runtime",
             "Βοηθοί agent & Code Engine",

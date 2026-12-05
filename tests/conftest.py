@@ -77,6 +77,7 @@ def isolate_app_data(monkeypatch, tmp_path_factory):
 @pytest.fixture(autouse=True)
 def no_unrecoverable_commands(monkeypatch):
     """Hard safety net: tests must never execute hardline destructive shell commands."""
+    import functools
     import subprocess
     from akatikito.command_danger import is_hardline_dangerous
 
@@ -89,10 +90,12 @@ def no_unrecoverable_commands(monkeypatch):
         if reason:
             raise RuntimeError(f"Blocked unrecoverable test command: {reason}")
 
+    @functools.wraps(orig_popen)
     def guarded_popen(args, *a, **kw):
         _guard_cmd(args)
         return orig_popen(args, *a, **kw)
 
+    @functools.wraps(orig_run)
     def guarded_run(args, *a, **kw):
         _guard_cmd(args)
         return orig_run(args, *a, **kw)

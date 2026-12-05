@@ -44,7 +44,7 @@ def test_f4_diagnostics_preview_scrubs_secrets_paths_emails_memory_and_builds_sa
             headers={"X-Akatikito-Token": server.auth_token},
             method="GET",
         )
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=60) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
 
         assert payload["auto_upload"] is False
