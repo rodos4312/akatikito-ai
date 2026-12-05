@@ -293,9 +293,9 @@ def _route_missing_key(raw: dict[str, Any], prefix: str) -> str:
 
 
 def _read_code_engine_cfg(raw: dict[str, Any], default_workers: int) -> tuple[str, int]:
-    mode = str(raw.get("code_engine_mode", "classic") or "classic").strip().casefold()
+    mode = str(raw.get("code_engine_mode", "advanced") or "advanced").strip().casefold()
     if mode not in ("classic", "advanced"):
-        mode = "classic"
+        mode = "advanced"
     try:
         ce_w = max(1, min(3, int(raw.get("code_engine_workers", default_workers) or default_workers)))
     except (TypeError, ValueError):

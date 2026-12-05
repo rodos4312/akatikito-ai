@@ -192,6 +192,23 @@ _UNIFIED_ALIAS_DOCS: dict[str, tuple[str, dict[str, Any]]] = {
         "Δημιουργία ή επιδιόρθωση skill (action='propose'|'patch').",
         {"type": "object", "properties": {"action": {"type": "string"}, "name": {"type": "string"}}},
     ),
+    "delegate_task": (
+        "Ενοποιημένη ανάθεση Meu (single goal/workload/write_paths, tasks=[...], ή project_id/action για coordinate_project).",
+        {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string"},
+                "task": {"type": "string"},
+                "tasks": {"type": "array"},
+                "workload": {"type": "string", "enum": ["routine", "web", "standard", "complex", "vision"]},
+                "write_paths": {"type": "array", "items": {"type": "string"}},
+                "acceptance": {"type": "string"},
+                "tool_access": {"type": "string", "enum": ["inherit", "files_only", "full", "readonly"]},
+                "action": {"type": "string"},
+                "project_id": {"type": "string"},
+            },
+        },
+    ),
 }
 
 
@@ -384,6 +401,34 @@ def _resolve_memory_alias(forwarded: dict[str, Any]) -> tuple[str, dict[str, Any
     return actions.get(action, "list_memory"), forwarded
 
 
+def _resolve_delegate_alias(forwarded: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    if "action" in forwarded or "project_id" in forwarded:
+        return "coordinate_project", forwarded
+    if isinstance(forwarded.get("tasks"), list):
+        norm_tasks = []
+        for item in forwarded["tasks"]:
+            if not isinstance(item, dict):
+                norm_tasks.append(item)
+                continue
+            row = dict(item)
+            if "goal" in row and "task" not in row:
+                row["task"] = row.pop("goal")
+            if "write_paths" in row and "files" not in row:
+                row["files"] = row.pop("write_paths")
+            norm_tasks.append(row)
+        return "run_subtasks", {"tasks": norm_tasks}
+    task = _first_str(forwarded, "task", "goal")
+    files = forwarded.get("files") if "files" in forwarded else forwarded.get("write_paths")
+    mode = _first_str(forwarded, "mode") or ("code" if files else "ask")
+    out: dict[str, Any] = {"task": task, "mode": mode}
+    if files is not None:
+        out["declared_files"] = files
+    for opt in ("workload", "tool_access", "acceptance", "context", "max_steps"):
+        if opt in forwarded and forwarded[opt] is not None:
+            out[opt] = forwarded[opt]
+    return "run_subtask", out
+
+
 def resolve_tool_alias(name: str, args: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
     """Map unified MEU-style tool aliases (+ action) to canonical registered tool names."""
     clean_name = str(name or "").strip()
@@ -392,6 +437,8 @@ def resolve_tool_alias(name: str, args: dict[str, Any] | None = None) -> tuple[s
         return _resolve_search_files_alias(forwarded)
     if clean_name == "memory":
         return _resolve_memory_alias(forwarded)
+    if clean_name == "delegate_task":
+        return _resolve_delegate_alias(forwarded)
     if clean_name in _DIRECT_ALIAS_TABLE:
         return _DIRECT_ALIAS_TABLE[clean_name], forwarded
     entry = _ACTION_ALIAS_TABLE.get(clean_name)

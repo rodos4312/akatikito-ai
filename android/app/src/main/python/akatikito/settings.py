@@ -156,9 +156,9 @@ class Settings:
     smart_model: str = ""
     fallback_provider: str = ""
     fallback_model: str = ""
-    code_engine_mode: str = "classic"
+    code_engine_mode: str = "advanced"
     reasoning_effort: str = ""
-    code_engine_workers: int = 2
+    code_engine_workers: int = 3
     max_steps: int = DEFAULT_MAX_STEPS
     max_steps_ceiling: int = DEFAULT_MAX_STEPS_CEILING
     turn_budget_seconds: int = DEFAULT_TURN_BUDGET_SECONDS

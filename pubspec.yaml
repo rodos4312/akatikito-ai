@@ -1,7 +1,7 @@
 name: akatikito_mobile
 description: Akatikito Mobile — 100% clean-room Flutter Android app with embedded Python Akatikito core (Chaquopy), PC Companion Login, and APK Studio.
 publish_to: 'none'
-version: 2.10.0+39
+version: 2.11.0+40
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

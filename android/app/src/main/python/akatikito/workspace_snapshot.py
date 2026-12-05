@@ -26,6 +26,26 @@ _JS_LOCKS = (
 _VERIFY_TARGETS = ("test", "tests", "lint", "typecheck", "check", "build")
 _MAX_READ_BYTES = 128 * 1024
 _MAX_VERIFY = 6
+_CODE_LANG_MAP = {
+    ".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
+    ".jsx": "JavaScript", ".mq5": "MQL5", ".mq4": "MQL4", ".mqh": "MQL", ".dart": "Dart",
+    ".rs": "Rust", ".go": "Go", ".java": "Java", ".kt": "Kotlin", ".cpp": "C++", ".c": "C", ".cs": "C#",
+}
+
+
+def _detect_code_languages(root: Path) -> list[str]:
+    langs: list[str] = []
+    try:
+        entries = sorted(root.iterdir(), key=lambda p: p.name.casefold())
+    except OSError:
+        return langs
+    for entry in entries[:200]:
+        if entry.name.startswith(".") or not entry.is_file():
+            continue
+        lang = _CODE_LANG_MAP.get(entry.suffix.casefold())
+        if lang and lang not in langs:
+            langs.append(lang)
+    return langs[:5]
 
 
 def _read_small(path: Path) -> str:
@@ -95,6 +115,7 @@ def detect_project_facts(root: Path) -> dict[str, Any]:
     return {
         "manifests": manifests[:6],
         "package_managers": pms,
+        "languages": _detect_code_languages(root),
         "verify_commands": list(dict.fromkeys(verify))[:_MAX_VERIFY],
     }
 
@@ -109,7 +130,7 @@ def build_workspace_snapshot(root: Path) -> str:
         return ""
     facts = detect_project_facts(resolved)
     branch = _git_branch(resolved)
-    if not branch and not facts["manifests"] and not facts["verify_commands"]:
+    if not branch and not facts["manifests"] and not facts["languages"] and not facts["verify_commands"]:
         return ""
     lines = ["Workspace snapshot (έναρξη session):"]
     if branch:
@@ -117,6 +138,8 @@ def build_workspace_snapshot(root: Path) -> str:
     if facts["manifests"]:
         pm_note = f" ({'/'.join(facts['package_managers'])})" if facts["package_managers"] else ""
         lines.append(f"- Stack: {', '.join(facts['manifests'])}{pm_note}")
+    if facts["languages"]:
+        lines.append(f"- Code: {', '.join(facts['languages'])}")
     if facts["verify_commands"]:
         lines.append(f"- Verify: {'; '.join(facts['verify_commands'])}")
     return "\n".join(lines)
