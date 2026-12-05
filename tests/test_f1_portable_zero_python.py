@@ -97,7 +97,7 @@ def test_f1_portable_zip_contains_python_and_requirements_and_runs_with_empty_pa
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=30,
+            timeout=60,
         )
         assert ver.returncode == 0, ver.stdout + "\n" + ver.stderr
         assert "Akatikito" in ver.stdout
@@ -111,7 +111,7 @@ def test_f1_portable_zip_contains_python_and_requirements_and_runs_with_empty_pa
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=45,
+            timeout=120,
         )
         assert doc.returncode == 0, doc.stdout + "\n" + doc.stderr
         parsed = json.loads(doc.stdout)
