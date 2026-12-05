@@ -125,10 +125,24 @@ def _last_task_diff(agent) -> str:
 
 
 def expand_prompt_slash_command(text: str, agent=None) -> tuple[str, bool]:
-    """Expand prompt-driven slash commands (e.g. /review) into structured briefs.
+    """Expand prompt-driven slash commands (/review, /goal) into structured briefs.
 
     Returns (expanded_text, matched).
     """
+    from .goal_runner import parse_goal_command
+
+    goal_req = parse_goal_command(text)
+    if goal_req and goal_req.get("goal"):
+        if goal_req["verify"] and agent is not None and getattr(agent, "config", None) is not None:
+            agent.config.verify_command = goal_req["verify"]
+        verify_cmd = goal_req["verify"] or str(getattr(getattr(agent, "config", None), "verify_command", "") or "").strip()
+        v_note = (
+            f"\nΥποχρεωτικό verification gate πριν ολοκληρώσεις: `{verify_cmd}`."
+            if verify_cmd
+            else "\nΕπαλήθευσε το τελικό αποτέλεσμα με πραγματικό έλεγχο πριν ολοκληρώσεις."
+        )
+        return f"[ΑΥΤΟΝΟΜΟΣ ΣΤΟΧΟΣ /goal] {goal_req['goal']}{v_note}", True
+
     m_rev = _REVIEW_RE.match(str(text or ""))
     if not m_rev:
         return text, False

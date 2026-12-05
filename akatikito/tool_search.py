@@ -40,8 +40,12 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     ),
     (
         ("github", "repo", "issue", "clone", "είδησ", "ειδησ", "news", "youtube", "βίντεο", "βιντεο",
-         "browser", "chromium", "screenshot", "σελίδ", "σελιδ", "selid"),
-        ("github_search", "github_read", "github_issues", "github_clone", "web_news", "youtube_transcript", "browser_fetch"),
+         "browser", "chromium", "screenshot", "σελίδ", "σελιδ", "selid", "login", "vault", "φόρμ", "φορμ"),
+        ("github_search", "github_read", "github_issues", "github_clone", "web_news", "youtube_transcript", "browser_fetch", "browser_session", "browser_vault"),
+    ),
+    (
+        ("tts", "speech", "audio", "φωνή", "φωνη", "foni", "ομιλ", "εκφών", "ηχητ"),
+        ("text_to_speech",),
     ),
     (
         ("commit", "pr ", "pull request", "git", "ιστορικ"),
