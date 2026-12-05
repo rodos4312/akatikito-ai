@@ -24,7 +24,7 @@ from pathlib import Path
 
 MAX_MOBILE_UPLOAD_BYTES = 250 * 1024 * 1024  # 250 MiB (supports APKs, ZIPs, videos, docs)
 STREAM_CHUNK_BYTES = 64 * 1024
-DEFAULT_MOBILE_PORT = 18765
+DEFAULT_MOBILE_PORT = 39475
 SESSION_TTL_SECONDS = 30 * 86400  # 30 days persistent pairing
 
 
@@ -267,8 +267,10 @@ class MobileBridge:
             handler = self._make_handler()
             req_port = int(port or 0)
             if req_port == 0 and host != "127.0.0.1":
+                env_port = str(os.environ.get("AKATIKITO_MOBILE_PORT") or "").strip()
+                target_port = int(env_port) if env_port.isdigit() and 1 <= int(env_port) <= 65535 else DEFAULT_MOBILE_PORT
                 try:
-                    server = _ReusableThreadingHTTPServer((host, DEFAULT_MOBILE_PORT), handler)
+                    server = _ReusableThreadingHTTPServer((host, target_port), handler)
                 except OSError:
                     server = _ReusableThreadingHTTPServer((host, 0), handler)
             else:

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 def test_mobile_bridge_pairing_login_and_auth(tmp_path):
     from akatikito.app_api import AppState
-    from akatikito.mobile_bridge import MobileBridge
+    from akatikito.mobile_bridge import DEFAULT_MOBILE_PORT, MobileBridge
 
+    assert DEFAULT_MOBILE_PORT == 39475
     state = AppState()
     state.mobile_bridge = MobileBridge(state, store_path=tmp_path / "mobile_bridge.json")
     assert state.mobile_bridge.active is False
