@@ -746,10 +746,14 @@ def make_handler(state: AppState) -> type:
     return Handler
 
 
+DEFAULT_UI_PORT = 39476
+
+
 def start_server(state: AppState) -> tuple[str, ThreadingHTTPServer]:
-    """Ανοίγει τοπικό server σε τυχαία ελεύθερη πόρτα (μόνο localhost), με προαιρετικό AKATIKITO_API_PORT."""
-    env_port = "" if os.environ.get("PYTEST_CURRENT_TEST") else str(os.environ.get("AKATIKITO_API_PORT") or "").strip()
-    preferred = int(env_port) if env_port.isdigit() and 1 <= int(env_port) <= 65535 else 0
+    """Ανοίγει τοπικό server στην πόρτα 39476 (ή AKATIKITO_API_PORT / τυχαία σε tests), μόνο localhost."""
+    in_test = bool(os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("AKATIKITO_TESTING") == "1")
+    env_port = "" if in_test else str(os.environ.get("AKATIKITO_API_PORT") or "").strip()
+    preferred = int(env_port) if env_port.isdigit() and 1 <= int(env_port) <= 65535 else (0 if in_test else DEFAULT_UI_PORT)
     try:
         server = ThreadingHTTPServer(("127.0.0.1", preferred), make_handler(state))
     except OSError:
