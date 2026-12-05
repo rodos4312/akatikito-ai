@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -746,8 +747,13 @@ def make_handler(state: AppState) -> type:
 
 
 def start_server(state: AppState) -> tuple[str, ThreadingHTTPServer]:
-    """Ανοίγει τοπικό server σε τυχαία ελεύθερη πόρτα (μόνο localhost)."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
+    """Ανοίγει τοπικό server σε τυχαία ελεύθερη πόρτα (μόνο localhost), με προαιρετικό AKATIKITO_API_PORT."""
+    env_port = "" if os.environ.get("PYTEST_CURRENT_TEST") else str(os.environ.get("AKATIKITO_API_PORT") or "").strip()
+    preferred = int(env_port) if env_port.isdigit() and 1 <= int(env_port) <= 65535 else 0
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", preferred), make_handler(state))
+    except OSError:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
     url = f"http://127.0.0.1:{server.server_address[1]}"
     setattr(state, "server_url", url)  # το χρειάζονται τα endpoints που ανοίγουν σελίδες στον browser
     server.auth_token = secrets.token_urlsafe(32)
