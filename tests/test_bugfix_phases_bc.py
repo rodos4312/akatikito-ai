@@ -51,11 +51,15 @@ def test_b4_send_busy_lock_prevents_concurrent_turns(tmp_path, monkeypatch):
     for _ in range(50):
         started_turns = []
         gate = threading.Event()
+        turn_done = threading.Event()
 
         def fake_turn(st, *_a, **_k):
-            started_turns.append(1)
-            gate.wait(0.2)
-            st.busy = False
+            try:
+                started_turns.append(1)
+                gate.wait(5.0)
+            finally:
+                st.busy = False
+                turn_done.set()
 
         monkeypatch.setattr(session_runner, "run_chat_turn", fake_turn)
         state.busy = False
@@ -72,9 +76,11 @@ def test_b4_send_busy_lock_prevents_concurrent_turns(tmp_path, monkeypatch):
         t2 = threading.Thread(target=worker, args=(2,))
         t1.start()
         t2.start()
-        t1.join(timeout=2)
-        t2.join(timeout=2)
+        t1.join(timeout=5)
+        t2.join(timeout=5)
         gate.set()
+        if started_turns:
+            turn_done.wait(timeout=5)
         assert len(started_turns) == 1, f"expected 1 turn, got {len(started_turns)} ({results})"
         assert any(r.get("queued") or r.get("error") for r in results)
 
