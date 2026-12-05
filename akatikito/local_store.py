@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import stat
-import threading
 import uuid
 
 from .process_lock import FileLock

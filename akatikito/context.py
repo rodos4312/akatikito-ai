@@ -5,7 +5,6 @@ import hashlib
 import json
 import re
 import threading
-from pathlib import Path
 
 ALLOWED = {"role", "content", "tool_calls", "tool_call_id", "name", "reasoning_content", "reasoning_details"}
 INTERNAL = ("[ΑΥΤΟΜΑΤΟΣ ΕΛΕΓΧΟΣ]", "[ΑΠΟΤΥΧΙΑ ΕΛΕΓΧΟΥ", "[Η ΕΡΓΑΣΙΑ ΣΥΝΕΧΙΖΕΤΑΙ]", "[ΕΚΚΡΕΜΗΣ ΑΠΟΤΥΧΙΑ]", "[Αυτόματη διόρθωση]")

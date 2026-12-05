@@ -7,7 +7,6 @@ import time
 import uuid
 
 
-from .command_policy import command_risk
 
 DENIAL_BREAKER_LIMIT = 3
 DENIAL_BREAKER_ADDENDUM = (

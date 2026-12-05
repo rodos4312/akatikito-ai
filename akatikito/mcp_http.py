@@ -30,7 +30,7 @@ def endpoint(config):
         parts=urlsplit(value)
         if parts.scheme not in ('http','https') or not parts.hostname or parts.username or parts.password or parts.fragment or parts.query:
             raise ValueError()
-        port=parts.port
+        _ = parts.port
         local=parts.hostname.casefold()=='localhost'
         try:local=local or ipaddress.ip_address(parts.hostname).is_loopback
         except ValueError:pass

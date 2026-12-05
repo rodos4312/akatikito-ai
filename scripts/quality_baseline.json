@@ -95,7 +95,6 @@
     "akatikito/tool_plugins.py": 1,
     "akatikito/tools.py": 9,
     "akatikito/verification.py": 1,
-    "tests/_check_connect.py": 1,
     "tests/test_active_context_budget.py": 1,
     "tests/test_agenda.py": 1,
     "tests/test_candidate_audit.py": 1,

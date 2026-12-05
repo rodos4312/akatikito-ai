@@ -1,7 +1,6 @@
 """Trusted local checks: run actual test scripts, with all outputs isolated on D:."""
 from __future__ import annotations
 import ast
-import json
 import os
 import shutil
 import subprocess

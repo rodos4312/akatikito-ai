@@ -197,28 +197,22 @@ _ORIG_PINNED = PinnedConnection
 
 
 def web_fetch(ws,url,start_char=0,max_chars=8000):
+    from . import web_search_keyless as keyless
     from .web_cache import WEB_FETCH_CACHE
 
     start=_integer(start_char,0,0,MAX_BYTES);length=_integer(max_chars,8000,100,12000)
     clean_url = str(url or '').strip()
-    cache_key = (clean_url, _get, PinnedConnection)
-    disk_key = f'fetch:{clean_url}' if (_get is _ORIG_GET and PinnedConnection is _ORIG_PINNED and clean_url) else None
-    def _fetch_page():
-        response=_get(url);kind=response.headers.get('content-type','').lower()
-        if kind.startswith(('image/','audio/','video/')) or 'application/pdf' in kind:
-            raise NetworkError('Ο πόρος δεν είναι σελίδα κειμένου ή πηγαίος κώδικας.')
-        raw_html=_decode(response.data,kind)
-        body=raw_html
-        if 'html' in kind:
-            parser=TextParser();parser.feed(raw_html);body=''.join(parser.parts)
-            body=re.sub(r'[ \t]+',' ',body);body=re.sub(r'\n\s*\n+', '\n\n',body).strip()
-            if len(body)<80 and ('<script' in raw_html.lower() or 'id="root"' in raw_html.lower() or 'id="app"' in raw_html.lower()):
-                body+=(
-                    '\n[💡 Η σελίδα φαίνεται να απαιτεί εκτέλεση JavaScript. '
-                    'Κάλεσε browser_fetch(url=...) για ανάγνωση μέσω του ενσωματωμένου Chromium.]'
-                )
-        return response.url, body
-    final_url, text = WEB_FETCH_CACHE.get_or_fetch(cache_key, _fetch_page, disk_key=disk_key)[0]
+    is_live = _get is _ORIG_GET and PinnedConnection is _ORIG_PINNED and not keyless._post_is_patched()
+    cache_key = (clean_url, _get, PinnedConnection, keyless._post_json)
+    disk_key = f'fetch:{clean_url}' if (is_live and clean_url) else None
+    final_url, text = WEB_FETCH_CACHE.get_or_fetch(
+        cache_key,
+        lambda: keyless.fetch_page_with_fallback(
+            url, get_fn=_get, orig_get=_ORIG_GET, pinned_cls=PinnedConnection,
+            orig_pinned=_ORIG_PINNED, decode_fn=_decode, parser_cls=TextParser,
+        ),
+        disk_key=disk_key,
+    )[0]
     end=min(len(text),start+length)
     if start>len(text):raise NetworkError('Το start_char είναι πέρα από το τέλος του κειμένου.')
     next_pos=end if end<len(text) else None

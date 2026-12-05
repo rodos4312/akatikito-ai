@@ -89,14 +89,6 @@ def blocked_tools(settings) -> set[str]:
     }
 
 
-def filter_tools(settings, tools: list[dict]) -> list[dict]:
-    """Remove tool specs belonging to disabled Advanced features."""
-    blocked = blocked_tools(settings)
-    if not blocked:
-        return list(tools)
-    return [t for t in tools if t.get("function", {}).get("name") not in blocked]
-
-
 def route_denial(settings, path: str) -> str | None:
     """Return a clear Greek 403 message if `path` belongs to a disabled Advanced feature."""
     for feat in FEATURES.values():

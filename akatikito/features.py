@@ -120,7 +120,6 @@ def read_document(ws,path,start=0,length=12000):
                 for row in sheet.iter_rows(values_only=True): add(' | '.join('' if c is None else str(c) for c in row))
         finally: book.close()
     elif suffix=='.csv':
-        from .tools import _decode
         for row in csv.reader(io.StringIO(decode_attachment(target.read_bytes()))): add(' | '.join(row))
     else: raise ValueError('Υποστηρίζονται PDF, DOCX, XLSX και CSV.')
     text=output.getvalue()
@@ -388,13 +387,6 @@ def create_excel_sheet(ws,path,rows,sheet_name='Δεδομένα',headers=None,e
 from .pdf_fallback import _find_unicode_ttf, _parse_ttf, _render_fallback_pdf_bytes  # noqa: F401
 
 
-def _write_fallback_pdf(target, title, paragraphs, table):
-    pdf_bytes = _render_fallback_pdf_bytes(title, paragraphs, table)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with open(target, "wb") as f:
-        f.write(pdf_bytes)
-
-
 def create_pdf_document(ws, path, title='', paragraphs=None, table=None, expected_sha256=''):
     import html as html_lib
     from .tools import _protect_live_source
@@ -467,7 +459,7 @@ def create_pdf_document(ws, path, title='', paragraphs=None, table=None, expecte
     return f'ΕΓΙΝΕ: δημιουργήθηκε το έγγραφο PDF {ws.relative(target)}'
 
 
-from .repo_map import RepoMap
+from .repo_map import RepoMap  # noqa: F401
 from .tool_plugins import BUILTIN_TOOL_PLUGINS
 from .organization_tools import SPECS as ORG_SPECS, HANDLERS as ORG_HANDLERS
 from .clarify import CLARIFY_SPECS, CLARIFY_HANDLERS

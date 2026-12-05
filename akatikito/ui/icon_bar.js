@@ -124,15 +124,6 @@
     });
   }
 
-  function firstPage(listing) {
-    var pages = htmlEntries(listing);
-    var index = pages.filter(function (item) {
-      return /(^|\/)index\.html?$/i.test(String(item.path || item.name || ''));
-    })[0];
-    var chosen = index || pages[0];
-    return chosen ? String(chosen.path || chosen.name) : null;
-  }
-
   function subfolders(listing) {
     var entries = (listing && Array.isArray(listing.entries)) ? listing.entries : [];
     return entries.filter(function (item) {

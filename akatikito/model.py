@@ -556,14 +556,6 @@ PROVIDER_HINTS: dict[str, str] = {
 }
 
 
-def _positive_limit(value) -> int:
-    try:
-        result=int(value)
-        return result if 0 < result <= 10000000 else 0
-    except (ValueError,TypeError,OverflowError):
-        return 0
-
-
 def _models_cache_path() -> Path:
     path = Path(__file__).resolve().parents[1] / "data" / "cache" / "models.json"
     path.parent.mkdir(parents=True, exist_ok=True)

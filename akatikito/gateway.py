@@ -1,6 +1,6 @@
 """Detached channel gateway: ingress -> durable admission -> isolated agent -> delivery."""
 from __future__ import annotations
-import copy,json,secrets,threading,time,hashlib
+import copy,json,secrets,threading,hashlib
 from dataclasses import replace
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer

@@ -131,12 +131,12 @@ def _scenario_hardened_git_diff(root: Path) -> str:
     from .git_tools import git_status_diff
     from .workspace import Workspace
 
-    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.email", "eval@example.com"], cwd=root, check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Eval"], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True, timeout=30)
+    subprocess.run(["git", "config", "user.email", "eval@example.com"], cwd=root, check=True, capture_output=True, timeout=30)
+    subprocess.run(["git", "config", "user.name", "Eval"], cwd=root, check=True, capture_output=True, timeout=30)
     (root / "note.txt").write_text("v1\n", encoding="utf-8")
-    subprocess.run(["git", "add", "note.txt"], cwd=root, check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "init"], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "add", "note.txt"], cwd=root, check=True, capture_output=True, timeout=30)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=root, check=True, capture_output=True, timeout=30)
     (root / "note.txt").write_text("v2\n", encoding="utf-8")
     diff = git_status_diff(Workspace(root))
     assert "[Git Status]" in diff and "+v2" in diff

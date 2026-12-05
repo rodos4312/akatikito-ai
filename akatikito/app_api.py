@@ -6,17 +6,11 @@
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 import time
-import uuid
-import secrets
-from .api_security import request_allowed, endpoint_identity, MAX_BODY
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from .api_security import endpoint_identity
 from pathlib import Path
 
-from . import memory as global_memory
 from . import modes, plan_gate
 from .config import Config
 from .model import PROVIDER_HINTS, PROVIDER_MODELS, PROVIDERS, list_models
@@ -717,13 +711,18 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             self.mobile_bridge.stop()
 
     def mcp_connect(self,name):
-        if self.busy or not self.agent:return {'error':'Συνδέσου και ολοκλήρωσε την εργασία.'}
-        self.busy=True
+        with self._lock:
+            if self.busy or not self.agent:
+                return {'error':'Συνδέσου και ολοκλήρωσε την εργασία.'}
+            self.busy=True
+            self.stop_flag=False
         def run():
             try:self.mcp.connect(name,lambda details:self.approvals.request(self.agent.ws.root,'mcp_connect',details,'dangerous',stopped=lambda:self.stop_flag),stopped=lambda:self.stop_flag)
             except Exception as exc:self.error=str(exc);self.push('fatal',text=str(exc))
-            finally:self.busy=False;self.push('done')
-        self.stop_flag=False;threading.Thread(target=run,daemon=True).start();return {'ok':True}
+            finally:
+                with self._lock:self.busy=False
+                self.push('done')
+        threading.Thread(target=run,daemon=True).start();return {'ok':True}
 
     def mcp_status(self):
         try:

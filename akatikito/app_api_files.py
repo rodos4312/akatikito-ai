@@ -1,10 +1,7 @@
 """Project files, checkpoints, routines, audit view, OS open, and polling methods extracted from app_api.py."""
 from __future__ import annotations
 
-import json
 import os
-import threading
-import time
 from pathlib import Path
 
 

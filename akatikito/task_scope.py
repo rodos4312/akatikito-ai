@@ -73,12 +73,6 @@ def extend_scope_from_plan(agent: Any, plan_files: list[str] | tuple[str, ...] |
     return scopes
 
 
-def reset_task_scope(agent: Any) -> None:
-    """Clear locked task scope when starting a new session."""
-    agent._task_scope = None
-    agent._task_scopes = []
-
-
 def in_task_scope(path: str, scopes: list[str] | tuple[str, ...] | None) -> bool:
     """True if no scope is active or *path* belongs to one of *scopes*."""
     if not scopes:

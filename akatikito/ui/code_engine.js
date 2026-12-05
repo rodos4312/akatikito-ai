@@ -322,17 +322,6 @@
     return sel;
   }
 
-  function buildDatalist(id, items) {
-    const dl = el('datalist', { id });
-    const seen = new Set();
-    for (const m of items) {
-      if (!m || seen.has(m)) continue;
-      seen.add(m);
-      dl.appendChild(el('option', { value: m }));
-    }
-    return dl;
-  }
-
   function collectModelChoices(extra) {
     const list = [...extra];
     const pm = typeof window !== 'undefined' ? window.providerModels : null;

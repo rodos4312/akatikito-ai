@@ -35,7 +35,9 @@ _ASK_TOPIC_GROUPS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     (re.compile(r"(?:ειδησ|\bνεα\b|\bnews\b|επικαιρ|\brss\b|τι εγινε|σημερα|προσφατ)"),
      ("web_news",)),
     (re.compile(r"(?:https?://|\bbrowser\b|ιστοσελιδ|σελιδ|\bsite\b|\burl\b|\bspa\b|screenshot|δυναμικ|playwright)"),
-     ("browser_fetch",)),
+     ("browser_fetch", "vision_analyze")),
+    (re.compile(r"(?:εικον|\bimage\b|\bphoto\b|\bvision\b|φωτογραφ|διαγραμμ|ocr)"),
+     ("vision_analyze",)),
     (re.compile(r"(?:\d+\s*[\+\-\*\/%\^]\s*\d+|\bφπα\b|\bvat\b|υπολογισ|ποσο καν|μαθηματ|ποσοστ|ευρω|€|τιμη|κοστ|τιμολογ|αθροισ|μεσ[οη] ορ|\bcalc\b)"),
      ("calculate_expression",)),
     (re.compile(r"(?:\bcpu\b|\bram\b|δισκ|\bdisk\b|επεξεργαστ|διαγνωσ|\bgpu\b|υπολογιστ|συστημ|\bwindows\b)"),
@@ -189,7 +191,7 @@ for _mode in MODES.values():
     _mode['tools'] += [
         'read_document', 'search_documents', 'search_notes', 'email_summary',
         'list_reminders', 'update_todos', 'run_subtask', 'pin_context_file',
-        'list_memory', 'list_skills', 'search_past_sessions',
+        'list_memory', 'list_skills', 'search_past_sessions', 'vision_analyze',
     ]
 for _name in ('architect','code','debug','assistant'):
     MODES[_name]['tools'] += ['use_skill','run_subtasks','git_status_diff','file_operation_history','propose_memory','propose_skill','patch_skill','tool_search']

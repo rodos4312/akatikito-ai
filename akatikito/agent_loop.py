@@ -9,6 +9,7 @@ from . import last_work, modes, plan_gate, review_command, unfinished_reply
 from .agent_routing import apply_model_routing
 from .execution import mutation_paths
 from .intent import implementation_requested, normal, read_only
+from .model import ModelError
 from .revert import record_pre_task_backup as _record_pre_task_backup, revert_on_block as _revert_on_block
 from .pacing import append_note as _append_internal_nudge, is_test_file as _is_test_file, maybe_effort_nudge as _maybe_effort_nudge
 from .pacing import maybe_step_budget_nudge as _maybe_step_budget_nudge, note_green_check as _note_green_check
@@ -609,7 +610,6 @@ def _continue_truncated_text(agent, reply: dict, usage: dict, step: int) -> tupl
 
 
 def _call_model_with_recovery(agent, request, tools, step: int, attempted: set[str]):
-    from .model import ModelError
     from .turn_recovery import attempt_turn_recovery
 
     while True:
@@ -622,13 +622,11 @@ def _call_model_with_recovery(agent, request, tools, step: int, attempted: set[s
                 raise
             request, tools, early = _prepare_step_request(agent, step)
             if early is not None:
-                return {"content": early, "tool_calls": []}, {}
+                return {"content": early, "tool_calls": [], "_early_aborted": True}, {}
 
 
 def _grace_final_summary(agent, step: int) -> str | None:
     """Give the model one final tool-free grace call on step-limit exhaustion for a clean summary."""
-    from .model import ModelError
-
     limit = _current_step_limit(agent)
     if limit < 5 or agent._stop or agent.repair.pending:
         return None
@@ -739,6 +737,12 @@ def _run_tool_batch(
             batch_new_result = True
     return dirty, batch_new_result
 
+def _finalize_step_limit(agent, effective_limit: int) -> str:
+    agent.events.emit("limit", steps=effective_limit)
+    if agent.repair.pending:
+        return agent._repair_report()
+    grace = _grace_final_summary(agent, effective_limit)
+    return grace if grace is not None else agent._progress_report(f"Έφτασα το όριο των {effective_limit} βημάτων.")
 
 def run_chat_turn(agent, text: str, internal: bool = False) -> str:
     from .tool_guardrails import ToolLoopGuardrails
@@ -768,6 +772,8 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
         if early is not None:
             return early
         reply, usage = _call_model_with_recovery(agent, request, tools, step, recovery_attempted)
+        if reply.get("_early_aborted"):
+            return str(reply.get("content") or "")
         calls, content, stopped = _record_model_reply(agent, reply, usage, step)
         if stopped:
             return agent._stopped_report()
@@ -790,10 +796,4 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
         stalled_msg = _check_no_progress(agent, step, last_progress_step, recent_tools)
         if stalled_msg is not None:
             return stalled_msg
-    agent.events.emit("limit", steps=effective_limit)
-    if agent.repair.pending:
-        return agent._repair_report()
-    grace = _grace_final_summary(agent, effective_limit)
-    if grace is not None:
-        return grace
-    return agent._progress_report(f"Έφτασα το όριο των {effective_limit} βημάτων.")
+    return _finalize_step_limit(agent, effective_limit)

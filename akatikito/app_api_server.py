@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .api_security import MAX_BODY, endpoint_identity, request_allowed
+from .api_security import MAX_BODY, request_allowed
 
 if TYPE_CHECKING:
     from .app_api import AppState
@@ -50,9 +50,11 @@ def _post_mcp_oauth_login(state: AppState, d: dict) -> dict:
     import threading
 
     name = str(d.get("name") or "").strip()
-    if state.busy or not state.agent:
-        return {"error": "Συνδέσου και ολοκλήρωσε την τρέχουσα εργασία πριν το OAuth login."}
-    state.busy = True
+    with state._lock:
+        if state.busy or not state.agent:
+            return {"error": "Συνδέσου και ολοκλήρωσε την τρέχουσα εργασία πριν το OAuth login."}
+        state.busy = True
+        state.stop_flag = False
 
     def _run() -> None:
         try:
@@ -72,10 +74,10 @@ def _post_mcp_oauth_login(state: AppState, d: dict) -> dict:
             state.error = str(exc)
             state.push("fatal", text=str(exc))
         finally:
-            state.busy = False
+            with state._lock:
+                state.busy = False
             state.push("done")
 
-    state.stop_flag = False
     threading.Thread(target=_run, daemon=True, name="akatikito-mcp-oauth-ui").start()
     return {"ok": True}
 

@@ -12,7 +12,7 @@ EXPECTED_READ = {
     "browser_fetch", "git_status_diff", "github_issues", "github_read", "github_search",
     "list_files", "list_memory", "list_reminders", "list_skills", "read_document",
     "read_file", "search_in_file", "search_past_sessions", "search_project",
-    "web_fetch", "web_news", "web_search", "youtube_transcript",
+    "vision_analyze", "web_fetch", "web_news", "web_search", "youtube_transcript",
 }
 EXPECTED_ACTION = {
     "add_reminder", "create_excel_sheet", "create_pdf_document",
@@ -25,7 +25,7 @@ EXPECTED_PARALLEL = {
     "browser_fetch", "file_operation_history", "find_references", "find_relevant_files",
     "github_issues", "github_read", "github_search", "lint_check", "list_files",
     "read_file", "read_symbol", "search_documents", "search_in_file", "search_project",
-    "smoke_check", "web_fetch", "web_news", "web_search", "youtube_transcript",
+    "smoke_check", "vision_analyze", "web_fetch", "web_news", "web_search", "youtube_transcript",
 }
 
 

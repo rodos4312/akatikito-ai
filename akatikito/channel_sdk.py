@@ -2,7 +2,6 @@
 from __future__ import annotations
 from dataclasses import dataclass,asdict
 import json
-from urllib.parse import urlparse
 import httpx
 
 @dataclass(frozen=True)
@@ -46,7 +45,7 @@ class HTTP:
             if response.status_code==429:raise RetryAfter(body.get('retry_after',body.get('parameters',{}).get('retry_after',2)))
             if response.status_code>=300:raise ChannelError('Η υπηρεσία απέρριψε το αίτημα (HTTP '+str(response.status_code)+').')
             return body
-        except (httpx.HTTPError,ValueError) as exc:
+        except (httpx.HTTPError,ValueError):
             # Never expose a token-bearing URL, request headers or response body.
             raise ChannelError('Αποτυχία επικοινωνίας με την υπηρεσία.') from None
     def close(self):self.client.close()
