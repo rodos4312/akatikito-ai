@@ -2,11 +2,23 @@
 from __future__ import annotations
 
 
-def test_mobile_bridge_pairing_login_and_auth(tmp_path):
+def test_mobile_bridge_pairing_login_and_auth(tmp_path, monkeypatch):
     from akatikito.app_api import AppState
+    from akatikito.app_api_server import DEFAULT_UI_PORT, start_server
     from akatikito.mobile_bridge import DEFAULT_MOBILE_PORT, MobileBridge
 
     assert DEFAULT_MOBILE_PORT == 39475
+    assert DEFAULT_UI_PORT == 39476
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.delenv("AKATIKITO_TESTING", raising=False)
+    state_ui = AppState()
+    ui_url, ui_srv = start_server(state_ui)
+    try:
+        assert ui_srv.server_address[1] == 39476 and ui_url == "http://127.0.0.1:39476"
+    finally:
+        ui_srv.server_close()
+        state_ui.close()
+
     state = AppState()
     state.mobile_bridge = MobileBridge(state, store_path=tmp_path / "mobile_bridge.json")
     assert state.mobile_bridge.active is False
