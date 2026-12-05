@@ -476,6 +476,7 @@ def test_subtask_context_field_and_fast_model_routing_only_for_ask(tmp_path):
         fast_model="cheap-fast-model",
         fast_base_url="https://fast.example/v1",
         fast_api_key="fast-k",
+        code_engine_mode="classic",
     )
     # ask mode uses fast_model; code/debug strictly keep main model
     assert _resolve_child_route(ag, "ask") == ("cheap-fast-model", "https://fast.example/v1", "fast-k")

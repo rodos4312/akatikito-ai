@@ -87,8 +87,8 @@ class Config:
     auto_model_review: bool = False
     subtask_total_token_limit: int = 500000
     max_parallel_subtasks: int = 2
-    code_engine_mode: str = "classic"  # "classic" | "advanced" (Hybrid Architect + Fast Workers)
-    code_engine_workers: int = 2       # 1..3 parallel fast workers in advanced mode
+    code_engine_mode: str = "advanced"  # "classic" | "advanced" (Hybrid Architect + Fast Workers)
+    code_engine_workers: int = 3       # 1..3 parallel fast workers in advanced mode
     subtask_grace_seconds: float = 5.0
     supports_vision: bool = False
     checkpoints: bool = False  # Desktop enables it; library callers can opt in.

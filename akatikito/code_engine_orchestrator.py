@@ -76,9 +76,9 @@ def resolve_worker_route(parent: Any, mode: str, workload: str = "") -> tuple[st
     default_url = getattr(parent, "_default_base_url", cfg.base_url)
     default_key = getattr(parent, "_default_api_key", cfg.api_key)
     wl = str(workload or "").strip().casefold()
-    if wl == "complex":
+    if wl in ("complex", "review", "architect"):
         return _resolve_tier_route(cfg, "smart", default_model, default_url, default_key)
-    if wl == "routine":
+    if wl in ("routine", "vision", "web"):
         return _resolve_tier_route(cfg, "fast", default_model, default_url, default_key)
     if mode == "ask" or is_advanced_engine(cfg):
         return _resolve_tier_route(cfg, "fast", default_model, default_url, default_key)
@@ -156,8 +156,8 @@ def architect_prompt_block(config: Any, mode: str, child_depth: int = 0) -> str:
         f"  2. Coding Workers (έως {workers} παράλληλα με run_subtasks): μοίρασε ανεξάρτητα, μη-επικαλυπτόμενα αρχεία (`files=[...]`) "
         "με αυτοτελές brief στο `context`. Αν ένα αρχείο εξαρτάται από άλλο, τρέξ' τα σε 2 κύματα.\n"
         "  3. Επίβλεψη & Escalation: έλεγξε το Boomerang summary και το `syntax_ok` κάθε βοηθού. Αν ένας βοηθός αποτύχει, δώσε το πολύ 1 στοχευμένη διόρθωση ή ανάλαβε ο ίδιος.\n"
-        "  4. Independent Review & Verify: για αλλαγές 2+ αρχείων, στείλε 1 read-only Reviewer (`run_subtask`, `mode='ask'`) "
-        "να ελέγξει diff/edge-cases/ασφάλεια με φρέσκο context (verdict APPROVE / CHANGES_REQUIRED), τρέξε τα tests και μετά ολοκλήρωσε."
+        "  4. Verify & Complete: επαλήθευσε με tests/checks (χρησιμοποίησε AST `read_symbol`/`replace_symbol` σε μεγάλα αρχεία) "
+        "και απάντησε απευθείας καθαρά. Independent Review (`/review`) τρέχει μόνο όταν ζητηθεί ρητά ή με `auto_model_review`."
     )
 
 
