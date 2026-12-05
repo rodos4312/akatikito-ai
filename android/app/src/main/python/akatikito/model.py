@@ -64,6 +64,7 @@ class OpenAIModel:
 
     def __init__(self, config: Config) -> None:
         from urllib.parse import urlsplit
+        from .credential_pool import CREDENTIAL_POOL, resolve_pool_keys
 
         host = (urlsplit(config.base_url or "").hostname or "").lower()
         effective_key = config.api_key or ("local" if host in ("127.0.0.1", "localhost", "::1") else "")
@@ -77,14 +78,20 @@ class OpenAIModel:
 
         self.config = config
         self._active_stream = None
-        self._client = OpenAI(base_url=config.base_url, api_key=effective_key, max_retries=0)
+        self._key_pool = resolve_pool_keys(config, effective_key)
+        scope = f"{config.base_url or ''}|{config.model or ''}"
+        active_key = CREDENTIAL_POOL.pick(self._key_pool, scope) or (self._key_pool[0] if self._key_pool else effective_key)
+        self._active_api_key = active_key
+        self._client = OpenAI(base_url=config.base_url, api_key=active_key, max_retries=0)
         self._cooldown = RateLimitCooldown()
         self._empty_guard = EmptyResponseTracker()
 
     @property
     def preserves_tool_reasoning(self) -> bool:
-        # GLM requires its exact interleaved reasoning with tool results.
-        return "glm" in self.config.model.lower()
+        from .model_adapters import detect_protocol
+
+        # GLM and Anthropic native thinking require exact interleaved reasoning with tool results.
+        return "glm" in self.config.model.lower() or detect_protocol(self.config) == "anthropic"
 
     def _load_model_limits(self) -> tuple[int, int]:
         from .model_limits import resolve_cached_limits
@@ -124,9 +131,46 @@ class OpenAIModel:
         projected = copy.deepcopy(messages)
         for message in projected:
             if message.get("role") != "assistant" or not self.preserves_tool_reasoning:
-                for key in ("reasoning_content", "reasoning", "reasoning_details"):
+                for key in ("reasoning_content", "reasoning", "reasoning_details", "thinking_signature"):
                     message.pop(key, None)
         return projected
+
+    def _pool_scope(self) -> str:
+        return f"{self.config.base_url or ''}|{self.config.model or ''}"
+
+    def _rotate_pool_key(self, exc: Exception, rotated_count: list[int]) -> bool:
+        from .credential_pool import CREDENTIAL_POOL
+        from .model_retry import extract_retry_after, extract_status, is_hard_quota
+
+        pool = getattr(self, "_key_pool", [])
+        if len(pool) <= 1 or rotated_count[0] >= len(pool) - 1:
+            return False
+        next_key = CREDENTIAL_POOL.mark_failure(
+            pool, getattr(self, "_active_api_key", ""), self._pool_scope(),
+            status=extract_status(exc), hard_quota=is_hard_quota(exc), retry_after=extract_retry_after(exc),
+        )
+        if not next_key:
+            return False
+        rotated_count[0] += 1
+        self._active_api_key = next_key
+        from openai import OpenAI
+
+        self._client = OpenAI(base_url=self.config.base_url, api_key=next_key, max_retries=0)
+        return True
+
+    def _try_auto_recover(self, exc: Exception, max_attempts: int, retry_fn, should_stop):
+        from .credential_pool import auto_recover_schedule, is_auto_recover_eligible, sleep_auto_recover
+
+        if not is_auto_recover_eligible(exc):
+            return None
+        for delay in auto_recover_schedule(self.config, max_attempts):
+            sleep_auto_recover(_interruptible_wait, delay, should_stop)
+            try:
+                return retry_fn()
+            except Exception as next_exc:  # quality: allow BLE001 — επανεκκίνηση για οποιοδήποτε σφάλμα SDK/δικτύου παρόχου
+                if not is_auto_recover_eligible(next_exc):
+                    break
+        return None
 
     @staticmethod
     def _protocol_payload(choice):
@@ -285,6 +329,20 @@ class OpenAIModel:
                 return fb
         return reply, usage
 
+    def _chat_once(self, messages, tools, cache_key, kwargs, *, on_delta=None, on_reasoning=None):
+        from .model_adapters import detect_protocol, dispatch_native_adapter
+
+        proto = detect_protocol(self.config)
+        if proto != "openai":
+            return dispatch_native_adapter(
+                proto, self.config, self._active_api_key, messages, tools, on_delta=on_delta, on_reasoning=on_reasoning
+            )
+        response = self._client.chat.completions.create(**kwargs)
+        choice = response.choices[0].message
+        calls = [{"id": c.id, "name": c.function.name, "arguments": c.function.arguments} for c in (choice.tool_calls or [])]
+        reply = {"content": choice.content or "", "tool_calls": calls, "reasoning": self._reasoning_of(choice), **self._protocol_payload(choice)}
+        return reply, usage_of(response.usage)
+
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, cache_key: str | None = None
     ) -> tuple[dict, dict]:
@@ -300,20 +358,20 @@ class OpenAIModel:
         last_exc: Exception | None = None
         last_verdict = Verdict(False, False)
         max_attempts = max(1, int(self.config.model_retry_attempts))
-        for attempt in range(1, max_attempts + 1):
+        rotated = [0]
+        attempt = 0
+        while attempt < max_attempts:
             try:
-                response = self._client.chat.completions.create(**kwargs)
-                last_exc = None
-                break
+                reply, usage = self._chat_once(messages, tools, cache_key, kwargs)
+                return self._check_empty_and_fallback(reply, usage, lambda v: self._try_fallback_chat(messages, tools, cache_key, v))
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
+                if self._rotate_pool_key(exc, rotated):
+                    continue
+                attempt += 1
                 last_verdict = classify(
-                    extract_status(exc),
-                    exc,
-                    attempt,
-                    max_attempts=max_attempts,
-                    base_delay=self.config.model_retry_delay,
-                    backoff=self.config.model_retry_backoff,
+                    extract_status(exc), exc, attempt, max_attempts=max_attempts,
+                    base_delay=self.config.model_retry_delay, backoff=self.config.model_retry_backoff,
                     retry_after=extract_retry_after(exc),
                 )
                 if not last_verdict.retry:
@@ -321,23 +379,15 @@ class OpenAIModel:
                 if last_verdict.wait > 0:
                     _interruptible_wait(last_verdict.wait, getattr(self, "_should_stop", None))
 
-        if last_exc is not None:
-            fb_result = self._try_fallback_chat(messages, tools, cache_key, last_verdict)
-            if fb_result is not None:
-                self._maybe_arm_cooldown(last_exc)
-                return fb_result
-            prefix = f"{last_verdict.message} " if last_verdict.message else ""
-            raise ModelError(prefix + self._format_error(last_exc)) from last_exc
-        choice = response.choices[0].message
-        reasoning = self._reasoning_of(choice)
-        calls = [
-            {"id": call.id, "name": call.function.name, "arguments": call.function.arguments}
-            for call in (choice.tool_calls or [])
-        ]
-        # Ενιαίο token accounting με το streaming (usage_of)· None → μηδενικά.
-        reply = {"content": choice.content or "", "tool_calls": calls, "reasoning": reasoning, **self._protocol_payload(choice)}
-        usage = usage_of(response.usage)
-        return self._check_empty_and_fallback(reply, usage, lambda v: self._try_fallback_chat(messages, tools, cache_key, v))
+        fb_result = self._try_fallback_chat(messages, tools, cache_key, last_verdict)
+        if fb_result is not None:
+            self._maybe_arm_cooldown(last_exc)
+            return fb_result
+        recovered = self._try_auto_recover(last_exc, max_attempts, lambda: self._chat_once(messages, tools, cache_key, kwargs), getattr(self, "_should_stop", None))
+        if recovered is not None:
+            return recovered
+        prefix = f"{last_verdict.message} " if last_verdict.message else ""
+        raise ModelError(prefix + self._format_error(last_exc)) from last_exc
 
     def cancel_stream(self):
         stream = getattr(self, "_active_stream", None)
@@ -394,8 +444,51 @@ class OpenAIModel:
             if text and on_delta:
                 on_delta(text)
 
+    @staticmethod
+    def _strip_rejected_stream_option(exc: Exception, received: bool, attempt: int, attempts: int, kwargs: dict) -> bool:
+        if received or attempt + 1 >= attempts or getattr(exc, "status_code", None) not in (400, 422):
+            return False
+        detail = (_provider_detail(exc) + " " + str(exc)).casefold()
+        if not any(word in detail for word in ("unsupported", "not supported", "unknown", "unrecognized", "not permitted")):
+            return False
+        if "stream_options" in detail and "stream_options" in kwargs:
+            kwargs.pop("stream_options")
+            return True
+        if "stream" in detail and kwargs.get("stream"):
+            kwargs.pop("stream")
+            kwargs.pop("stream_options", None)
+            return True
+        return False
+
+    def _run_stream_once(self, proto, messages, tools, cache_key, kwargs, on_delta, on_reasoning, should_stop, received_flag):
+        if proto != "openai":
+            reply, usage = self._chat_once(messages, tools, cache_key, kwargs, on_delta=on_delta, on_reasoning=on_reasoning)
+            return self._check_empty_and_fallback(
+                reply, usage,
+                lambda v: self._try_fallback_stream(messages, tools, cache_key, on_delta, should_stop, v, on_reasoning=on_reasoning),
+            )
+        stream = self._client.chat.completions.create(**kwargs)
+        self._active_stream = stream
+        if should_stop():
+            raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.")
+        if not kwargs.get("stream"):
+            choice = stream.choices[0].message
+            calls = [{"id": c.id, "name": c.function.name, "arguments": c.function.arguments} for c in (choice.tool_calls or [])]
+            return {"content": choice.content or "", "tool_calls": calls,
+                    "reasoning": self._reasoning_of(choice), **self._protocol_payload(choice)}, usage_of(stream.usage)
+        assembled = StreamReply()
+        self._consume_stream(stream, assembled, on_delta, on_reasoning, should_stop, received_flag)
+        if should_stop():
+            raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.")
+        return self._check_empty_and_fallback(
+            assembled.reply(), assembled.usage,
+            lambda v: self._try_fallback_stream(messages, tools, cache_key, on_delta, should_stop, v, on_reasoning=on_reasoning),
+        )
+
     def chat_stream(self, messages, tools=None, cache_key=None, on_delta=None, should_stop=None, on_reasoning=None):
         """One streamed completion. Retry only before any response chunk was received."""
+        from .model_adapters import detect_protocol
+
         should_stop = should_stop or (lambda: False)
         cd_verdict = self._cooldown_verdict()
         if cd_verdict is not None:
@@ -404,68 +497,51 @@ class OpenAIModel:
             )
             if fb_cd is not None:
                 return fb_cd
+        proto = detect_protocol(self.config)
         kwargs = self._kwargs(messages, tools, cache_key)
         kwargs.update(stream=True, stream_options={"include_usage": True},
                       timeout=max(1.0, float(self.config.model_stream_timeout)))
         attempts = max(1, self.config.model_retry_attempts)
+        rotated, last_exc = [0], None
         for attempt in range(attempts):
-            stream = None
             received_flag = [False]
             try:
                 if should_stop():
                     raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.")
-                stream = self._client.chat.completions.create(**kwargs)
-                self._active_stream = stream
-                if should_stop():
-                    raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.")
-                # Explicitly rejected streaming may fall back within the SAME retry budget.
-                if not kwargs.get("stream"):
-                    choice = stream.choices[0].message
-                    calls = [{"id": c.id, "name": c.function.name, "arguments": c.function.arguments}
-                             for c in (choice.tool_calls or [])]
-                    return {"content": choice.content or "", "tool_calls": calls,
-                            "reasoning": self._reasoning_of(choice), **self._protocol_payload(choice)}, usage_of(stream.usage)
-                assembled = StreamReply()
-                self._consume_stream(stream, assembled, on_delta, on_reasoning, should_stop, received_flag)
-                if should_stop():
-                    raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.")
-                return self._check_empty_and_fallback(
-                    assembled.reply(),
-                    assembled.usage,
-                    lambda v: self._try_fallback_stream(
-                        messages, tools, cache_key, on_delta, should_stop, v, on_reasoning=on_reasoning
-                    ),
-                )
+                return self._run_stream_once(proto, messages, tools, cache_key, kwargs, on_delta, on_reasoning, should_stop, received_flag)
             except ModelStopped:
                 raise
             except Exception as exc:
+                last_exc = exc
                 received = received_flag[0]
                 if should_stop():
                     raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.") from exc
-                status = getattr(exc, "status_code", None)
-                detail = (_provider_detail(exc) + " " + str(exc)).casefold()
-                rejected_option = not received and status in (400, 422) and any(
-                    word in detail for word in ("unsupported", "not supported", "unknown", "unrecognized", "not permitted"))
-                if rejected_option and attempt + 1 < attempts:
-                    if "stream_options" in detail and "stream_options" in kwargs:
-                        kwargs.pop("stream_options")
-                        continue
-                    if "stream" in detail and kwargs.get("stream"):
-                        kwargs.pop("stream"); kwargs.pop("stream_options", None)
-                        continue
-                fb_res = self._handle_stream_failure(
-                    exc, received, attempt, attempts, messages, tools, cache_key, on_delta, should_stop, on_reasoning=on_reasoning
-                )
+                if not received and self._rotate_pool_key(exc, rotated):
+                    continue
+                if self._strip_rejected_stream_option(exc, received, attempt, attempts, kwargs):
+                    continue
+                try:
+                    fb_res = self._handle_stream_failure(
+                        exc, received, attempt, attempts, messages, tools, cache_key, on_delta, should_stop, on_reasoning=on_reasoning
+                    )
+                except ModelError:
+                    rec = None if received else self._try_auto_recover(
+                        exc, attempts, lambda: self._chat_once(messages, tools, cache_key, self._kwargs(messages, tools, cache_key)), should_stop
+                    )
+                    if rec is not None:
+                        return rec
+                    raise
                 if fb_res is not None:
                     return fb_res
             finally:
+                stream = self._active_stream
                 self._active_stream = None
                 if stream is not None and callable(getattr(stream, "close", None)):
                     try:
                         stream.close()
                     except Exception:
                         pass
-        raise ModelError("Δεν ολοκληρώθηκε η κλήση μοντέλου.")
+        raise ModelError(self._format_error(last_exc) if last_exc else "Δεν ολοκληρώθηκε η κλήση μοντέλου.")
 
     @staticmethod
     def _reasoning_of(choice: Any) -> str:

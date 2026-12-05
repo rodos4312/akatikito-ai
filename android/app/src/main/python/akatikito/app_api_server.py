@@ -493,6 +493,7 @@ POST_ROUTES = {
     "/api/onboarding/detect-local": lambda s, _d: s.detect_local_ai(),
     "/api/diagnostics/preview": lambda s, _d: s.diagnostics_preview(),
     "/api/open-external": lambda s, d: s.open_external_page(d),
+    "/api/goal": lambda s, d: __import__("akatikito.openai_api_bridge", fromlist=["handle_post_goal"]).handle_post_goal(s, d),
 }
 
 
@@ -580,8 +581,10 @@ def make_handler(state: AppState) -> type:
                     self.connection.settimeout(previous)
             self._send(payload,code)
 
-        def _authorized(self, api=True, post=False):
-            if not request_allowed(self.headers, self.server.server_address[1], self.server.auth_token, api, post):
+        def _authorized(self, api=True, post=False, allow_bearer=False):
+            if not request_allowed(
+                self.headers, self.server.server_address[1], self.server.auth_token, api, post, allow_bearer=allow_bearer
+            ):
                 self._reject({'error':'Η τοπική πρόσβαση απορρίφθηκε.'},403)
                 return False
             if post:
@@ -630,7 +633,10 @@ def make_handler(state: AppState) -> type:
             path = self.path.split("?")[0]
             _ui_assets = UI_ASSETS
             is_preview = path.startswith("/preview/")
-            if not self._authorized(api=path not in ('/', '/onboarding.js', *_ui_assets) and not is_preview):return
+            if not self._authorized(
+                api=path not in ('/', '/onboarding.js', *_ui_assets) and not is_preview,
+                allow_bearer=path.startswith("/v1/"),
+            ):return
             if is_preview:
                 self._serve_preview(path[len("/preview/"):])
                 return
@@ -678,18 +684,57 @@ def make_handler(state: AppState) -> type:
                 self._send(state.diagnostics_preview())
             elif path == "/api/approvals/allowed":
                 self._send(_get_approvals_allowed(state))
+            elif path == "/v1/models":
+                from .openai_api_bridge import handle_v1_models
+
+                self._send(handle_v1_models(state))
             else:
                 self._send({"error": "άγνωστη διαδρομή"}, 404)
 
         def do_OPTIONS(self):
             self._send({'error':'Cross-origin requests are not allowed.'},403)
 
-        def do_POST(self) -> None:
-            if not self._authorized(post=True):
+        def _handle_webhook_post(self) -> None:
+            from .openai_api_bridge import handle_webhook_payload, verify_webhook_hmac, webhook_secret
+
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 1 or length > MAX_BODY:
+                    self._reject({"error": "Μη έγκυρο μέγεθος αιτήματος."}, 413)
+                    return
+                raw = self.rfile.read(length)
+                self._body_consumed = True
+            except ValueError:
+                self._send({"error": "Μη έγκυρο Content-Length."}, 400)
                 return
+            ok, info = verify_webhook_hmac(self.headers, raw, webhook_secret(state))
+            if not ok:
+                self._reject({"error": info}, 403)
+                return
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("Expected object")
+            except (ValueError, UnicodeError):
+                self._send({"error": "Χρειάζεται έγκυρο JSON object."}, 400)
+                return
+            self._send(handle_webhook_payload(state, payload, info))
+
+        def do_POST(self) -> None:
             path = self.path.split("?")[0]
+            if path == "/api/webhook":
+                self._handle_webhook_post()
+                return
+            if not self._authorized(post=True, allow_bearer=path.startswith("/v1/")):
+                return
             data = self._body()
             if data is None:
+                return
+            if path == "/v1/chat/completions":
+                from .openai_api_bridge import handle_v1_chat_completions
+
+                out, code = handle_v1_chat_completions(state, data)
+                self._send(out, code)
                 return
             handler = POST_ROUTES.get(path)
             if handler is None:

@@ -368,6 +368,11 @@ class Settings:
     def key_for(self, provider: str) -> str:
         return unmask_secret(self.keys.get(provider, ""))
 
+    def keys_for(self, provider: str) -> list[str]:
+        from .credential_pool import parse_key_list
+
+        return parse_key_list(self.key_for(provider))
+
     def has_key(self, provider: str) -> bool:
         return bool(self.key_for(provider))
 

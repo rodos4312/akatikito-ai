@@ -658,8 +658,12 @@ from .git_workflow import GIT_WORKFLOW_HANDLERS, GIT_WORKFLOW_SPECS
 from .notes_vault import NOTES_HANDLERS, NOTES_SPECS
 from .coordinator_tool import COORDINATOR_HANDLERS, COORDINATOR_SPECS
 from .vision_tools import VISION_SPEC
+from .browser_sessions import BROWSER_SESSION_SPEC, browser_session_tool
+from .browser_vault import BROWSER_VAULT_SPEC, browser_vault_tool
+from .tts_tools import TTS_SPEC, text_to_speech_tool
 TOOL_SPECS += (
-    NETWORK_SPECS + [COMPLETION_SPEC, PLAN_TASK_SPEC, VISION_SPEC] + FEATURE_SPECS + RELEVANCE_SPECS
+    NETWORK_SPECS + [COMPLETION_SPEC, PLAN_TASK_SPEC, VISION_SPEC, BROWSER_SESSION_SPEC, BROWSER_VAULT_SPEC, TTS_SPEC]
+    + FEATURE_SPECS + RELEVANCE_SPECS
     + CODE_ENGINE_SPECS + DEV_TOOLS_SPECS + BG_PROCESS_SPECS + CONTEXT_PIN_SPECS
     + NOTES_SPECS + CONTENT_SPECS + GIT_WORKFLOW_SPECS + EMAIL_SPECS + COORDINATOR_SPECS
 )
@@ -756,6 +760,9 @@ _HANDLERS = {
     "write_file": write_file,
     "run_command": run_command,
     "remember": remember,
+    "browser_session": browser_session_tool,
+    "browser_vault": browser_vault_tool,
+    "text_to_speech": text_to_speech_tool,
 }
 
 for _h in (
