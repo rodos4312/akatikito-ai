@@ -98,7 +98,7 @@ def _collect_doctor(state, data_dir: Path, known_secrets: tuple[str, ...]) -> st
         from .doctor import Doctor
 
         root = state._files_root() if (state is not None and hasattr(state, "_files_root")) else Path.cwd()
-        result = Doctor(project_root=root, data_dir=data_dir, state=state).diagnose()
+        result = Doctor(project_root=root, data_dir=data_dir, state=state).diagnose(check_api=False)
         return sanitize_bundle_text(json.dumps(result, ensure_ascii=False, indent=2), known_secrets)
     except (OSError, ValueError, RuntimeError) as exc:
         return sanitize_bundle_text(json.dumps({"error": str(exc)}, ensure_ascii=False), known_secrets)
