@@ -318,7 +318,8 @@ def tick(state, force: bool = False) -> bool:
                 if worker:
                     worker.close()
                 state._scheduled_active = None
-                state.busy = False
+                with state._lock:
+                    state.busy = False
                 state.push("scheduled_changed")
 
         state._schedule_thread = threading.Thread(target=run, daemon=True)

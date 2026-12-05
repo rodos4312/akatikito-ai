@@ -21,6 +21,7 @@ PARALLEL_MCP_URL = "https://search.parallel.ai/mcp"
 EXA_MCP_URL = "https://mcp.exa.ai/mcp"
 KEENABLE_SEARCH_URL = "https://api.keenable.ai/v1/search/public"
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+JINA_READER_PREFIX = "https://r.jina.ai/"
 
 _SESSION_ID = uuid.uuid4().hex
 _RING_PROVIDERS = ("parallel", "exa", "keenable")
@@ -329,3 +330,119 @@ def cached_web_search(
         disk_key=disk_key,
     )
     return results
+
+
+def _extract_parallel(url: str) -> str:
+    raw = _post_json(
+        PARALLEL_MCP_URL,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "web_fetch",
+                "arguments": {"urls": [url], "objective": "Full page content", "session_id": _SESSION_ID},
+            },
+        },
+    )
+    data = json.loads(_extract_mcp_text(raw))
+    rows = data.get("results") or []
+    if not rows or not isinstance(rows[0], dict):
+        return ""
+    item = rows[0]
+    excerpts = item.get("excerpts") or []
+    text = item.get("full_content") or item.get("content") or ("\n\n".join(str(x) for x in excerpts) if excerpts else "")
+    title = str(item.get("title") or "").strip()
+    body = str(text or "").strip()
+    return f"# {title}\n\n{body}" if title and body and not body.startswith("# ") else body
+
+
+def _extract_exa(url: str) -> str:
+    raw = _post_json(
+        EXA_MCP_URL,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "web_fetch_exa", "arguments": {"urls": [url]}},
+        },
+    )
+    return _extract_mcp_text(raw).strip()
+
+
+def _extract_jina(url: str) -> str:
+    from . import network_tools as net
+
+    if url.startswith(JINA_READER_PREFIX):
+        return ""
+    resp = net._get(JINA_READER_PREFIX + url, accept="text/markdown, text/plain, */*;q=0.1")
+    return net._decode(resp.data, resp.headers.get("content-type", "text/plain")).strip()
+
+
+_EXTRACTORS = (_extract_parallel, _extract_exa, _extract_jina)
+
+
+def extract_fallback_text(url: str, *, allow_live: bool = True) -> str | None:
+    """Fallback public-URL Markdown extractor (Parallel MCP -> Exa MCP -> Jina Reader)."""
+    from . import network_tools as net
+
+    if not (allow_live or _post_is_patched()):
+        return None
+    net._public_url(url)
+    for fn in _EXTRACTORS:
+        try:
+            text = fn(url)
+            if text and len(text.strip()) >= 60:
+                return text.strip()
+        except (OSError, PermissionError, RuntimeError, TypeError, ValueError):
+            continue
+    return None
+
+
+def fetch_page_with_fallback(
+    url: str,
+    *,
+    get_fn,
+    orig_get,
+    pinned_cls,
+    orig_pinned,
+    decode_fn,
+    parser_cls,
+) -> tuple[str, str]:
+    """Direct SSRF-pinned fetch with keyless Markdown fallback on HTTP blocks or JS-empty SPAs."""
+    from . import network_tools as net
+
+    is_live = get_fn is orig_get and pinned_cls is orig_pinned
+    clean_url = str(url or "").strip()
+    try:
+        response = get_fn(url)
+    except net.NetworkError as exc:
+        msg = str(exc)
+        if "HTTP 404" in msg or "2 MiB" in msg:
+            raise
+        fb = extract_fallback_text(clean_url, allow_live=is_live)
+        if fb:
+            return clean_url, fb
+        raise
+    kind = response.headers.get("content-type", "").lower()
+    if kind.startswith(("image/", "audio/", "video/")) or "application/pdf" in kind:
+        raise net.NetworkError("Ο πόρος δεν είναι σελίδα κειμένου ή πηγαίος κώδικας.")
+    raw_html = decode_fn(response.data, kind)
+    body = raw_html
+    if "html" in kind:
+        parser = parser_cls()
+        parser.feed(raw_html)
+        body = "".join(parser.parts)
+        body = re.sub(r"[ \t]+", " ", body)
+        body = re.sub(r"\n\s*\n+", "\n\n", body).strip()
+        low = raw_html.lower()
+        looks_js = len(body) < 120 and ("<script" in low or 'id="root"' in low or 'id="app"' in low)
+        if looks_js:
+            fb = extract_fallback_text(response.url, allow_live=is_live)
+            if fb and len(fb) > len(body):
+                return response.url, fb
+            body += (
+                "\n[💡 Η σελίδα φαίνεται να απαιτεί εκτέλεση JavaScript. "
+                "Κάλεσε browser_fetch(url=...) για ανάγνωση μέσω του ενσωματωμένου Chromium.]"
+            )
+    return response.url, body

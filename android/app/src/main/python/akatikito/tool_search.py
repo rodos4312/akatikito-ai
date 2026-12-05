@@ -49,8 +49,8 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     ),
     (
         ("ασφάλει", "ασφαλει", "asfalei", "security", "audit", "cve", "πόρτ", "πορτ", "δίσκ", "δισκ", "disk", "clean", "zip",
-         "εικόν", "εικον", "eikon", "image", "υπολογ", "calc", "οργάνωσ", "οργανωσ", "ταξινόμ", "ταξινομ", "μετακίν", "μετακιν"),
-        ("security_audit", "disk_cleanup", "zip_manager", "image_tools", "calculator", "system_info",
+         "εικόν", "εικον", "eikon", "image", "screenshot", "vision", "όρασ", "ορασ", "υπολογ", "calc", "οργάνωσ", "οργανωσ", "ταξινόμ", "ταξινομ", "μετακίν", "μετακιν"),
+        ("security_audit", "disk_cleanup", "zip_manager", "image_tools", "vision_analyze", "calculator", "system_info",
          "plan_file_operations", "apply_file_operations", "plan_file_undo", "undo_file_operations"),
     ),
     (

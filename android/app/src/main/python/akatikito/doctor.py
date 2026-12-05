@@ -12,13 +12,11 @@ Safety invariants:
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import re
 import shutil
 import socket
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -27,9 +25,8 @@ from typing import Any
 from .audit_log import AuditLog
 from . import doctor_checks as _ext_checks
 from .mobile_bridge import DEFAULT_MOBILE_PORT, SESSION_TTL_SECONDS
-from .model import PROVIDERS
 from .process_lock import _lock_dir
-from .settings import DEFAULT_PATH, Settings, unmask_secret
+from .settings import DEFAULT_PATH
 
 BADGES = {
     "ok": "✅ Εντάξει",

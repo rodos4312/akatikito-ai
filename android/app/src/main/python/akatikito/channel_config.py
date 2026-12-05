@@ -1,6 +1,6 @@
 """Per-channel owner configuration. Tokens never leave the protected configuration API."""
 from __future__ import annotations
-import copy,json,re
+import copy,re
 from pathlib import Path
 from .settings import mask_secret,unmask_secret
 from .local_store import load_json,save_json

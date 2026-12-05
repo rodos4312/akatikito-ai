@@ -170,28 +170,33 @@ class SessionsUpgradeStateMixin:
         return root, None
 
     def open_session(self, session_id: str, project: str = "") -> dict:
-        from .session_runner import ensure_unread_set, park_active_run, pop_background_run, session_key
+        from .session_runner import ensure_bg_store, ensure_unread_set, park_active_run, pop_background_run, session_key
 
         root, root_err = self._resolve_session_root(session_id, project)
         if root_err or root is None:
             return {"error": root_err or "Άγνωστο project."}
         if self.busy and self.session_id == session_id and self.agent is not None and self.agent.ws.root == root:
             return self.status()
-        parked = park_active_run(self) if self.busy else None
-        resumed = pop_background_run(self, root, session_id)
-        if resumed is not None:
-            self.notice = "Επιστροφή στην ενεργή συνομιλία."
-            out = self.status()
-            out["live_events"] = list(resumed.bg_events)
-            return out
+        if session_key(root, session_id) in ensure_bg_store(self):
+            if self.busy:
+                park_active_run(self)
+            resumed = pop_background_run(self, root, session_id)
+            if resumed is not None:
+                self.notice = "Επιστροφή στην ενεργή συνομιλία."
+                out = self.status()
+                out["live_events"] = list(resumed.bg_events)
+                return out
         data = SessionStore(root).load(session_id)
         if data is None:
             return {"error": "Η συνομιλία δεν βρέθηκε."}
         source = data.get("source") or {}
         if source.get("platform", "desktop") != "desktop" and not getattr(self, "_gateway_worker", False):
             return {"error": "Αυτή η συνεδρία ανήκει σε κανάλι. Άνοιξε την προεπισκόπηση χωρίς μεταφορά του ιστορικού στο chat."}
+        parked = park_active_run(self) if self.busy else None
         err = self._ensure_agent_for_session(root, parked)
         if err:
+            if parked is not None:
+                pop_background_run(self, parked.root, parked.session_id)
             return err
         ensure_unread_set(self).discard(session_key(root, session_id))
         self.suggested_project_focus = None

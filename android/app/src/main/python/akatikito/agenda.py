@@ -95,13 +95,6 @@ def short_date(day: date) -> str:
     return f"{day.day} {GREEK_MONTHS[day.month - 1][:4]}"
 
 
-def format_when(when: datetime, with_date: bool = True) -> str:
-    stamp = when.strftime(TIME_FMT)
-    if not with_date:
-        return stamp
-    return f"{nice_date(when.date())}, {stamp}"
-
-
 def _add_month(day: date, months: int = 1) -> date:
     total = day.month - 1 + months
     year = day.year + total // 12

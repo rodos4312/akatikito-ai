@@ -103,6 +103,12 @@ def _handle_bridge_call(agent, args: dict, turn_tools: set[str], dispatch_fn) ->
     )
 
 
+def _handle_vision_analyze(agent, args: dict, _turn_tools=None) -> str:
+    from .vision_tools import vision_analyze_tool
+
+    return vision_analyze_tool(agent, **args)
+
+
 SPECIAL_HANDLERS = {
     "run_subtask": lambda agent, args, _t: agent._run_subtask(**args),
     "run_subtasks": lambda agent, args, _t: agent._run_subtasks(**args),
@@ -111,6 +117,7 @@ SPECIAL_HANDLERS = {
     "set_mode": _handle_set_mode,
     "recall_context": _handle_recall_context,
     "record_diagnosis": _handle_record_diagnosis,
+    "vision_analyze": _handle_vision_analyze,
 }
 
 

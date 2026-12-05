@@ -4,9 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import re
 import time
-import unicodedata
 import uuid
 
 from .local_store import LOCK, atomic_bytes, checked, digest, load_json, save_json
@@ -14,9 +12,6 @@ from .profile import text_key
 from .skills_format import (
     MAX_BODY,
     NAME,
-    VALID_CATEGORIES,
-    _STOPWORDS,
-    _check_metadata,
     _empty,
     _format_skill_body,
     _jaccard,

@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
-import re
 import subprocess
 import time
 from pathlib import Path
 
-from . import memory as global_memory
 from .workspace import Workspace
 from .task_state import COMPLETION_SPEC
 from .reading import SOURCE_INDEX, READ_LINES
@@ -18,7 +15,7 @@ from .edit_hints import bracket_hint as _bracket_hint, fold_top_level_edits, noo
 from .editing import (EditError, EditResult, parse_edits, apply_edits, check_syntax, commit,
                       commit_batch, write_files_batch)
 from .config import Config
-from .network_tools import NETWORK_SPECS, NETWORK_HANDLERS, NetworkError, web_fetch, github_search, github_read, github_issues, github_clone
+from .network_tools import NETWORK_SPECS, NETWORK_HANDLERS, NetworkError
 
 MAX_READ_LINES = READ_LINES
 MAX_READ_CHARS = 24000
@@ -660,8 +657,9 @@ from .task_plan import PLAN_TASK_SPEC
 from .git_workflow import GIT_WORKFLOW_HANDLERS, GIT_WORKFLOW_SPECS
 from .notes_vault import NOTES_HANDLERS, NOTES_SPECS
 from .coordinator_tool import COORDINATOR_HANDLERS, COORDINATOR_SPECS
+from .vision_tools import VISION_SPEC
 TOOL_SPECS += (
-    NETWORK_SPECS + [COMPLETION_SPEC, PLAN_TASK_SPEC] + FEATURE_SPECS + RELEVANCE_SPECS
+    NETWORK_SPECS + [COMPLETION_SPEC, PLAN_TASK_SPEC, VISION_SPEC] + FEATURE_SPECS + RELEVANCE_SPECS
     + CODE_ENGINE_SPECS + DEV_TOOLS_SPECS + BG_PROCESS_SPECS + CONTEXT_PIN_SPECS
     + NOTES_SPECS + CONTENT_SPECS + GIT_WORKFLOW_SPECS + EMAIL_SPECS + COORDINATOR_SPECS
 )

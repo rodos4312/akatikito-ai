@@ -384,7 +384,7 @@ def tool_convert_data_file(
     return _clip_with_archive(ws, rendered)
 
 
-from .tool_plugins_media import _guard_output_write, tool_image_tools, tool_pdf_toolkit, tool_zip_manager  # noqa: E402
+from .tool_plugins_media import _guard_output_write, tool_image_tools, tool_pdf_toolkit, tool_zip_manager  # noqa: E402, F401
 
 
 BUILTIN_TOOL_PLUGINS: dict[str, dict] = {

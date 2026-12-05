@@ -1,10 +1,10 @@
 """Desktop owner interface to a separately running, authenticated local gateway."""
 from __future__ import annotations
-import json,os,subprocess,sys,tempfile,time
+import os,subprocess,sys,tempfile,time
 from pathlib import Path
 from urllib.parse import urlparse
 import httpx
-from .channel_plugins import Plugins,PluginError
+from .channel_plugins import Plugins
 from .channel_config import ChannelConfig
 from .local_store import load_json
 from .settings import Settings

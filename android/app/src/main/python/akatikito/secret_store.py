@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import ctypes
 import os
-import re
 
 DPAPI_PREFIX = "dpapi:v1:"
 _ENTROPY = b"Akatikito::DPAPI::Vault::v1"

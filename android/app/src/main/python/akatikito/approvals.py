@@ -6,8 +6,7 @@ import threading
 import time
 import uuid
 
-
-from .command_policy import command_risk
+from .command_policy import command_risk  # noqa: F401
 
 DENIAL_BREAKER_LIMIT = 3
 DENIAL_BREAKER_ADDENDUM = (

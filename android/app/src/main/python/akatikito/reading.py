@@ -581,10 +581,6 @@ def scan_definitions(lines: list[str], suffix: str) -> list[tuple[int, int, str,
     return ctx["blocks"]
 
 
-def _scan_script_blocks(lines: list[str], suffix: str = ".js") -> list[tuple[int, int, str, str]]:
-    return scan_definitions(lines, suffix)
-
-
 class SourceIndex:
     def __init__(self):
         self.cache = {}

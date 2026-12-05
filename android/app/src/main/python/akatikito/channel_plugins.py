@@ -1,6 +1,6 @@
 """Reviewed, immutable channel packages from the bundled catalog or pinned GitHub source."""
 from __future__ import annotations
-import ast,hashlib,importlib.util,json,re,shutil,time,uuid
+import ast,hashlib,importlib.util,json,re,time,uuid
 from pathlib import Path,PurePosixPath
 from urllib.parse import urlparse,unquote
 import httpx

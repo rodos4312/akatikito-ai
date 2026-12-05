@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-from . import memory as global_memory
+from . import memory as global_memory  # noqa: F401
 from . import modes
 from .config import Config
 from .activity import ActivityGuard
@@ -22,7 +22,6 @@ from .task_state import TaskState
 from .tools import dispatch
 from .workspace import Workspace, detect_verify
 from . import agent_prompts as _prompts
-from .agent_prompts import SYSTEM_PROMPT
 
 
 def _inconclusive_check(output: str) -> bool:
@@ -425,8 +424,8 @@ class Akatikito:
         return _prompts.finish_completion(self)
 
     def _check_feedback(self, ok: bool, output: str, step: int, command: str | None = None) -> str:
-        self.events.emit("verify", ok=ok, output=output, step=step)
         if ok:
+            self.events.emit("verify", ok=True, output=output, step=step)
             self._task_checks = getattr(self, "_task_checks", 0) + 1
             self._verified_generation = getattr(self, "_mutation_generation", 0)
             was_repairing = self.repair.pending
@@ -439,6 +438,7 @@ class Akatikito:
             done_hint = GREEN_DONE_HINT if getattr(self, "_task_writes", None) else ""
             return "[ΑΥΤΟΜΑΤΟΣ ΕΛΕΓΧΟΣ] πέρασε=True\n" + output + done_hint
         if '[OWNER_DENIED]' in output:
+            self.events.emit("verify", ok=False, output=output, step=step)
             self._owner_denied=True
             self._trusted_blocker = output
             return '[ΑΥΤΟΜΑΤΟΣ ΕΛΕΓΧΟΣ] Δεν εκτελέστηκε: ' + output
@@ -450,6 +450,7 @@ class Akatikito:
             return ("[ΕΛΕΓΧΟΣ ΧΩΡΙΣ ΣΥΜΠΕΡΑΣΜΑ] Ο έλεγχος επέστρεψε μη μηδενικό exit code αλλά "
                     "καθόλου έξοδο. Τρέξε την κανονική εντολή ελέγχου χωρίς φίλτρα "
                     "(χωρίς `| findstr` ή `| grep`) και ανέφερε το πραγματικό αποτέλεσμα.")
+        self.events.emit("verify", ok=False, output=output, step=step)
         if "record_diagnosis" in self._turn_tools:
             self._set_mode("debug", reason="απέτυχε ο έλεγχος — αυτόματη διάγνωση")
         feedback = self.repair.failed(output)

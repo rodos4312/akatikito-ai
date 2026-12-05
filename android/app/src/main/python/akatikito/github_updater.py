@@ -14,8 +14,6 @@ import io
 import json
 import os
 import re
-import shutil
-import tempfile
 import time
 import urllib.request
 import zipfile
@@ -152,6 +150,23 @@ def _safe_rel_path(member: str) -> Path:
     return Path(*parts)
 
 
+def _rollback_applied_files(applied: list[tuple[Path, bytes | None]], exc: Exception) -> None:
+    rb_errors: list[str] = []
+    for target, prev_bytes in reversed(applied):
+        try:
+            if prev_bytes is None:
+                target.unlink(missing_ok=True)
+            else:
+                target.write_bytes(prev_bytes)
+        except OSError as rb_exc:
+            rb_errors.append(f"{target.name}: {rb_exc}")
+    if rb_errors:
+        raise RuntimeError(
+            f"Η ενημέρωση απέτυχε και το rollback είχε σφάλματα ({'; '.join(rb_errors[:3])}): {exc}"
+        ) from exc
+    raise RuntimeError(f"Η ενημέρωση απέτυχε και αναιρέθηκε με ασφάλεια: {exc}") from exc
+
+
 def apply_github_update(app_root: Path, zip_url: str, sha_url: str, zip_name: str = "", fetcher=None) -> dict:
     """Download, cryptographically verify, back up, and atomically apply a GitHub Release ZIP."""
     root = Path(app_root).resolve()
@@ -231,16 +246,7 @@ def apply_github_update(app_root: Path, zip_url: str, sha_url: str, zip_name: st
                 tmp.unlink(missing_ok=True)
             applied.append((target, prev_bytes))
     except Exception as exc:
-        # Roll back every modified file cleanly
-        for target, prev_bytes in reversed(applied):
-            try:
-                if prev_bytes is None:
-                    target.unlink(missing_ok=True)
-                else:
-                    target.write_bytes(prev_bytes)
-            except OSError:
-                pass
-        raise RuntimeError(f"Η ενημέρωση απέτυχε και αναιρέθηκε με ασφάλεια: {exc}") from exc
+        _rollback_applied_files(applied, exc)
 
     (backup_dir / ".update_manifest.json").write_text(
         json.dumps({"added_files": added_files}, ensure_ascii=False), encoding="utf-8"
