@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
+from . import memory as global_memory  # noqa: F401
 from . import modes
 from .config import Config
 from .activity import ActivityGuard
