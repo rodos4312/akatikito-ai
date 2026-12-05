@@ -22,6 +22,7 @@ SKIP = {
 SKIP_LARGE_EXTS = {
     '.rar', '.zip', '.7z', '.tar', '.gz', '.bz2', '.xz', '.apk', '.aab', '.iso', '.msi', '.exe',
     '.mp4', '.mkv', '.mov', '.avi', '.mp3', '.wav', '.db', '.sqlite', '.sqlite3', '.log',
+    '.bin', '.gguf', '.onnx', '.pt', '.pth', '.safetensors',
 }
 LARGE_BINARY_SKIP_BYTES = 4 * 1024 * 1024
 MAX_FILE = 32*1024*1024
@@ -35,8 +36,9 @@ DEFAULT_GC_INTERVAL_SECONDS = 86400
 def external_checkpoint_target(ws_root: str | Path, file_path: str | Path) -> Path | None:
     """Resolve an external project folder to snapshot when editing outside ws_root."""
     try:
-        target = Path(file_path).expanduser().resolve()
+        raw = Path(file_path).expanduser()
         ws = Path(ws_root).resolve()
+        target = raw.resolve() if raw.is_absolute() else (ws / raw).resolve()
     except (OSError, ValueError):
         return None
     if target.is_relative_to(ws):

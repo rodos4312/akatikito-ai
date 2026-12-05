@@ -58,3 +58,13 @@ def test_checkpoint_begin_failure_warns_without_aborting_turn(tmp_path: Path, mo
     reply = agent.chat("just answer")
     assert "done despite huge file" in reply
     assert any(ev.kind == "checkpoint_error" for ev in agent.events.log)
+
+
+def test_external_checkpoint_target_resolves_relative_paths_against_ws_root(tmp_path: Path, monkeypatch):
+    proj = tmp_path / "user_proj"
+    (proj / "sub").mkdir(parents=True)
+    app_cwd = tmp_path / "agent_cwd"
+    (app_cwd / ".git").mkdir(parents=True)
+    monkeypatch.chdir(app_cwd)
+
+    assert external_checkpoint_target(proj, "sub/file.js") is None
