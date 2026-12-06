@@ -139,6 +139,22 @@ def _start_jailed_preview_server(root: Path, missed_assets: list[str]) -> Thread
     return srv
 
 
+def _wait_devtools_endpoint(proc: subprocess.Popen, active: Path, deadline: float) -> tuple[str, str]:
+    while time.monotonic() <= deadline:
+        if proc.poll() is not None:
+            break
+        if active.is_file():
+            try:
+                lines = active.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                lines = []
+            if len(lines) >= 2 and lines[0].isdigit() and re.fullmatch(r"/devtools/browser/[A-Za-z0-9-]+", lines[1]):
+                return lines[0], lines[1]
+        time.sleep(0.05)
+    proc.kill()
+    raise RuntimeError("Δεν ξεκίνησε ο τοπικός Chromium για προεπισκόπηση.")
+
+
 def _launch_jailed_chromium(binary: str, work: Path, preview_port: int) -> tuple[subprocess.Popen, Any]:
     from websockets.sync.client import connect
 
@@ -172,18 +188,8 @@ def _launch_jailed_chromium(binary: str, work: Path, preview_port: int) -> tuple
         env=env,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    active = work / "DevToolsActivePort"
-    deadline = time.monotonic() + 15.0
-    while not active.is_file():
-        if proc.poll() is not None or time.monotonic() > deadline:
-            proc.kill()
-            raise RuntimeError("Δεν ξεκίνησε ο τοπικός Chromium για προεπισκόπηση.")
-        time.sleep(0.05)
-    lines = active.read_text(encoding="utf-8").splitlines()
-    if len(lines) < 2 or not lines[0].isdigit() or not re.fullmatch(r"/devtools/browser/[A-Za-z0-9-]+", lines[1]):
-        proc.kill()
-        raise RuntimeError("Μη έγκυρο DevToolsActivePort στον τοπικό Chromium.")
-    ws_conn = connect(f"ws://127.0.0.1:{lines[0]}{lines[1]}", proxy=None, open_timeout=4, close_timeout=1, max_size=12 * 1024 * 1024)
+    port_s, path_s = _wait_devtools_endpoint(proc, work / "DevToolsActivePort", time.monotonic() + 15.0)
+    ws_conn = connect(f"ws://127.0.0.1:{port_s}{path_s}", proxy=None, open_timeout=4, close_timeout=1, max_size=12 * 1024 * 1024)
     return proc, ws_conn
 
 
