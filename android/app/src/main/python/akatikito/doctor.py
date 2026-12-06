@@ -188,6 +188,31 @@ def _suggest_free_port(start: int = DEFAULT_MOBILE_PORT + 1) -> int:
     return 0
 
 
+def _scan_lock_dir_orphans(ldir: Path, now: float, limit: int) -> list[Path]:
+    found: list[Path] = []
+    probed = 0
+    try:
+        with os.scandir(ldir) as it:
+            for entry in it:
+                if not entry.name.endswith(".lock") or not entry.is_file():
+                    continue
+                try:
+                    age = now - entry.stat().st_mtime
+                except OSError:
+                    continue
+                if age <= 86400:
+                    continue
+                probed += 1
+                p = Path(entry.path)
+                if not _file_lock_is_held(p):
+                    found.append(p)
+                if probed >= limit:
+                    break
+    except OSError:
+        return found
+    return found
+
+
 class Doctor:
     """Read-only diagnostics & safe 1-click repairs for Akatikito app state."""
 
@@ -321,7 +346,7 @@ class Doctor:
             return _item("mobile_port", f"Θύρα Mobile Bridge ({DEFAULT_MOBILE_PORT})", "warn", msg, meta={"suggested_port": alt})
         return _item("mobile_port", f"Θύρα Mobile Bridge ({DEFAULT_MOBILE_PORT})", "ok", f"Η θύρα {DEFAULT_MOBILE_PORT} είναι ελεύθερη.")
 
-    def _find_orphan_locks(self) -> list[Path]:
+    def _find_orphan_locks(self, max_lock_dir: int = 250) -> list[Path]:
         orphans: list[Path] = []
         now = time.time()
         # 1. PID-based lock files in data/ and .agent/
@@ -350,15 +375,7 @@ class Doctor:
         # 2. Real FileLock files in _lock_dir() — test with OS non-blocking lock probe + 24h age
         ldir = self._resolve_lock_dir()
         if ldir and ldir.is_dir():
-            for lock_file in ldir.glob("*.lock"):
-                if not lock_file.is_file():
-                    continue
-                try:
-                    age = now - lock_file.stat().st_mtime
-                except OSError:
-                    continue
-                if age > 86400 and not _file_lock_is_held(lock_file):
-                    orphans.append(lock_file)
+            orphans.extend(_scan_lock_dir_orphans(ldir, now, max_lock_dir))
         return orphans
 
     def _check_orphan_locks(self) -> dict[str, Any]:

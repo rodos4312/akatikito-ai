@@ -18,10 +18,7 @@ from .tool_spill import spill_large_output
 from .tools import TOOL_SPECS
 
 ERROR_PREFIXES = ("ΣΦΑΛΜΑ", "ΑΠΟΡΡΙΨΗ", "ΑΠΟΤΡΟΠΗ")
-ACTION_TOOLS = (
-    "add_reminder", "done_reminder", "propose_skill", "patch_skill",
-    "create_word_document", "create_excel_sheet", "create_pdf_document", "convert_data_file",
-)
+ACTION_TOOLS = ("add_reminder", "done_reminder", "propose_skill", "patch_skill", "create_word_document", "create_excel_sheet", "create_pdf_document", "convert_data_file")
 
 
 def _parse_turn_intent(agent, text: str, internal: bool):
@@ -77,7 +74,7 @@ def _reset_turn_state(agent, effective: str) -> None:
     agent._green_checks = 0
     agent._effort_nudged = set()
     agent._task_pre_backup = {}
-    agent._task_checks = agent._mutation_generation = 0
+    agent._task_checks = agent._mutation_generation = agent._ptc_refunds = 0
     agent._verified_generation = -1
     agent.subtasks = []
     agent._subtask_tokens_total = 0
@@ -299,7 +296,8 @@ def _record_model_reply(agent, reply: dict, usage: dict, step: int) -> tuple[lis
     reasoning = (reply.get("reasoning") or "").strip()
     if reasoning:
         agent.events.emit("reasoning", text=reasoning, step=step)
-    calls = reply.get("tool_calls") or []
+    from .parallel_segments import expand_tool_search_batches
+    calls = expand_tool_search_batches(reply.get("tool_calls") or [])
     content = (reply.get("content") or "").strip()
     assistant = {"role": "assistant", "content": content}
     for field in ("reasoning_content", "reasoning_details"):
@@ -787,6 +785,8 @@ def run_chat_turn(agent, text: str, internal: bool = False) -> str:
         feedback: list[str] = []
         agent._batch_failed = False
         dirty, batch_new_result = _run_tool_batch(agent, calls, step, dirty, feedback, seen_tool_sigs, recent_tools)
+        from .parallel_segments import apply_ptc_step_refund
+        effective_limit = apply_ptc_step_refund(agent, calls, effective_limit)
         sig = _progress_sig(agent)
         if sig != last_progress_sig or batch_new_result:
             last_progress_sig, last_progress_step = sig, step
