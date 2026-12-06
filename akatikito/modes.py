@@ -202,7 +202,7 @@ for _name in ('code', 'debug', 'assistant'):
 for _name in ('code', 'debug'):
     MODES[_name]['tools'] += ['git_prepare_commit', 'git_commit', 'prepare_draft_pr']
 for _name in ('architect', 'code', 'debug'):
-    MODES[_name]['tools'] += ['coordinate_project']
+    MODES[_name]['tools'] += ['coordinate_project', 'coding_task']
 
 # Scripts συνταγής: μόνο εκεί που επιτρέπεται ήδη εκτέλεση εντολών — καμία νέα άδεια.
 for _name, _mode in MODES.items():

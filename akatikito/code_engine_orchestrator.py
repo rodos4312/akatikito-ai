@@ -147,10 +147,11 @@ def architect_prompt_block(config: Any, mode: str, child_depth: int = 0) -> str:
     fast_m = str(getattr(config, "fast_model", "") or "").strip()
     worker_note = f" (μοντέλο βοηθών: {fast_m})" if fast_m else ""
     return (
-        f"\nCode Engine — Advanced Mode (Hybrid Architect + έως {workers} παράλληλοι Fast Workers{worker_note}):\n"
-        "- Είσαι ο Lead Architect. Κρατάς καθαρό context, σχεδιάζεις την αρχιτεκτονική, επιβλέπεις τους βοηθούς και παραδίδεις τελικό αποτέλεσμα.\n"
-        "- Μικρές αλλαγές (1 αρχείο / λίγες γραμμές): υλοποίησέ τες απευθείας για ταχύτητα χωρίς overhead.\n"
-        "- Μεγαλύτερες εργασίες (2+ αρχεία, νέο feature, refactor): δούλεψε σε φάσεις:\n"
+        f"\nCode Engine — Advanced Mode (Unified Lead Architect + έως {workers} παράλληλοι Fast Workers{worker_note}):\n"
+        "- Είσαι ο Lead Architect. Κλιμακώνεις αυτόματα τον τρόπο εκτέλεσης χωρίς να ρωτάς τον χρήστη για mode:\n"
+        "- Μικρές/άμεσες αλλαγές (1–2 αρχεία): υλοποίησέ τες απευθείας με παράλληλες κλήσεις για μέγιστη ταχύτητα και μηδέν σπατάλη tokens.\n"
+        "- Μεγάλες ή ριψοκίνδυνες αλλαγές πολλών αρχείων: κάλεσε `coding_task(action='start', description=...)` (μέσω `tool_search` αν χρειάζεται) "
+        "για εκτέλεση σε απομονωμένο worktree με Impact Graph, Coder ⇄ Reviewer και SHA-256 `apply`/`discard`, ή χώρισε ανεξάρτητα αρχεία:\n"
         "  1. Recon & Plan: αν χρειάζεται διάβασμα πολλών αρχείων, στείλε read-only βοηθούς (mode='ask') να φέρουν σύνοψη. "
         "Καθόρισε ρητά συμβόλαια (paths, function signatures, exports).\n"
         f"  2. Coding Workers (έως {workers} παράλληλα με run_subtasks): μοίρασε ανεξάρτητα, μη-επικαλυπτόμενα αρχεία (`files=[...]`) "

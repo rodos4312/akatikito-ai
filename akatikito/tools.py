@@ -684,6 +684,7 @@ from .task_plan import PLAN_TASK_SPEC
 from .git_workflow import GIT_WORKFLOW_HANDLERS, GIT_WORKFLOW_SPECS
 from .notes_vault import NOTES_HANDLERS, NOTES_SPECS
 from .coordinator_tool import COORDINATOR_HANDLERS, COORDINATOR_SPECS
+from .coding_task_engine import CODING_TASK_SPECS
 from .vision_tools import VISION_SPEC
 from .browser_sessions import BROWSER_SESSION_SPEC, browser_session_tool
 from .browser_vault import BROWSER_VAULT_SPEC, browser_vault_tool
@@ -698,7 +699,7 @@ TOOL_SPECS += (
     ]
     + FEATURE_SPECS + RELEVANCE_SPECS
     + CODE_ENGINE_SPECS + DEV_TOOLS_SPECS + BG_PROCESS_SPECS + CONTEXT_PIN_SPECS
-    + NOTES_SPECS + CONTENT_SPECS + GIT_WORKFLOW_SPECS + EMAIL_SPECS + COORDINATOR_SPECS
+    + NOTES_SPECS + CONTENT_SPECS + GIT_WORKFLOW_SPECS + EMAIL_SPECS + COORDINATOR_SPECS + CODING_TASK_SPECS
 )
 
 SPEC_BY_NAME = {entry.get("function", {}).get("name"): entry.get("function", {}).get("parameters") for entry in TOOL_SPECS}

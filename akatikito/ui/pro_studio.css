@@ -245,9 +245,12 @@ body[data-theme="light"] {
   flex-wrap: wrap;
 }
 
+#ce-chat-pill,
+#ce-topbar-pill {
+  display: none !important;
+}
+
 .composer-pill,
-#composer-dock #ce-chat-pill,
-#composer-dock #ce-topbar-pill,
 #composer-dock #reasoning-effort-pill,
 #composer-dock #auto-pill {
   height: 26px !important;

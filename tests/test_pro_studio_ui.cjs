@@ -160,7 +160,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/pro_studio
     reasoning_effort: 'medium',
     files: [{ path: 'bunker-47/index.html', action: 'δημιουργήθηκε' }],
   });
-  assert.equal(document.getElementById('ce-chat-pill').parentNode, dock.children[0], 'engine pill docked in composer');
+  assert.equal(document.getElementById('ce-chat-pill').style.display, 'none', 'legacy Classic/Advanced pill hidden in unified engine');
   assert.equal(document.getElementById('auto-pill').parentNode, dock.children[0], 'auto pill docked in composer');
   assert.equal(document.getElementById('reasoning-effort-pill').parentNode, dock.children[0], 'reasoning pill docked in composer');
   assert.equal(projLabel.textContent, 'bunker-47');

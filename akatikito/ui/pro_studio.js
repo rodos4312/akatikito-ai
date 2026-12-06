@@ -199,10 +199,14 @@
   }
 
   function dockFloatingPills() {
+    for (const hidId of ['ce-chat-pill', 'ce-topbar-pill']) {
+      const legacy = byId(hidId);
+      if (legacy) legacy.style.display = 'none';
+    }
     const dock = byId('composer-dock');
     const left = dock && dock.children && dock.children[0];
     if (!left) return;
-    for (const id of ['ce-chat-pill', 'ce-topbar-pill', 'reasoning-effort-pill', 'auto-pill']) {
+    for (const id of ['reasoning-effort-pill', 'auto-pill']) {
       const pill = byId(id);
       if (pill && pill.parentNode !== left) left.appendChild(pill);
     }
