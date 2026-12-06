@@ -250,6 +250,15 @@ def _record_call_effects(agent, name: str, args: dict, result, checking: bool, c
             True,
             getattr(result, "recovery_paths", ()),
         )
+    if (
+        changed
+        and name in ("write_file", "edit_file", "replace_symbol")
+        and not getattr(result, "recovery_required", False)
+        and not str(result).startswith(ERROR_PREFIXES)
+    ):
+        from .pro_engineering import append_auto_check_result, inspect_touched_files
+
+        result = append_auto_check_result(result, inspect_touched_files(agent.ws, changed))
     if getattr(result, "recovery_required", False):
         agent._filesystem_failure = str(result)
     status_tag = "denied" if str(result).startswith("ΑΠΟΡΡΙΨΗ") else ("error" if str(result).startswith("ΣΦΑΛΜΑ") else "ok")
