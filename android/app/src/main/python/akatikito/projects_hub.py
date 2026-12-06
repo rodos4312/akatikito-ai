@@ -100,7 +100,9 @@ def create_project(root: Path | str, name: str, *, app_root: Path | None = None)
 
 
 def _count_sessions(proj_dir: Path) -> int:
-    sdir = proj_dir / ".agent" / "sessions"
+    from .sessions import resolve_sessions_dir
+
+    sdir = resolve_sessions_dir(proj_dir)
     if not sdir.is_dir():
         return 0
     try:
