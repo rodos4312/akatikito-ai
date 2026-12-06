@@ -76,3 +76,36 @@ def test_app_state_pin_and_search_sessions(tmp_path, monkeypatch):
         assert search_res["results"][0]["pinned"] is True
     finally:
         state.close()
+
+
+def test_isolated_data_sessions_do_not_leak_legacy_project_sessions(tmp_path, monkeypatch):
+    import json
+
+    shared_proj = tmp_path / "SHARED_FAKELOS_ERGON"
+    other_agent_dir = shared_proj / ".agent" / "sessions"
+    other_agent_dir.mkdir(parents=True)
+    (other_agent_dir / "other123456.json").write_text(
+        json.dumps({"id": "other123456", "title": "Chat από live3", "updated_at": 100.0, "transcript": [], "messages": []}),
+        encoding="utf-8",
+    )
+
+    isolated_home = tmp_path / "gemini_data" / "sessions"
+    monkeypatch.setenv("AKATIKITO_SESSIONS_HOME", str(isolated_home))
+    monkeypatch.setenv("AKATIKITO_SETTINGS_FILE", str(tmp_path / "gemini_data" / "settings.json"))
+
+    store = SessionStore(shared_proj)
+    assert store.list() == []  # Never sees live3's .agent/sessions chat
+
+    own_id = store.create()
+    store.save(own_id, transcript=[{"role": "user", "text": "Δικό μου chat στο Gemini"}])
+    assert store.dir.is_relative_to(isolated_home)
+    assert not (other_agent_dir / f"{own_id}.json").exists()
+
+    state = AppState()
+    try:
+        state.settings.project = str(shared_proj)
+        rows = state.sessions()
+        ids = {r["id"] for r in rows}
+        assert own_id in ids and "other123456" not in ids
+    finally:
+        state.close()

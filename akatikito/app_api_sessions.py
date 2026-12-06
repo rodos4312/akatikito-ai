@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from . import modes
-from .sessions import SessionStore
+from .sessions import SessionStore, resolve_sessions_dir
 
 def _app_root() -> Path:
     from . import app_api
@@ -23,7 +23,7 @@ def _extra_session_roots(settings) -> list[Path]:
             if hub.is_dir():
                 out.append(hub)
                 for child in sorted(hub.iterdir(), key=lambda p: p.name.casefold()):
-                    if child.is_dir() and not child.name.startswith(".") and (child / ".agent" / "sessions").is_dir():
+                    if child.is_dir() and not child.name.startswith(".") and resolve_sessions_dir(child).is_dir():
                         out.append(child.resolve())
         except OSError:
             return out

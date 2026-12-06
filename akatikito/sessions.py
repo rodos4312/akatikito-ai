@@ -7,7 +7,10 @@ tokens και ένα σύντομο «transcript» (μόνο όσα λες εσ�
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import re
 import time
 import unicodedata
 import uuid
@@ -20,10 +23,28 @@ DEFAULT_TITLE = "Νέα συνομιλία"
 TITLE_MAX = 60
 
 
+def resolve_sessions_dir(root: str | Path) -> Path:
+    """Resolve isolated per-installation session storage (`data/sessions/<project>_<hash10>`).
+
+    Under pytest (unless `AKATIKITO_SESSIONS_HOME` is explicitly set), uses `<root>/.agent/sessions`
+    so self-contained workspace test fixtures stay untouched.
+    """
+    resolved = Path(root).expanduser().resolve()
+    explicit = str(os.environ.get("AKATIKITO_SESSIONS_HOME") or "").strip()
+    if not explicit and (os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("AKATIKITO_TESTING") == "1"):
+        return resolved / AGENT_DIR / SESSIONS_DIR
+    from .settings import DEFAULT_PATH
+
+    home = Path(explicit).expanduser().resolve() if explicit else (DEFAULT_PATH.parent / "sessions")
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", resolved.name).strip("_")[:36] or "project"
+    digest = hashlib.sha256(str(resolved).casefold().encode("utf-8")).hexdigest()[:10]
+    return home / f"{slug}_{digest}"
+
+
 class SessionStore:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).expanduser().resolve()
-        self.dir = self.root / AGENT_DIR / SESSIONS_DIR
+        self.dir = resolve_sessions_dir(self.root)
 
     # ---------- αρχεία ----------
 
