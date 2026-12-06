@@ -244,6 +244,10 @@ def _find_edit_matches(normalized: str, source_lines: list[str], needle: list[st
         matches = _find_unicode_matches(normalized, source_lines, needle, offsets, search)
     if not matches:
         matches = _find_escape_drift_matches(normalized, search, replacement)
+    if not matches:
+        from .deepseek_shield import find_quote_escape_drift_matches
+
+        matches = find_quote_escape_drift_matches(normalized, search, replacement)
     return matches
 
 

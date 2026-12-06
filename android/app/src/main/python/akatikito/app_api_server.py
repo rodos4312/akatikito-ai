@@ -397,6 +397,8 @@ POST_ROUTES = {
     "/api/session/rename": _post_session_rename,
     "/api/session/delete": lambda s, d: s.delete_session(d.get("id", ""), d.get("project", "")),
     "/api/session/pin": lambda s, d: s.pin_session(d.get("id", ""), d.get("pinned") is True, d.get("project", "")),
+    "/api/session/branch": lambda s, d: __import__("akatikito.session_branch_export", fromlist=["handle_post_branch"]).handle_post_branch(s, d),
+    "/api/session/export": lambda s, d: __import__("akatikito.session_branch_export", fromlist=["handle_post_export"]).handle_post_export(s, d),
     "/api/compact": lambda s, d: s.compact_session(d.get("use_llm", True) is not False),
     "/api/sessions/search": lambda s, d: s.search_sessions(d.get("query", ""), d.get("limit", 20)),
     "/api/restore": lambda s, d: s.restore(d.get("backup", "")),

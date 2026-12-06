@@ -330,18 +330,20 @@ class OpenAIModel:
         return reply, usage
 
     def _chat_once(self, messages, tools, cache_key, kwargs, *, on_delta=None, on_reasoning=None):
+        from .deepseek_shield import sanitize_or_rescue_dsml_reply
         from .model_adapters import detect_protocol, dispatch_native_adapter
 
         proto = detect_protocol(self.config)
         if proto != "openai":
-            return dispatch_native_adapter(
+            rep, usg = dispatch_native_adapter(
                 proto, self.config, self._active_api_key, messages, tools, on_delta=on_delta, on_reasoning=on_reasoning
             )
+            return sanitize_or_rescue_dsml_reply(rep, tools), usg
         response = self._client.chat.completions.create(**kwargs)
         choice = response.choices[0].message
         calls = [{"id": c.id, "name": c.function.name, "arguments": c.function.arguments} for c in (choice.tool_calls or [])]
         reply = {"content": choice.content or "", "tool_calls": calls, "reasoning": self._reasoning_of(choice), **self._protocol_payload(choice)}
-        return reply, usage_of(response.usage)
+        return sanitize_or_rescue_dsml_reply(reply, tools), usage_of(response.usage)
 
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, cache_key: str | None = None
@@ -472,16 +474,21 @@ class OpenAIModel:
         if should_stop():
             raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.")
         if not kwargs.get("stream"):
+            from .deepseek_shield import sanitize_or_rescue_dsml_reply
+
             choice = stream.choices[0].message
             calls = [{"id": c.id, "name": c.function.name, "arguments": c.function.arguments} for c in (choice.tool_calls or [])]
-            return {"content": choice.content or "", "tool_calls": calls,
-                    "reasoning": self._reasoning_of(choice), **self._protocol_payload(choice)}, usage_of(stream.usage)
+            rep = {"content": choice.content or "", "tool_calls": calls,
+                   "reasoning": self._reasoning_of(choice), **self._protocol_payload(choice)}
+            return sanitize_or_rescue_dsml_reply(rep, tools), usage_of(stream.usage)
         assembled = StreamReply()
         self._consume_stream(stream, assembled, on_delta, on_reasoning, should_stop, received_flag)
         if should_stop():
             raise ModelStopped("Η ροή σταμάτησε από τον χρήστη.")
+        from .deepseek_shield import sanitize_or_rescue_dsml_reply
+
         return self._check_empty_and_fallback(
-            assembled.reply(), assembled.usage,
+            sanitize_or_rescue_dsml_reply(assembled.reply(), tools), assembled.usage,
             lambda v: self._try_fallback_stream(messages, tools, cache_key, on_delta, should_stop, v, on_reasoning=on_reasoning),
         )
 
