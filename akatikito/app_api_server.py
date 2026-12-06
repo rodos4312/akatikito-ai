@@ -618,12 +618,19 @@ def make_handler(state: AppState) -> type:
                 return None
 
         def _serve_preview(self, rel_path: str) -> None:
-            from .preview_server import resolve_preview_file
+            from .preview_server import build_preview_error_html, resolve_state_preview
 
-            proj = state.agent.ws.root if state.agent is not None else (Path(state.settings.project) if state.settings.project else None)
-            body, ctype, code = resolve_preview_file(proj, rel_path)
+            body, ctype, code = resolve_state_preview(state, rel_path)
             if body is None:
-                self._send({"error": "Το αρχείο προεπισκόπησης δεν είναι διαθέσιμο."}, code)
+                err_html = build_preview_error_html(rel_path, code)
+                self.send_response(code)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(err_html)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
+                self.end_headers()
+                self.wfile.write(err_html)
                 return
             self.send_response(200)
             self.send_header("Content-Type", ctype)
@@ -638,14 +645,18 @@ def make_handler(state: AppState) -> type:
         def do_GET(self) -> None:
             path = self.path.split("?")[0]
             _ui_assets = UI_ASSETS
-            is_preview = path.startswith("/preview/")
-            if not self._authorized(
-                api=path not in ('/', '/onboarding.js', *_ui_assets) and not is_preview,
-                allow_bearer=path.startswith("/v1/"),
-            ):return
-            if is_preview:
+            if path.startswith("/preview/"):
+                from .preview_server import preview_request_allowed
+
+                if not preview_request_allowed(self.headers, self.server.server_address[1]):
+                    self._reject({"error": "Η τοπική πρόσβαση απορρίφθηκε."}, 403)
+                    return
                 self._serve_preview(path[len("/preview/"):])
                 return
+            if not self._authorized(
+                api=path not in ('/', '/onboarding.js', *_ui_assets),
+                allow_bearer=path.startswith("/v1/"),
+            ):return
             if path == "/":
                 body = UI_FILE.read_bytes()
                 self.send_response(200)

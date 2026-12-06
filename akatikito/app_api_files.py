@@ -85,7 +85,19 @@ class FilesStateMixin:
         except (OSError,ValueError,KeyError,TypeError) as exc:return {'error':str(exc)}
 
     def _files_root(self):
-        return self.agent.ws.root if self.agent else Path(self.settings.project or _app_root()).expanduser().resolve()
+        if self.agent:
+            return self.agent.ws.root
+        raw_proj = str(getattr(self.settings, 'project', '') or '').strip()
+        if raw_proj:
+            cand = Path(raw_proj).expanduser()
+            if cand.is_dir():
+                return cand.resolve()
+        raw_hub = str(getattr(self.settings, 'projects_root', '') or '').strip()
+        if raw_hub:
+            hub = Path(raw_hub).expanduser()
+            if hub.is_dir():
+                return hub.resolve()
+        return Path(raw_proj or _app_root()).expanduser().resolve()
 
     def _remember_file(self, path, action):
         from .workspace import Workspace

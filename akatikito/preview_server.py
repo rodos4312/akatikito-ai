@@ -5,6 +5,7 @@ symlinks escaping root, hidden/secret paths (.git, .akatikito, .env, *.key), and
 """
 from __future__ import annotations
 
+import html
 import mimetypes
 from pathlib import Path
 from urllib.parse import unquote
@@ -68,3 +69,60 @@ def resolve_preview_file(root: Path | None, raw_rel: str) -> tuple[bytes | None,
     ext = target.suffix.lower()
     ctype = _EXTRA_MIME.get(ext) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     return body, ctype, 200
+
+
+def _candidate_preview_roots(state) -> list[Path]:
+    roots: list[Path] = []
+    if getattr(state, "agent", None) is not None:
+        roots.append(Path(state.agent.ws.root))
+    settings = getattr(state, "settings", None)
+    for attr in ("project", "projects_root"):
+        raw = str(getattr(settings, attr, "") or "").strip()
+        if raw:
+            p = Path(raw).expanduser()
+            if p.is_dir() and p not in roots:
+                roots.append(p)
+    return roots
+
+
+def resolve_state_preview(state, raw_rel: str) -> tuple[bytes | None, str, int]:
+    """Resolve `/preview/<rel>` across active workspace, duplicate-subfolder prefix, and Projects Hub."""
+    cleaned = unquote(str(raw_rel or "")).lstrip("/").replace("\\", "/")
+    parts = [p for p in cleaned.split("/") if p]
+    last_code = 404
+    for root in _candidate_preview_roots(state):
+        body, ctype, code = resolve_preview_file(root, cleaned)
+        if body is not None:
+            return body, ctype, 200
+        if code == 403:
+            return None, ctype, 403
+        last_code = code
+        if len(parts) >= 2 and root.name.casefold() == parts[0].casefold():
+            stripped = "/".join(parts[1:])
+            body2, ctype2, code2 = resolve_preview_file(root, stripped)
+            if body2 is not None:
+                return body2, ctype2, 200
+    return None, "text/plain; charset=utf-8", last_code
+
+
+def preview_request_allowed(headers, port: int) -> bool:
+    """Allow loopback GET `/preview/*` including `Origin: null` from sandboxed preview sub-requests."""
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    host = str(headers.get("Host") or "").casefold()
+    origin = headers.get("Origin")
+    allowed_origins = {None, "null", *(f"http://{h}" for h in hosts)}
+    return host in hosts and origin in allowed_origins
+
+
+def build_preview_error_html(rel_path: str, code: int) -> bytes:
+    safe_path = html.escape(unquote(str(rel_path or "")))
+    msg = "Δεν επιτρέπεται η προεπισκόπηση αυτού του αρχείου." if code == 403 else "Δεν βρέθηκε το αρχείο προεπισκόπησης στον ενεργό φάκελο έργου."
+    doc = (
+        "<!DOCTYPE html><html lang='el'><head><meta charset='utf-8'>"
+        "<style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;"
+        "background:#0f1117;color:#e6e9f0;font-family:system-ui,Segoe UI,sans-serif;padding:24px;text-align:center}"
+        ".card{max-width:460px;background:#161b26;border:1px solid rgba(148,163,184,.2);border-radius:12px;padding:20px}"
+        "code{display:block;margin-top:8px;color:#8b95ab;font-size:12px;word-break:break-all}</style></head>"
+        f"<body><div class='card'><strong>HTTP {code}</strong><p>{msg}</p><code>{safe_path}</code></div></body></html>"
+    )
+    return doc.encode("utf-8")

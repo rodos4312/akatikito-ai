@@ -124,9 +124,14 @@
   }
 
   function open(path, pages) {
+    var host = panel();
+    if (host && host.classList && host.classList.contains('collapsed') && typeof root.toggleFiles === 'function') {
+      root.toggleFiles(true);
+    }
     var dock = document.getElementById('page-dock') || build();
     if (!dock) return;
     dock.hidden = false;
+    dock.style.display = '';
     if (dock.classList.contains('full')) dock.classList.remove('full');
     var limit = (panel()?.clientHeight || 600) - 120;
     dock.style.height = dockHeight(limit) + 'px';
