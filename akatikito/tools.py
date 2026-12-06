@@ -688,8 +688,14 @@ from .vision_tools import VISION_SPEC
 from .browser_sessions import BROWSER_SESSION_SPEC, browser_session_tool
 from .browser_vault import BROWSER_VAULT_SPEC, browser_vault_tool
 from .tts_tools import TTS_SPEC, text_to_speech_tool
+from .local_preview_tool import PREVIEW_PAGE_SPEC, preview_page_tool
+from .image_gen_tools import GENERATE_IMAGE_SPEC, generate_image_tool
+from .skills_hub import SKILLS_HUB_SPEC, skills_hub_tool
 TOOL_SPECS += (
-    NETWORK_SPECS + [COMPLETION_SPEC, PLAN_TASK_SPEC, VISION_SPEC, BROWSER_SESSION_SPEC, BROWSER_VAULT_SPEC, TTS_SPEC]
+    NETWORK_SPECS + [
+        COMPLETION_SPEC, PLAN_TASK_SPEC, VISION_SPEC, BROWSER_SESSION_SPEC, BROWSER_VAULT_SPEC, TTS_SPEC,
+        PREVIEW_PAGE_SPEC, GENERATE_IMAGE_SPEC, SKILLS_HUB_SPEC,
+    ]
     + FEATURE_SPECS + RELEVANCE_SPECS
     + CODE_ENGINE_SPECS + DEV_TOOLS_SPECS + BG_PROCESS_SPECS + CONTEXT_PIN_SPECS
     + NOTES_SPECS + CONTENT_SPECS + GIT_WORKFLOW_SPECS + EMAIL_SPECS + COORDINATOR_SPECS
@@ -715,6 +721,9 @@ _HANDLERS = {
     "browser_session": browser_session_tool,
     "browser_vault": browser_vault_tool,
     "text_to_speech": text_to_speech_tool,
+    "preview_page": preview_page_tool,
+    "generate_image": generate_image_tool,
+    "skills_hub": skills_hub_tool,
 }
 
 for _h in (

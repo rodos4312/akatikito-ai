@@ -9,7 +9,7 @@ PARALLEL_READS = PARALLEL_READ_TOOLS
 
 def mutation_paths(name, args, result):
     """One mutation protocol for tools, repair, task state, UI and context."""
-    if name not in ('edit_file','replace_symbol','write_file','execute_code','create_word_document','create_excel_sheet','create_pdf_document','convert_data_file','pdf_toolkit','image_tools','zip_manager','apply_file_operations','undo_file_operations'):
+    if name not in ('edit_file','replace_symbol','write_file','execute_code','preview_page','generate_image','skills_hub','create_word_document','create_excel_sheet','create_pdf_document','convert_data_file','pdf_toolkit','image_tools','zip_manager','apply_file_operations','undo_file_operations'):
         return ()
     reported=getattr(result,'changed_paths',None)
     if reported is not None:

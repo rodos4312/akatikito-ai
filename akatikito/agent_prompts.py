@@ -296,7 +296,7 @@ def progress_report(agent, reason: str) -> str:
         if (
             event.kind == "tool_result"
             and event.data.get("name")
-            in ("edit_file", "replace_symbol", "write_file", "execute_code", "create_word_document", "create_excel_sheet", "create_pdf_document", "convert_data_file")
+            in ("edit_file", "replace_symbol", "write_file", "execute_code", "preview_page", "generate_image", "skills_hub", "create_word_document", "create_excel_sheet", "create_pdf_document", "convert_data_file")
             and event.data.get("result", "").startswith(("ΕΓΙΝΕ", "OK:"))
         ):
             changes.append(event.data["result"].splitlines()[0])

@@ -134,7 +134,9 @@ class Akatikito:
         if callable(cancel):
             cancel()
         from .bg_processes import stop_all_background_processes
+        from .code_kernel import reset_workspace_kernel
         stop_all_background_processes(self.ws)
+        reset_workspace_kernel(self.ws)
 
     def steer(self, text: str) -> bool:
         """Queue a mid-flight owner instruction for the next step boundary."""
@@ -184,7 +186,9 @@ class Akatikito:
         self.task.clear()
         self.pins.clear()
         from .bg_processes import stop_all_background_processes
+        from .code_kernel import reset_workspace_kernel
         stop_all_background_processes(self.ws)
+        reset_workspace_kernel(self.ws)
         self._pending_owner_goal = ""
         self._pending_completion = None
         self._current_task = ""

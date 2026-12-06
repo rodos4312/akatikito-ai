@@ -18,6 +18,8 @@ _CONTEXT_RE = re.compile(r"^\s*/context\b", re.I)
 _USAGE_RE = re.compile(r"^\s*/usage\b", re.I)
 _DISK_RE = re.compile(r"^\s*/disk[-_]?cleanup\b(.*)$", re.I | re.S)
 _DOCTOR_RE = re.compile(r"^\s*/doctor\b(.*)$", re.I | re.S)
+_BRANCH_RE = re.compile(r"^\s*/branch\b(.*)$", re.I | re.S)
+_EXPORT_RE = re.compile(r"^\s*/export\b(.*)$", re.I | re.S)
 
 
 def _handle_disk_cleanup_command(agent, arg: str) -> str:
@@ -93,6 +95,27 @@ def handle_local_slash_command(agent, text: str) -> str | None:
     m_doc = _DOCTOR_RE.match(raw)
     if m_doc:
         return _handle_doctor_command(agent, m_doc.group(1))
+    m_br = _BRANCH_RE.match(raw)
+    if m_br:
+        from .session_branch_export import branch_session_data
+        from .sessions import SessionStore
+
+        res = branch_session_data(
+            SessionStore(agent.ws.root),
+            list(getattr(agent, "messages", []) or []),
+            [],
+            dict(getattr(agent, "tokens", {}) or {}),
+            title_hint=m_br.group(1),
+        )
+        return f"🌿 **Νέος κλάδος συνομιλίας**: `{res['id']}` ({res['title']}) *(0 tokens)*"
+    m_exp = _EXPORT_RE.match(raw)
+    if m_exp:
+        from .session_branch_export import export_session_to_disk
+
+        fmt_arg = str(m_exp.group(1) or "").strip().lower()
+        fmt = "md" if fmt_arg in ("md", "markdown") else "html"
+        dest = export_session_to_disk(agent.ws.root, agent.task.goal or "session", list(getattr(agent, "messages", []) or []), [], fmt=fmt)
+        return f"📦 **Εξαγωγή συνομιλίας** (`{fmt.upper()}`) -> `{agent.ws.relative(dest)}` *(0 tokens)*"
     m_rev = _REVIEW_RE.match(raw)
     if m_rev and not m_rev.group(1).strip() and not _last_task_diff(agent):
         return NOTHING_TO_REVIEW  # 0 tokens: χωρίς diff ο ελεγκτής θα έψαχνε στα τυφλά
@@ -130,6 +153,13 @@ def expand_prompt_slash_command(text: str, agent=None) -> tuple[str, bool]:
     Returns (expanded_text, matched).
     """
     from .goal_runner import parse_goal_command
+    from .moa_engine import expand_moa_prompt, parse_moa_command
+
+    moa_problem = parse_moa_command(text)
+    if moa_problem is not None:
+        if not moa_problem:
+            return text, False
+        return expand_moa_prompt(moa_problem, agent), True
 
     goal_req = parse_goal_command(text)
     if goal_req and goal_req.get("goal"):

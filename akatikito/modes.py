@@ -198,7 +198,7 @@ for _name in ('code','debug'):
 for _name in ('code','debug','assistant'):
     MODES[_name]['tools'] += ['create_word_document','create_excel_sheet','create_pdf_document','plan_file_operations','apply_file_operations','plan_file_undo','undo_file_operations','clarify_user']
 for _name in ('code', 'debug', 'assistant'):
-    MODES[_name]['tools'] += ['propose_note_edit', 'build_content_draft', 'email_draft_reply', 'browser_session', 'browser_vault', 'text_to_speech']
+    MODES[_name]['tools'] += ['propose_note_edit', 'build_content_draft', 'email_draft_reply', 'browser_session', 'browser_vault', 'text_to_speech', 'preview_page', 'generate_image', 'skills_hub']
 for _name in ('code', 'debug'):
     MODES[_name]['tools'] += ['git_prepare_commit', 'git_commit', 'prepare_draft_pr']
 for _name in ('architect', 'code', 'debug'):

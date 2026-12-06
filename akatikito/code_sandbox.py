@@ -12,18 +12,15 @@ import hashlib
 import hmac
 import json
 import secrets
-import subprocess
-import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from .code_kernel import execute_in_kernel
 from .command_danger import authorize_shell_command, is_hardline_dangerous
 from .editing import EditResult
-from .job_sandbox import ProcessJob
-from .toolchain_env import build_command_env
 from .workspace import Workspace
 
 MAX_RPC_CALLS = 40
@@ -49,8 +46,9 @@ EXECUTE_CODE_SPEC = {
         "parameters": {
             "type": "object",
             "properties": {
-                "code": {"type": "string", "description": "Python 3 code to execute. Print concise results to stdout."},
+                "code": {"type": "string", "description": "Python 3 code (variables persist across calls)."},
                 "timeout": {"type": "integer", "description": "Max seconds (5-180, default 60)."},
+                "reset_kernel": {"type": "boolean", "description": "Reset persistent session variables before running."},
             },
             "required": ["code"],
             "additionalProperties": False,
@@ -206,8 +204,8 @@ def _authorize_sandbox(ws: Workspace, code: str) -> str | None:
     return authorize_shell_command(ws, f'python -c "# execute_code: {preview}"')
 
 
-def execute_code_tool(ws: Workspace, code: str, timeout: int = 60) -> str:
-    """Execute a Python script with local RPC access to workspace tools."""
+def execute_code_tool(ws: Workspace, code: str, timeout: int = 60, reset_kernel: bool = False) -> str:
+    """Execute a Python script inside the workspace's persistent stateful kernel with local RPC tools."""
     src = str(code or "")
     if not src.strip():
         return "ΣΦΑΛΜΑ: κενός κώδικας στο execute_code."
@@ -224,46 +222,23 @@ def execute_code_tool(ws: Workspace, code: str, timeout: int = 60) -> str:
     counter = [0]
     srv = _start_rpc_bridge(ws, token, mutated, counter)
     rpc_url = f"http://127.0.0.1:{srv.server_address[1]}/rpc"
-    job = ProcessJob()
     try:
         with tempfile.TemporaryDirectory(prefix="akatikito-ptc-") as tmp_dir:
             tmp = Path(tmp_dir)
             stub = _CLIENT_MODULE_TEMPLATE.format(rpc_url=rpc_url, rpc_token=token)
             (tmp / "akatikito_tools.py").write_text(stub, encoding="utf-8")
             (tmp / "hermes_tools.py").write_text(stub, encoding="utf-8")
-            script_path = tmp / "_run_ptc.py"
-            script_path.write_text(src, encoding="utf-8")
-
-            env = build_command_env(ws)
-            existing_pp = env.get("PYTHONPATH", "")
-            env["PYTHONPATH"] = f"{tmp}{';' if sys.platform == 'win32' else ':'}{existing_pp}" if existing_pp else str(tmp)
-            env["PYTHONIOENCODING"] = "utf-8"
-
-            proc = subprocess.Popen(
-                [sys.executable, "-u", str(script_path)],
-                cwd=str(ws.root),
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                stdin=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            rc, out_raw, err_raw, timed_out = execute_in_kernel(
+                ws, src, tmp, timeout_s=timeout_s, reset=bool(reset_kernel)
             )
-            job.assign(proc)
-            try:
-                out_b, err_b = proc.communicate(timeout=timeout_s)
-                rc = proc.returncode
-            except subprocess.TimeoutExpired:
-                job.close()
-                proc.kill()
-                out_b, err_b = proc.communicate()
-                return f"returncode=124\nTimeoutError: το execute_code ξεπέρασε τα {timeout_s}s."
+            if timed_out:
+                return f"returncode=124\nTimeoutError: το execute_code ξεπέρασε τα {timeout_s}s (ο kernel επαναφέρθηκε)."
     finally:
-        job.close()
         srv.shutdown()
         srv.server_close()
 
-    stdout_txt = _cap_stdout(ws, (out_b or b"").decode("utf-8", errors="replace").strip())
-    stderr_txt = (err_b or b"").decode("utf-8", errors="replace").strip()[:MAX_STDERR_BYTES]
+    stdout_txt = _cap_stdout(ws, out_raw.strip())
+    stderr_txt = err_raw.strip()[:MAX_STDERR_BYTES]
     parts = [f"returncode={rc} (rpc_calls={counter[0]})"]
     if stdout_txt:
         parts.append(stdout_txt)

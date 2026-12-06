@@ -48,6 +48,10 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("text_to_speech",),
     ),
     (
+        ("preview", "προεπισκ", "index.html", "canvas", "sprite", "icon", "logo", "banner", "asset", "ζωγράφ", "φτιάξε εικόνα", "skills hub", "skills_hub"),
+        ("preview_page", "generate_image", "skills_hub"),
+    ),
+    (
         ("commit", "pr ", "pull request", "git", "ιστορικ"),
         ("git_prepare_commit", "git_commit", "prepare_draft_pr", "file_operation_history"),
     ),
