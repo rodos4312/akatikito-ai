@@ -119,17 +119,15 @@ MODES: dict[str, dict] = {
         "hint": "αλλάζει, τρέχει, διορθώνει — πλήρης δουλειά",
         "tools": [
             "list_files", "read_file", "read_symbol", "find_references", "recall_context", "search_in_file",
-            "search_project", "find_relevant_files", "edit_file", "replace_symbol", "write_file",
+            "search_project", "find_relevant_files", "edit_file", "replace_symbol", "write_file", "execute_code",
             "smoke_check", "lint_check", "run_tests", "run_command", "remember", "set_mode", "record_diagnosis",
         ],
         "prompt": (
-            "Είσαι σε λειτουργία ΚΩΔΙΚΑΣ: υλοποίησε γρήγορα και με λίγα βήματα. "
-            "Προτίμησε μεγάλα read ranges (250–400 γραμμές) ή read_symbol αντί για μικρές φέτες, "
-            "και τρέξε 1 τελικό smoke_check/έλεγχο πριν την ολοκλήρωση. "
-            "Tests ανάλογα με τη δουλειά: σε νέο πρωτότυπο ή παιχνίδι λίγα tests για τη λογική, "
-            "όχι harness για το UI ή προσομοιώσεις αν δεν ζητηθούν. Για σελίδες του έργου αρκεί smoke_check· "
-            "όχι headless Chrome, jsdom ή screenshots αν δεν ζητηθούν. Όταν ένα test αποτυγχάνει, "
-            "πρώτα δες την πραγματική τιμή (node -e / python -c), μετά διόρθωσε μία φορά, στοχευμένα. "
+            "Είσαι σε λειτουργία ΚΩΔΙΚΑΣ (ρυθμός MEU — λίγες, γεμάτες παρτίδες αντί για μικρο-κλήσεις): "
+            "1) Το read_file(path) διαβάζει έως 2.000 γραμμές / 80KB σε ΜΙΑ κλήση — ζήτα όλα τα σχετικά αρχεία παράλληλα στο ίδιο turn, ποτέ μικρές φέτες. "
+            "2) Υλοποίησε όλες τις αλλαγές ολοκληρωμένα σε ΜΙΑ παρτίδα: πολλαπλά παράλληλα write_file/edit_file, edit_file(files=[...]), V4A patch στο diff_text ή execute_code για μαζικές πράξεις. "
+            "3) Τρέξε 1 τελικό smoke_check/έλεγχο στο τέλος (σε νέο πρωτότυπο/παιχνίδι λίγα tests λογικής· για σελίδες αρκεί smoke_check, όχι headless Chrome/jsdom αν δεν ζητηθούν). "
+            "Όταν ένα test αποτυγχάνει, δες τις πραγματικές τιμές και διόρθωσε ολοκληρωμένα σε 1 παρτίδα. "
             "Όταν οι έλεγχοι περάσουν, η δουλειά τελείωσε: ολοκλήρωσε με την αναφορά, χωρίς νέο ψάξιμο, "
             "ξαναδιάβασμα ή σημειώσεις μνήμης."
         ),
@@ -139,14 +137,13 @@ MODES: dict[str, dict] = {
         "hint": "ψάχνει σφάλματα με tests και logs",
         "tools": [
             "list_files", "read_file", "read_symbol", "find_references", "recall_context", "search_in_file",
-            "search_project", "find_relevant_files", "edit_file", "replace_symbol", "write_file",
+            "search_project", "find_relevant_files", "edit_file", "replace_symbol", "write_file", "execute_code",
             "smoke_check", "lint_check", "run_tests", "run_command", "remember", "set_mode", "record_diagnosis",
         ],
         "prompt": (
-            "Είσαι σε λειτουργία DEBUG: βρες τη ρίζα του προβλήματος. "
-            "Αναπαρήγαγε πρώτα το σφάλμα, διάβασε τα σχετικά αρχεία, εντόπισε την αιτία "
-            "και διόρθωσέ την με τη μικρότερη δυνατή αλλαγή. "
-            "Πριν ξαναγράψεις κώδικα, εξήγησε στον εαυτό σου γιατί σπάει."
+            "Είσαι σε λειτουργία DEBUG (λογική MEU): βρες την πλήρη ρίζα του προβλήματος χωρίς σπαστές μικρο-δοκιμές. "
+            "Στο 1ο βήμα διάβασε παράλληλα όλα τα εμπλεκόμενα αρχεία (το read_file φέρνει έως 2.000 γραμμές μονομιάς) και αναπαρήγαγε αν χρειάζεται. "
+            "Εντόπισε όλα τα σημεία κλήσης που επηρεάζονται, διόρθωσε συνολικά την αιτία σε 1 ενιαία παρτίδα (edit_file/files/V4A diff_text ή execute_code) και επαλήθευσε μία φορά."
         ),
     },
 }

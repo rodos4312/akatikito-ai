@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .workspace import Workspace
 
-MAX_WIDE_READ_LINES = 1500
+MAX_WIDE_READ_LINES = 2000
 MAX_WIDE_READ_CHARS = 80_000
 _IGNORED_DIRS = frozenset({
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".agent", ".agent_backups",

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import secrets
+import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -749,15 +750,30 @@ def make_handler(state: AppState) -> type:
 DEFAULT_UI_PORT = 39476
 
 
-def start_server(state: AppState) -> tuple[str, ThreadingHTTPServer]:
+class _ExclusiveHTTPServer(ThreadingHTTPServer):
+    """Prevent Windows SO_REUSEADDR port sharing across two running Akatikito instances."""
+
+    allow_reuse_address = False
+
+    def server_bind(self) -> None:
+        excl = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if excl is not None:
+            self.socket.setsockopt(socket.SOL_SOCKET, excl, 1)
+        super().server_bind()
+
+
+def start_server(state: AppState, port: int | None = None) -> tuple[str, ThreadingHTTPServer]:
     """Ανοίγει τοπικό server στην πόρτα 39476 (ή AKATIKITO_API_PORT / τυχαία σε tests), μόνο localhost."""
-    in_test = bool(os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("AKATIKITO_TESTING") == "1")
-    env_port = "" if in_test else str(os.environ.get("AKATIKITO_API_PORT") or "").strip()
-    preferred = int(env_port) if env_port.isdigit() and 1 <= int(env_port) <= 65535 else (0 if in_test else DEFAULT_UI_PORT)
+    if port is not None:
+        preferred = max(0, int(port))
+    else:
+        in_test = bool(os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("AKATIKITO_TESTING") == "1")
+        env_port = "" if in_test else str(os.environ.get("AKATIKITO_API_PORT") or "").strip()
+        preferred = int(env_port) if env_port.isdigit() and 1 <= int(env_port) <= 65535 else (0 if in_test else DEFAULT_UI_PORT)
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", preferred), make_handler(state))
+        server = _ExclusiveHTTPServer(("127.0.0.1", preferred), make_handler(state))
     except OSError:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
+        server = _ExclusiveHTTPServer(("127.0.0.1", 0), make_handler(state))
     url = f"http://127.0.0.1:{server.server_address[1]}"
     setattr(state, "server_url", url)  # το χρειάζονται τα endpoints που ανοίγουν σελίδες στον browser
     server.auth_token = secrets.token_urlsafe(32)

@@ -1,5 +1,7 @@
-"""Μηνύματα για αλλαγές αρχείων που δεν εφαρμόστηκαν: τι έφταιξε και τι να γίνει μετά."""
+"""Μηνύματα για αλλαγές αρχείων που δεν εφαρμόστηκαν & έλεγχος ορισμάτων JSON schema."""
 from __future__ import annotations
+
+import json
 
 
 SAFER_ROUTE = (
@@ -81,3 +83,93 @@ def fold_top_level_edits(args) -> None:
         empty = [f for f in files if "edits" not in f and "diff_text" not in f]
         if len(empty) == 1:
             empty[0][key] = args.pop(key)  # το μοναδικό αρχείο χωρίς αλλαγές τις παίρνει
+
+
+def _validate_object_val(value, schema: dict, path: str) -> str | None:
+    if not isinstance(value, dict):
+        return f"{path}: περίμενε object."
+    props = schema.get("properties", {})
+    for key in schema.get("required", []):
+        if key not in value:
+            return f"{path}: λείπει {key}."
+    for key, item in value.items():
+        if key not in props and schema.get("additionalProperties") is False:
+            return f"{path}: άγνωστο όρισμα {key}."
+        error = validate_schema_value(item, props.get(key, {}), f"{path}.{key}")
+        if error:
+            return error
+    return None
+
+
+def _validate_array_val(value, schema: dict, path: str) -> str | None:
+    if not isinstance(value, list):
+        return f"{path}: περίμενε array, πήρε {type(value).__name__}."
+    if "minItems" in schema and len(value) < schema["minItems"]:
+        return f"{path}: χρειάζονται τουλάχιστον {schema['minItems']} στοιχεία."
+    if "maxItems" in schema and len(value) > schema["maxItems"]:
+        return f"{path}: το πολύ {schema['maxItems']} στοιχεία."
+    items = schema.get("items") or {}
+    for idx, item in enumerate(value):
+        err = validate_schema_value(item, items, f"{path}[{idx}]")
+        if err:
+            return err
+    return None
+
+
+def validate_schema_value(value, schema: dict, path: str) -> str | None:
+    if "enum" in schema and value not in schema["enum"]:
+        return f"{path}: μη έγκυρη τιμή «{value}». Επιτρεπτές: {', '.join(map(str, schema['enum']))}."
+    t = schema.get("type")
+    if t == "integer" and (isinstance(value, bool) or not isinstance(value, int)):
+        return f"{path}: περίμενε ακέραιο, πήρε {type(value).__name__}."
+    if t == "string" and not isinstance(value, str):
+        return f"{path}: περίμενε string, πήρε {type(value).__name__}."
+    if t == "boolean" and not isinstance(value, bool):
+        return f"{path}: περίμενε boolean, πήρε {type(value).__name__}."
+    if t == "object":
+        return _validate_object_val(value, schema, path)
+    if t == "array":
+        return _validate_array_val(value, schema, path)
+    return None
+
+
+def coerce_json_strings(args: dict, props: dict) -> None:
+    for key, prop in props.items():
+        value = args.get(key)
+        want = {"array": list, "object": dict}.get((prop or {}).get("type"))
+        if want and isinstance(value, str) and value.lstrip().startswith(("[", "{")):
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(parsed, want):
+                args[key] = parsed
+
+
+def validate_schema_arguments(name: str, args, spec_by_name: dict) -> str | None:
+    from .v4a_patch import is_v4a_patch
+
+    schema = spec_by_name.get(name or "")
+    if schema is None:
+        return None
+    if not isinstance(args, dict):
+        return "Τα ορίσματα εργαλείου πρέπει να είναι JSON object."
+    if name == "edit_file":
+        fold_top_level_edits(args)
+        v4a_mode = is_v4a_patch(args.get("diff_text")) and "files" not in args
+        if not v4a_mode and ("path" in args) == ("files" in args):
+            return "Δώσε path ή files, αποκλειστικά ένα από τα δύο."
+        if "files" in args and any(key in args for key in ("edits", "diff_text")):
+            return "Τα edits/diff_text πρέπει να βρίσκονται μέσα σε κάθε στοιχείο files."
+    props = schema.get("properties") or {}
+    coerce_json_strings(args, props)
+    for key in schema.get("required") or []:
+        if key not in args:
+            return f"Λείπει υποχρεωτικό όρισμα «{key}» για το {name}."
+    for key, value in args.items():
+        prop = props.get(key)
+        if prop is not None:
+            err = validate_schema_value(value, prop, key)
+            if err:
+                return err
+    return None

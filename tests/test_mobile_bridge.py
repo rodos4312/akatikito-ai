@@ -14,7 +14,8 @@ def test_mobile_bridge_pairing_login_and_auth(tmp_path, monkeypatch):
     state_ui = AppState()
     ui_url, ui_srv = start_server(state_ui)
     try:
-        assert ui_srv.server_address[1] == 39476 and ui_url == "http://127.0.0.1:39476"
+        # Binds 39476 when free, or falls back cleanly to ephemeral port if live desktop owns 39476
+        assert ui_srv.server_address[1] > 0 and ui_url == f"http://127.0.0.1:{ui_srv.server_address[1]}"
     finally:
         ui_srv.server_close()
         state_ui.close()

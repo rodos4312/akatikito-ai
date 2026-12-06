@@ -15,6 +15,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from .code_sandbox import EXECUTE_CODE_SPEC, execute_code_tool
 from .editing import EditError, EditResult, check_syntax, commit_batch
 from .workspace import Workspace
 
@@ -384,10 +385,12 @@ CODE_ENGINE_SPECS = [
             },
         },
     },
+    EXECUTE_CODE_SPEC,
 ]
 
 CODE_ENGINE_HANDLERS = {
     "read_symbol": read_symbol,
     "replace_symbol": replace_symbol,
     "smoke_check": smoke_check,
+    "execute_code": execute_code_tool,
 }

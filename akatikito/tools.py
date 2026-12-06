@@ -11,7 +11,7 @@ from .workspace import Workspace
 from .task_state import COMPLETION_SPEC
 from .reading import SOURCE_INDEX, READ_LINES
 from .file_policy import LOOSE_ROOT_DENIAL as _LOOSE_ROOT_DENIAL, loose_in_projects_root as _loose_in_projects_root, protect_live_source as _protect_live_source
-from .edit_hints import bracket_hint as _bracket_hint, fold_top_level_edits, noop_message as _noop_message
+from .edit_hints import bracket_hint as _bracket_hint, fold_top_level_edits, noop_message as _noop_message, validate_schema_arguments
 from .editing import (EditError, EditResult, parse_edits, apply_edits, check_syntax, commit,
                       commit_batch, write_files_batch)
 from .config import Config
@@ -96,17 +96,12 @@ def read_file(ws: Workspace, path: str, start: int = 1, end: int | None = None,
     rel = ws.relative(target)
     if outline:
         return SOURCE_INDEX.outline(target, rel, limit=MAX_OUTPUT)
-    if is_wide_read_request(start, end, anchor_line, full, MAX_READ_LINES):
-        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-        if not lines:
-            return f"Αρχείο {rel} είναι κενό."
-        # Κόψιμο ΚΑΘΑΡΑ σε ολόκληρη γραμμή με «συνέχεια από τη γραμμή Χ», όχι αρχή+τέλος με τρύπα στη μέση: έτσι
-        # ο agent έβλεπε μόνο τα άκρα ενός αρχείου 50k και διάβαζε τη μέση σε 9 κομμάτια (δοκιμή 2026-12-01).
-        return render_wide_read(rel, lines, start, end, max_chars=WIDE_READ_CHARS)
     first, last, data, mode = SOURCE_INDEX.span(target, {"start":start,"end":end,"anchor_line":anchor_line})
     lines = data["lines"];total = len(lines)
     if total == 0:
         return f"Αρχείο {rel} είναι κενό."
+    if is_wide_read_request(start, end, anchor_line, full, MAX_READ_LINES):
+        return render_wide_read(rel, lines, start, end, max_chars=WIDE_READ_CHARS)
     if first > total:
         return f"ΣΦΑΛΜΑ: το αρχείο έχει μόνο {total} γραμμές."
     if last < first:
@@ -213,15 +208,49 @@ def _prepare_edit(ws: Workspace, path: str, diff_text, edits):
     return target,raw,original,updated,len(changes)
 
 
-def edit_file(ws: Workspace, path: str | None = None, diff_text: str | None = None, edits: list[dict] | None = None, files: list[dict] | None = None) -> str:
-    """Validate the complete edit against the original file before committing anything."""
-    if files is not None and any(value is not None for value in (path,diff_text,edits)):
+def _prepare_replace_all(ws: Workspace, path: str, edits: list[dict]):
+    target = ws.resolve(path)
+    if not getattr(ws, "update_validator", None):
+        _protect_live_source(target)
+    if not target.is_file():
+        return f"ΣΦΑΛΜΑ: δεν βρήκα αρχείο '{path}'."
+    raw = target.read_bytes()
+    original = raw.decode("utf-8")
+    old_s, new_s = str(edits[0].get("search") or ""), str(edits[0].get("replace") or "")
+    if not old_s or old_s not in original:
+        return f"ΣΦΑΛΜΑ: δεν βρέθηκε το search στο '{ws.relative(target)}'."
+    return target, raw, original, original.replace(old_s, new_s), original.count(old_s)
+
+
+def _count_diff_changes(diff_preview: str) -> int:
+    return sum(
+        1 for ln in diff_preview.splitlines()
+        if (ln.startswith("+") and not ln.startswith("+++")) or (ln.startswith("-") and not ln.startswith("---"))
+    )
+
+
+def _check_edit_top_args(files, path, diff_text, edits) -> str | None:
+    if files is not None and any(value is not None for value in (path, diff_text, edits)):
         return "ΣΦΑΛΜΑ: δώσε files ή path με edits/diff_text, όχι και τα δύο."
-    if files is None and path is None:return "ΣΦΑΛΜΑ: δώσε «path» (ένα αρχείο) ή «files» (πολλά αρχεία)."
+    if files is None and path is None:
+        return "ΣΦΑΛΜΑ: δώσε «path» (ένα αρχείο), «files» (πολλά αρχεία) ή V4A «diff_text»."
+    return None
+
+
+def edit_file(ws: Workspace, path: str | None = None, diff_text: str | None = None, edits: list[dict] | None = None, files: list[dict] | None = None, replace_all: bool = False) -> str:
+    """Validate the complete edit against the original file before committing anything."""
+    from .v4a_patch import apply_v4a_patch, clear_edit_failure, is_v4a_patch, note_edit_failure
+
+    if files is None and is_v4a_patch(diff_text):
+        return apply_v4a_patch(ws, str(diff_text))
+    arg_err = _check_edit_top_args(files, path, diff_text, edits)
+    if arg_err:
+        return arg_err
     if files is not None:return _edit_files(ws,files)
     try:
-        prepared=_prepare_edit(ws,path,diff_text,edits)
-        if isinstance(prepared,str):return prepared
+        use_all = bool(replace_all and edits and len(edits) == 1 and isinstance(edits[0], dict))
+        prepared = _prepare_replace_all(ws, path, edits) if use_all else _prepare_edit(ws, path, diff_text, edits)
+        if isinstance(prepared,str):return note_edit_failure(ws, path, prepared)
         target,raw,original,updated,count=prepared
         if updated==original:return _noop_message(ws,target,edits)
         try:check_syntax(target,updated)
@@ -230,16 +259,14 @@ def edit_file(ws: Workspace, path: str | None = None, diff_text: str | None = No
         if guard:guard(target,original,updated)
         commit(ws,target,raw,updated.encode("utf-8"))
         getattr(ws,"_noop_streak",{}).pop(str(target),None)
+        clear_edit_failure(ws, ws.relative(target))
     except UnicodeDecodeError:
         return "ΣΦΑΛΜΑ: το αρχείο δεν είναι UTF-8. Δεν αντικαταστάθηκε με αλλοιωμένο κείμενο."
     except EditError as exc:
-        return "ΣΦΑΛΜΑ: "+str(exc)
+        return note_edit_failure(ws, path, "ΣΦΑΛΜΑ: "+str(exc))
     rel = ws.relative(target)
     diff_preview = _compact_diff(rel, original, updated)
-    changed_lines = sum(
-        1 for ln in diff_preview.splitlines()
-        if (ln.startswith("+") and not ln.startswith("+++")) or (ln.startswith("-") and not ln.startswith("---"))
-    )
+    changed_lines = _count_diff_changes(diff_preview)
     return EditResult(
         f"ΕΓΙΝΕ: εφαρμόστηκαν {count} αλλαγές (changed_lines={changed_lines}) στο {rel} (με αντίγραφο ασφαλείας).",
         (rel,),
@@ -481,7 +508,7 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "Read current source with line numbers. Set full=true (or wide start/end) to read up to 1,500 lines / 80KB in ONE step (cleanly trimmed on complete lines). For very large files, use outline=true or read_symbol/anchor_line. Request independent files together in parallel tool calls.",
+            "description": "Read source with line numbers (default up to 2,000 lines / 80KB in ONE call, cut cleanly on complete lines). For huge files use outline=true or read_symbol/anchor_line. Batch independent files in parallel.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -546,10 +573,10 @@ TOOL_SPECS = [
                     "diff_text": {
                         "type": "string",
                         "description": (
-                            "One or more blocks with this exact shape:\n"
-                            "<<<<<<< SEARCH\nold text\n=======\nnew text\n>>>>>>> REPLACE"
+                            "SEARCH/REPLACE blocks OR multi-file V4A patch (*** Begin Patch / *** Update File: p / *** Add File: n / *** End Patch)."
                         ),
                     },
+                    "replace_all": {"type": "boolean", "description": "Replace every occurrence of a single search string."},
                     "files": {"type":"array","minItems":1,"maxItems":16,"description":"Instead of path/edits/diff_text: validate several existing files before writing, restore on failure, and report any incomplete recovery explicitly.","items":{"type":"object","properties":{
                         "path":{"type":"string"},"edits":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"object","properties":{"search":{"type":"string"},"replace":{"type":"string"},"start_line":{"type":"integer"}},"required":["search","replace"],"additionalProperties":False}},"diff_text":{"type":"string"}
                     },"required":["path"],"additionalProperties":False}},
@@ -671,84 +698,9 @@ TOOL_SPECS += (
 SPEC_BY_NAME = {entry.get("function", {}).get("name"): entry.get("function", {}).get("parameters") for entry in TOOL_SPECS}
 
 
-def _validate_value(value, schema: dict, path: str) -> str | None:
-    """Επιστρέφει ελληνικό μήνυμα αν η τιμή δεν ταιριάζει στο schema, αλλιώς None."""
-    if "enum" in schema and value not in schema["enum"]:
-        return f"{path}: μη έγκυρη τιμή «{value}». Επιτρεπτές: {', '.join(map(str, schema['enum']))}."
-    t = schema.get("type")
-    if t is None:
-        return None
-    if t == "integer":
-        if isinstance(value, bool) or not isinstance(value, int):
-            return f"{path}: περίμενε ακέραιο, πήρε {type(value).__name__}."
-    elif t == "string" and not isinstance(value, str):
-        return f"{path}: περίμενε string, πήρε {type(value).__name__}."
-    elif t == "boolean" and not isinstance(value, bool):
-        return f"{path}: περίμενε boolean, πήρε {type(value).__name__}."
-    elif t == 'object':
-        if not isinstance(value,dict):return f'{path}: περίμενε object.'
-        props=schema.get('properties',{})
-        for key in schema.get('required',[]):
-            if key not in value:return f'{path}: λείπει {key}.'
-        for key,item in value.items():
-            if key not in props and schema.get('additionalProperties') is False:return f'{path}: άγνωστο όρισμα {key}.'
-            error=_validate_value(item,props.get(key,{}),path+'.'+key)
-            if error:return error
-    elif t == "array":
-        if not isinstance(value, list):
-            return f"{path}: περίμενε array, πήρε {type(value).__name__}."
-        if "minItems" in schema and len(value) < schema["minItems"]:
-            return f"{path}: χρειάζονται τουλάχιστον {schema['minItems']} στοιχεία."
-        if "maxItems" in schema and len(value) > schema["maxItems"]:
-            return f"{path}: το πολύ {schema['maxItems']} στοιχεία."
-        items = schema.get("items") or {}
-        for i, item in enumerate(value):
-            err = _validate_value(item, items, f"{path}[{i}]")
-            if err:
-                return err
-    return None
-
-
-def _coerce_json_strings(args: dict, props: dict) -> None:
-    """Μοντέλα στέλνουν συχνά array/object ως JSON κείμενο· το δεχόμαστε αντί να χαθεί όλο το περιεχόμενο."""
-    for key, prop in props.items():
-        value = args.get(key)
-        want = {"array": list, "object": dict}.get((prop or {}).get("type"))
-        if want and isinstance(value, str) and value.lstrip().startswith(("[", "{")):
-            try:
-                parsed = json.loads(value)
-            except ValueError:
-                continue
-            if isinstance(parsed, want):
-                args[key] = parsed
-
-
 def validate_arguments(name: str, args) -> str | None:
     """Έλεγχος ορισμάτων έναντι του JSON schema του εργαλείου (λιγότερα κακόμορφα calls)."""
-    schema = SPEC_BY_NAME.get(name or "")
-    if schema is None:
-        return None
-    if not isinstance(args, dict):
-        return "Τα ορίσματα εργαλείου πρέπει να είναι JSON object."
-    if name=="edit_file":
-        fold_top_level_edits(args)
-        if ("path" in args)==("files" in args):
-            return "Δώσε path ή files, αποκλειστικά ένα από τα δύο."
-        if "files" in args and any(key in args for key in ("edits","diff_text")):
-            return "Τα edits/diff_text πρέπει να βρίσκονται μέσα σε κάθε στοιχείο files."
-    props = schema.get("properties") or {}
-    _coerce_json_strings(args, props)
-    for key in schema.get("required") or []:
-        if key not in args:
-            return f"Λείπει υποχρεωτικό όρισμα «{key}» για το {name}."
-    for key, value in args.items():
-        prop = props.get(key)
-        if prop is None:
-            continue
-        err = _validate_value(value, prop, key)
-        if err:
-            return err
-    return None
+    return validate_schema_arguments(name, args, SPEC_BY_NAME)
 
 
 _HANDLERS = {

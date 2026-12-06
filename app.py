@@ -61,7 +61,7 @@ def _run_headless_check() -> int:
     import urllib.request
 
     state = AppState()
-    url, server = start_server(state)
+    url, server = start_server(state, port=0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
