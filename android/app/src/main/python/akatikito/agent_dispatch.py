@@ -192,10 +192,22 @@ def _check_repair_command_policy(agent, name: str, command: str, checking: bool)
 
 
 def _maybe_checkpoint_outside(agent, name: str, args: dict) -> None:
-    if name in ("write_file", "edit_file", "edit_block", "create_file", "apply_patch") and args.get("path"):
-        cp_out = getattr(agent, "_checkpoint_outside", None)
-        if callable(cp_out):
-            cp_out(args["path"])
+    if name not in ("write_file", "edit_file", "edit_block", "create_file", "apply_patch"):
+        return
+    cp_out = getattr(agent, "_checkpoint_outside", None)
+    if not callable(cp_out):
+        return
+    from .v4a_patch import extract_v4a_paths
+
+    candidates: list[str] = []
+    if args.get("path"):
+        candidates.append(str(args["path"]))
+    if isinstance(args.get("files"), list):
+        candidates.extend(str(it.get("path") or "") for it in args["files"] if isinstance(it, dict) and it.get("path"))
+    if args.get("diff_text"):
+        candidates.extend(extract_v4a_paths(str(args["diff_text"])))
+    for path in dict.fromkeys(candidates):
+        cp_out(path)
 
 
 def _dispatch_tool(agent, name: str, args: dict, proj_profile: str, dispatch_fn) -> str:
@@ -268,6 +280,8 @@ def _prepare_call(agent, name: str, args: dict) -> tuple[str, bool, str]:
     """(εντολή, είναι έλεγχος, σημείωση). Όπως ο Meu: η κλήση διορθώνεται αντί να απορριφθεί — test με φίλτρο
     εξόδου τρέχει χωρίς φίλτρο, η συνεχόμενη σάρωση αρχείου γίνεται μία κλήση, και η αναζήτηση στη ρίζα πολλών
     έργων μένει στο έργο της δουλειάς."""
+    if name == "read_file" and not any(k in args for k in ("start", "end", "anchor_line", "outline", "full")):
+        args["full"] = True
     note = (WIDEN_NOTE if widen_sliced_read(agent, name, args) else "") + focus_search(agent, name, args)
     command = (args.get("command") or "").strip()
     if name == "run_command" and is_filtered_test(command):

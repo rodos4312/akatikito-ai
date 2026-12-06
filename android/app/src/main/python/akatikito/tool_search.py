@@ -19,7 +19,7 @@ from typing import Any
 # ή με tool_search, και η εκτέλεσή τους μένει επιτρεπτή.
 CORE_CODE_TOOLS: frozenset[str] = frozenset({
     "list_files", "read_file", "search_in_file", "search_project",
-    "edit_file", "write_file", "read_symbol", "replace_symbol", "run_command",
+    "edit_file", "write_file", "read_symbol", "replace_symbol", "execute_code", "run_command",
     "clarify_user", "update_todos", "remember", "recall_context",
     "complete_task", "plan_task", "use_skill", "tool_search",
 })
@@ -195,6 +195,20 @@ _UNIFIED_ALIAS_DOCS: dict[str, tuple[str, dict[str, Any]]] = {
     "skill_manage": (
         "Δημιουργία ή επιδιόρθωση skill (action='propose'|'patch').",
         {"type": "object", "properties": {"action": {"type": "string"}, "name": {"type": "string"}}},
+    ),
+    "patch": (
+        "MEU find-and-replace ή multi-file V4A patch (mode='replace'|'patch').",
+        {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["replace", "patch"]},
+                "path": {"type": "string"},
+                "old_string": {"type": "string"},
+                "new_string": {"type": "string"},
+                "replace_all": {"type": "boolean"},
+                "patch": {"type": "string"},
+            },
+        },
     ),
     "delegate_task": (
         "Ενοποιημένη ανάθεση Meu (single goal/workload/write_paths, tasks=[...], ή project_id/action για coordinate_project).",
@@ -433,10 +447,26 @@ def _resolve_delegate_alias(forwarded: dict[str, Any]) -> tuple[str, dict[str, A
     return "run_subtask", out
 
 
+def _resolve_patch_alias(forwarded: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    mode = _first_str(forwarded, "mode").casefold()
+    raw_patch = str(forwarded.get("patch") or "")
+    if mode == "patch" or ("***" in raw_patch):
+        return "edit_file", {"diff_text": raw_patch}
+    out: dict[str, Any] = {
+        "path": _first_str(forwarded, "path"),
+        "edits": [{"search": str(forwarded.get("old_string") or ""), "replace": str(forwarded.get("new_string") or "")}],
+    }
+    if forwarded.get("replace_all"):
+        out["replace_all"] = True
+    return "edit_file", out
+
+
 def resolve_tool_alias(name: str, args: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
     """Map unified MEU-style tool aliases (+ action) to canonical registered tool names."""
     clean_name = str(name or "").strip()
     forwarded = dict(args or {})
+    if clean_name == "patch":
+        return _resolve_patch_alias(forwarded)
     if clean_name == "search_files":
         return _resolve_search_files_alias(forwarded)
     if clean_name == "memory":

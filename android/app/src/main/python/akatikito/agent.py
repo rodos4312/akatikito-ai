@@ -16,7 +16,7 @@ from .context import ContextWindow
 from .events import Events
 from .model import OpenAIModel, ModelStopped
 from .streaming import DeltaBatcher
-from .execution import arguments as call_arguments, read_resource
+from .execution import _peel_call, arguments as call_arguments, read_resource, write_resources
 from .repair import GREEN_DONE_HINT, RepairState, verification_blocker
 from .task_state import TaskState
 from .tools import dispatch
@@ -323,57 +323,125 @@ class Akatikito:
 
         return _dispatch.execute_call(self, call, turn_tools, dispatch)
 
+    def _execute_parallel_writes(self, write_group, turn_tools, step, workers: int):
+        """Execute 2+ consecutive non-overlapping file writes/edits concurrently; guards & state stay on main thread."""
+        from . import agent_dispatch as _dispatch
+
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="akatikito-write") as pool:
+            jobs = []
+            for call in write_group:
+                self.events.emit("tool_call", name=call["name"], arguments=call["arguments"], step=step)
+                w_name, w_args, error = call["name"], {}, ""
+                try:
+                    w_name, w_args = _peel_call(call)
+                    error = self._tool_guard_error(w_name, turn_tools) or ""
+                    if not error and self._stop:
+                        error = "ΑΠΟΡΡΙΨΗ: ο χρήστης σταμάτησε την εκτέλεση."
+                    if not error:
+                        error = _dispatch._check_mode_write_policy(self, w_name, w_args) or ""
+                    if not error:
+                        from .tools import validate_arguments
+
+                        inv = validate_arguments(w_name, w_args)
+                        if inv:
+                            error = f"ΣΦΑΛΜΑ: {inv}"
+                    if not error:
+                        error = self.activity.before(w_name, w_args) or ""
+                    if not error:
+                        _dispatch._maybe_checkpoint_outside(self, w_name, w_args)
+                except Exception as exc:
+                    error = f"ΣΦΑΛΜΑ: {type(exc).__name__}: {exc}"
+
+                def _run_write(name=w_name, params=w_args):
+                    if self._stop:
+                        return "ΑΠΟΡΡΙΨΗ: ο χρήστης σταμάτησε την εκτέλεση."
+                    return dispatch(self.ws, name, params)
+
+                jobs.append((call, w_name, w_args, None if error else pool.submit(_run_write), error))
+            for call, w_name, w_args, future, error in jobs:
+                try:
+                    raw_res = error or future.result()
+                except Exception as exc:
+                    raw_res = f"ΣΦΑΛΜΑ: {type(exc).__name__}: {exc}"
+                final_res, _ = _dispatch._record_call_effects(self, w_name, w_args, raw_res, False, "", None)
+                yield call, final_res, False
+
+    def _execute_parallel_reads(self, group, turn_tools, step, workers: int):
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="akatikito-read") as pool:
+            jobs = []
+            for call in group:
+                self.events.emit("tool_call", name=call["name"], arguments=call["arguments"], step=step)
+                r_name, args, error = call["name"], {}, ""
+                try:
+                    r_name, args = _peel_call(call)
+                    if r_name == "read_file" and not any(k in args for k in ("start", "end", "anchor_line", "outline", "full")):
+                        args["full"] = True
+                    error = (
+                        self._tool_guard_error(r_name, turn_tools)
+                        or ("ΑΠΟΡΡΙΨΗ: ο χρήστης σταμάτησε την εκτέλεση." if self._stop else "")
+                        or self.activity.before(r_name, args)
+                        or ""
+                    )
+                except Exception as exc:
+                    error = f"ΣΦΑΛΜΑ: {type(exc).__name__}: {exc}"
+
+                def _read(name=r_name, params=args):
+                    return "ΑΠΟΡΡΙΨΗ: ο χρήστης σταμάτησε την εκτέλεση." if self._stop else dispatch(self.ws, name, params)
+
+                jobs.append((call, r_name, args, None if error else pool.submit(_read), error))
+            for call, r_name, args, future, error in jobs:
+                try:
+                    result = error or future.result()
+                except Exception as exc:
+                    result = f"ΣΦΑΛΜΑ: {type(exc).__name__}: {exc}"
+                if r_name == "read_file" and not args.get("outline") and not result.startswith(("ΣΦΑΛΜΑ", "ΑΠΟΡΡΙΨΗ", "ΑΠΟΤΡΟΠΗ")):
+                    self.repair.note_read(args["path"])
+                yield call, result, False
+
+    def _collect_read_wave(self, calls, index: int, workers: int) -> list:
+        group, resources = [], set()
+        while index + len(group) < len(calls) and len(group) < workers:
+            call = calls[index + len(group)]
+            resource = read_resource(self.ws, call)
+            if resource is None or resource in resources:
+                break
+            resources.add(resource)
+            group.append(call)
+        return group
+
+    def _collect_write_wave(self, calls, index: int, workers: int) -> list:
+        if workers <= 1:
+            return []
+        group, claimed = [], set()
+        while index + len(group) < len(calls) and len(group) < workers:
+            w_call = calls[index + len(group)]
+            w_paths = write_resources(self.ws, w_call)
+            if not w_paths or any(p in claimed for p in w_paths):
+                break
+            claimed.update(w_paths)
+            group.append(w_call)
+        return group
+
     def _execute_calls(self, calls, turn_tools, step):
-        """Consecutive independent reads overlap; all side effects remain serial barriers."""
+        """MEU-style segmented batch execution: independent reads AND non-overlapping writes run in parallel waves."""
         workers = max(1, min(8, int(self.config.parallel_tool_workers)))
         index = 0
         while index < len(calls):
-            group = []
-            resources = set()
-            while index + len(group) < len(calls) and len(group) < workers:
-                call = calls[index + len(group)]
-                resource = read_resource(self.ws, call)
-                if resource is None or resource in resources:
-                    break
-                resources.add(resource)
-                group.append(call)
-            if len(group) < 2 or self._stop:
-                call = calls[index]
-                self.events.emit("tool_call", name=call["name"], arguments=call["arguments"], step=step)
-                self._call_is_last = index == len(calls) - 1
-                yield call, *self._execute_call(call, turn_tools)
-                index += 1
+            read_group = self._collect_read_wave(calls, index, workers)
+            if len(read_group) >= 2 and not self._stop:
+                yield from self._execute_parallel_reads(read_group, turn_tools, step, workers)
+                index += len(read_group)
                 continue
-            # Only dispatch runs in workers. Guards, events, repair and history are ordered here.
-            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="akatikito-read") as pool:
-                jobs = []
-                for call in group:
-                    self.events.emit("tool_call", name=call["name"], arguments=call["arguments"], step=step)
-                    args = {}
-                    error = ""
-                    try:
-                        args = call_arguments(call)
-                        error = self._tool_guard_error(call["name"], turn_tools) or ""
-                        if not error and self._stop:
-                            error = "ΑΠΟΡΡΙΨΗ: ο χρήστης σταμάτησε την εκτέλεση."
-                        elif not error:
-                            error = self.activity.before(call["name"], args)
-                    except Exception as exc:
-                        error = f"ΣΦΑΛΜΑ: {type(exc).__name__}: {exc}"
-                    def read(name=call["name"], params=args):
-                        if self._stop:
-                            return "ΑΠΟΡΡΙΨΗ: ο χρήστης σταμάτησε την εκτέλεση."
-                        return dispatch(self.ws, name, params)
-                    jobs.append((call, args, None if error else pool.submit(read), error))
-                for call, args, future, error in jobs:
-                    try:
-                        result = error or future.result()
-                    except Exception as exc:
-                        result = f"ΣΦΑΛΜΑ: {type(exc).__name__}: {exc}"
-                    if call["name"] == "read_file" and not args.get("outline") and not result.startswith(("ΣΦΑΛΜΑ", "ΑΠΟΡΡΙΨΗ", "ΑΠΟΤΡΟΠΗ")):
-                        self.repair.note_read(args["path"])
-                    yield call, result, False
-            index += len(group)
+            write_group = self._collect_write_wave(calls, index, workers)
+            if len(write_group) >= 2 and not self._stop:
+                yield from self._execute_parallel_writes(write_group, turn_tools, step, workers)
+                index += len(write_group)
+                continue
+            call = calls[index]
+            self.events.emit("tool_call", name=call["name"], arguments=call["arguments"], step=step)
+            self._call_is_last = index == len(calls) - 1
+            yield call, *self._execute_call(call, turn_tools)
+            index += 1
 
     def _model_reply(self, request, tools, step):
         stream = getattr(self.model, "chat_stream", None)
