@@ -138,8 +138,8 @@ def build_tool_search_spec(allowed: set[str], advertised: set[str]) -> dict[str,
             "description": (
                 "3-in-1 deferred tool bridge: (1) query='kw1, kw2' searches & unlocks tools; "
                 "(2) describe='tool_name' inspects full JSON schema without changing tools[]; "
-                "(3) call='tool_name', arguments={...} runs an allowed deferred tool directly "
-                "without mutating tools[] (keeps prompt cache warm)." + extra
+                "(3) call='tool_name', arguments={...} (or calls=[{call, arguments}, ...] up to 10 in parallel) "
+                "runs allowed deferred tools directly without mutating tools[] (keeps prompt cache warm)." + extra
             ),
             "parameters": {
                 "type": "object",
@@ -149,6 +149,11 @@ def build_tool_search_spec(allowed: set[str], advertised: set[str]) -> dict[str,
                     "describe": {"type": "string", "description": "Exact tool name to inspect parameters & description"},
                     "call": {"type": "string", "description": "Exact allowed deferred tool name to execute via the bridge"},
                     "arguments": {"type": "object", "description": "JSON arguments object passed to `call`"},
+                    "calls": {
+                        "type": "array",
+                        "description": "Batch up to 10 deferred calls [{call: 'name', arguments: {...}}] in one round",
+                        "items": {"type": "object"},
+                    },
                 },
                 "required": [],
             },
@@ -281,36 +286,15 @@ def _score_catalog_matches(
     return scored[:cap]
 
 
-def tool_search(
-    ws,
-    query: str = "",
-    limit: int = 10,
-    describe: str = "",
-    call: str = "",
-    arguments: dict[str, Any] | None = None,
-) -> str:
-    """3-in-1 bridge: search/unlock deferred tools, describe schema, or execute via execute_call."""
-    if str(describe or "").strip():
-        return tool_describe(ws, describe)
-    if str(call or "").strip():
-        return "ΣΦΑΛΜΑ: η κλήση tool_search(call=...) εκτελείται μέσω του κεντρικού dispatcher."
-    raw = str(query or "").strip().casefold()
-    if not raw:
-        return "ΣΦΑΛΜΑ: δώσε λέξη-κλειδί ή όνομα εργαλείου (π.χ. 'apk', 'pdf', 'email', 'github')."
-    tokens = [tok for tok in re.split(r"[\s,;]+", raw) if tok]
-    cap = max(1, min(12, int(limit or 10)))
-    allowed = set(getattr(ws, "turn_allowed_tools", None) or ())
+def _ensure_unlocked_set(ws) -> set[str]:
     unlocked = getattr(ws, "_unlocked_tools", None)
     if unlocked is None:
         unlocked = set()
         ws._unlocked_tools = unlocked
+    return unlocked
 
-    hits = _score_catalog_matches(tokens, allowed, cap)
-    alias_hits = [
-        (name, desc)
-        for name, (desc, _) in sorted(_UNIFIED_ALIAS_DOCS.items())
-        if any(tok in name.casefold() or tok in desc.casefold() for tok in tokens)
-    ]
+
+def _format_tool_search_hits(query: str, hits: list[tuple[int, str, str]], alias_hits: list[tuple[str, str]], unlocked: set[str]) -> str:
     if not hits and not alias_hits:
         return f"Δεν βρέθηκαν εργαλεία για «{query}»."
     lines: list[str] = []
@@ -324,6 +308,35 @@ def tool_search(
         for name, desc in alias_hits[:5]:
             lines.append(f"- `{name}`: {desc}")
     return "\n".join(lines)
+
+
+def tool_search(
+    ws,
+    query: str = "",
+    limit: int = 10,
+    describe: str = "",
+    call: str = "",
+    arguments: dict[str, Any] | None = None,
+    calls: list[dict[str, Any]] | None = None,
+) -> str:
+    """3-in-1 bridge: search/unlock deferred tools, describe schema, or execute via execute_call."""
+    if str(describe or "").strip():
+        return tool_describe(ws, describe)
+    if str(call or "").strip() or calls:
+        return "ΣΦΑΛΜΑ: η κλήση tool_search(call=...) εκτελείται μέσω του κεντρικού dispatcher."
+    raw = str(query or "").strip().casefold()
+    if not raw:
+        return "ΣΦΑΛΜΑ: δώσε λέξη-κλειδί ή όνομα εργαλείου (π.χ. 'apk', 'pdf', 'email', 'github')."
+    tokens = [tok for tok in re.split(r"[\s,;]+", raw) if tok]
+    cap = max(1, min(12, int(limit or 10)))
+    allowed = set(getattr(ws, "turn_allowed_tools", None) or ())
+    hits = _score_catalog_matches(tokens, allowed, cap)
+    alias_hits = [
+        (name, desc)
+        for name, (desc, _) in sorted(_UNIFIED_ALIAS_DOCS.items())
+        if any(tok in name.casefold() or tok in desc.casefold() for tok in tokens)
+    ]
+    return _format_tool_search_hits(query, hits, alias_hits, _ensure_unlocked_set(ws))
 
 
 _ACTION_ALIAS_TABLE: dict[str, tuple[str, dict[str, str]]] = {
