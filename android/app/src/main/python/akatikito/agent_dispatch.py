@@ -109,9 +109,16 @@ def _handle_vision_analyze(agent, args: dict, _turn_tools=None) -> str:
     return vision_analyze_tool(agent, **args)
 
 
+def _handle_coding_task(agent, args: dict, _turn_tools=None) -> str:
+    from .coding_task_engine import run_coding_task
+
+    return run_coding_task(agent, **args)
+
+
 SPECIAL_HANDLERS = {
     "run_subtask": lambda agent, args, _t: agent._run_subtask(**args),
     "run_subtasks": lambda agent, args, _t: agent._run_subtasks(**args),
+    "coding_task": _handle_coding_task,
     "complete_task": lambda agent, args, _t: agent._accept_completion(args),
     "plan_task": _handle_plan_task,
     "set_mode": _handle_set_mode,

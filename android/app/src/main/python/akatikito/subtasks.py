@@ -15,6 +15,7 @@ CHILD_FORBIDDEN_TOOLS = frozenset({
     "run_subtask",
     "run_subtasks",
     "coordinate_project",
+    "coding_task",
     "propose_memory",
     "propose_skill",
     "patch_skill",

@@ -66,8 +66,9 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("list_memory", "propose_memory", "propose_skill", "patch_skill", "search_past_sessions", "pin_context_file"),
     ),
     (
-        ("coordinator", "συντονισ", "παράλληλ", "παραλληλ", "parallil", "βοηθ", "boith", "subtask", "pipeline", "πολλαπλ"),
-        ("coordinate_project", "run_subtasks", "run_subtask"),
+        ("coordinator", "συντονισ", "παράλληλ", "παραλληλ", "parallil", "βοηθ", "boith", "subtask", "pipeline", "πολλαπλ",
+         "refactor", "αναδόμησ", "αναδομησ", "worktree", "coding_task"),
+        ("coordinate_project", "coding_task", "run_subtasks", "run_subtask"),
     ),
     (
         ("web", "google", "internet", "ίντερνετ", "ιντερνετ", "site", "url", "http", "ψάξε στο", "ψαξε στο", "psakse sto",
