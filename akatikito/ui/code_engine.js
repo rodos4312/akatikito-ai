@@ -545,7 +545,8 @@
         style: 'width:auto;padding:3px 9px;font-size:11.5px;border-radius:999px;white-space:nowrap',
         onClick: toggleQuickMode,
       });
-      if (typeof bar.insertBefore === 'function') bar.insertBefore(btn, anchor.nextSibling || null);
+      const ref = anchor.parentNode === bar ? (anchor.nextSibling || null) : null;
+      if (ref && typeof bar.insertBefore === 'function') bar.insertBefore(btn, ref);
       else bar.appendChild(btn);
     }
     const isAdv = state.mode === 'advanced';

@@ -223,7 +223,7 @@
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'proj-focus-banner';
-      if (typeof ws.insertBefore === 'function') ws.insertBefore(bar, anchor);
+      if (anchor.parentNode === ws && typeof ws.insertBefore === 'function') ws.insertBefore(bar, anchor);
       else ws.appendChild(bar);
     }
     if (!info || !info.path || info.path === dismissedFocusPath) {
@@ -255,7 +255,7 @@
   }
 
   const EFFORT_CYCLE = ['', 'low', 'medium', 'high'];
-  const EFFORT_LABELS = { '': '🧠 Auto', low: '🧠 Low', medium: '🧠 Med', high: '🧠 High' };
+  const EFFORT_LABELS = { '': 'Think: Auto', low: 'Think: Low', medium: 'Think: Med', high: 'Think: High' };
 
   function syncReasoningPill(effort) {
     const cur = EFFORT_LABELS[effort || ''] ? (effort || '') : '';

@@ -202,10 +202,10 @@
     const dock = byId('composer-dock');
     const left = dock && dock.children && dock.children[0];
     if (!left) return;
-    const cePill = byId('ce-topbar-pill');
-    if (cePill && cePill.parentNode !== left) left.appendChild(cePill);
-    const autoPill = byId('auto-pill');
-    if (autoPill && autoPill.parentNode !== left) left.appendChild(autoPill);
+    for (const id of ['ce-chat-pill', 'ce-topbar-pill', 'reasoning-effort-pill', 'auto-pill']) {
+      const pill = byId(id);
+      if (pill && pill.parentNode !== left) left.appendChild(pill);
+    }
   }
 
   function syncModePill(statusObj) {
@@ -413,9 +413,9 @@
     }
     const diffPane = document.createElement('div');
     diffPane.id = 'wb-diff-pane';
-    if (heading && heading.nextSibling && typeof panel.insertBefore === 'function') {
-      panel.insertBefore(tabs, heading.nextSibling);
-      panel.insertBefore(diffPane, tabs.nextSibling);
+    if (heading && heading.parentNode === panel && typeof panel.insertBefore === 'function') {
+      panel.insertBefore(tabs, heading.nextSibling || null);
+      panel.insertBefore(diffPane, tabs.nextSibling || null);
     } else {
       panel.append(tabs, diffPane);
     }

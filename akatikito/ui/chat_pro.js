@@ -175,19 +175,14 @@
     const elapsedEl = document.createElement('span');
     metaEl.append(stepEl, tokEl, elapsedEl);
     head.append(chev, spinEl, titleEl, metaEl);
-    head.onclick = () => {
-      const collapsed = box.classList.toggle('collapsed');
-      chev.textContent = collapsed ? '▸' : '▾';
-    };
+    head.onclick = () => { chev.textContent = box.classList.toggle('collapsed') ? '▸' : '▾'; };
     const body = document.createElement('div'); body.className = 'trail-body';
-    // Η ροή ξεκινά μαζεμένη: φαίνεται η κεφαλίδα (σπιράλ, πλήθος, χρόνος) και ανοίγει
-    // με ένα κλικ — αλλιώς 9 εγγραφές αρχείων γεμίζουν όλη τη συνομιλία.
     box.classList.add('collapsed'); chev.textContent = '▸';
     const rail = document.createElement('div'); rail.className = 'trail-rail';
     body.appendChild(rail);
     box.append(head, body);
     const statusEl = chatEl.querySelector?.('.status');
-    if (statusEl && typeof chatEl.insertBefore === 'function') chatEl.insertBefore(box, statusEl);
+    if (statusEl && statusEl.parentNode === chatEl && typeof chatEl.insertBefore === 'function') chatEl.insertBefore(box, statusEl);
     else chatEl.appendChild(box);
     activeTrail = {
       root: box, body, rail, spinEl, titleEl, stepEl, tokEl, elapsedEl, chev,
@@ -491,13 +486,15 @@
       const f = document.createElement('span'); f.className = 'ctx-fill'; f.id = 'ctx-fill';
       const lbl = document.createElement('span'); lbl.id = 'ctx-lbl';
       b.appendChild(f); gauge.append(b, lbl);
-      if (typeof bar.insertBefore === 'function') bar.insertBefore(gauge, busy.nextSibling || null);
+      const refG = busy.parentNode === bar ? (busy.nextSibling || null) : null;
+      if (refG && typeof bar.insertBefore === 'function') bar.insertBefore(gauge, refG);
       else bar.appendChild(gauge);
     }
     let autoBtn = document.getElementById('auto-pill');
     if (!autoBtn) {
       autoBtn = document.createElement('button'); autoBtn.id = 'auto-pill'; autoBtn.type = 'button'; autoBtn.className = 'auto-pill';
-      if (typeof bar.insertBefore === 'function') bar.insertBefore(autoBtn, gauge.nextSibling || null);
+      const refA = gauge.parentNode === bar ? (gauge.nextSibling || null) : null;
+      if (refA && typeof bar.insertBefore === 'function') bar.insertBefore(autoBtn, refA);
       else bar.appendChild(autoBtn);
     }
     return { gauge, autoBtn };
@@ -659,18 +656,19 @@
     let dock = document.getElementById('queue-dock');
     if (!dock && ws && bar) {
       dock = document.createElement('div'); dock.id = 'queue-dock';
-      if (typeof ws.insertBefore === 'function') ws.insertBefore(dock, bar);
+      if (bar.parentNode === ws && typeof ws.insertBefore === 'function') ws.insertBefore(dock, bar);
       else ws.appendChild(dock);
     }
     let btn = document.getElementById('queue-btn');
     const sendBtn = document.getElementById('sendbtn');
     if (!btn && bar) {
       btn = document.createElement('button'); btn.id = 'queue-btn'; btn.type = 'button';
-      btn.className = 'btn'; btn.textContent = '⏳ Ουρά';
+      btn.className = 'btn'; btn.textContent = 'Ουρά';
       btn.title = 'Πρόσθεσε το μήνυμα στην ουρά για εκτέλεση μόλις τελειώσει η τρέχουσα εργασία';
       btn.onclick = () => enqueueFromPrompt();
-      if (sendBtn && typeof bar.insertBefore === 'function') bar.insertBefore(btn, sendBtn);
-      else bar.appendChild(btn);
+      const host = (sendBtn && sendBtn.parentNode) || bar;
+      if (sendBtn && sendBtn.parentNode === host && typeof host.insertBefore === 'function') host.insertBefore(btn, sendBtn);
+      else host.appendChild(btn);
     }
     return { dock, btn };
   }

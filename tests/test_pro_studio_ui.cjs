@@ -44,11 +44,15 @@ class El {
   append(...cs) { cs.forEach((c) => this.appendChild(c)); }
   replaceChildren(...cs) { this.children = []; this.append(...cs); }
   insertBefore(c, ref) {
+    if (ref !== null && ref !== undefined && !this.children.includes(ref)) {
+      throw new Error("Failed to execute 'insertBefore' on 'Node': The node before which the new node is to be inserted is not a child of this node.");
+    }
     this.appendChild(c);
+    if (ref === null || ref === undefined) return c;
     const cur = this.children.pop();
     const idx = this.children.indexOf(ref);
-    if (idx >= 0) this.children.splice(idx, 0, cur);
-    else this.children.push(cur);
+    this.children.splice(idx, 0, cur);
+    return cur;
   }
   get nextSibling() {
     if (!this.parentNode) return null;
@@ -70,15 +74,18 @@ function make(tag, id = '') {
 
 const topbar = make('DIV', 'topbar');
 const projLabel = make('SPAN', 'proj-label');
-topbar.appendChild(projLabel);
-topbar.append(make('BUTTON', 'ce-topbar-pill'), make('BUTTON', 'auto-pill'));
+const modelBadge = make('SPAN', 'model-badge');
+const busyBadge = make('SPAN', 'busy-badge');
+topbar.append(projLabel, modelBadge, busyBadge, make('BUTTON', 'ce-chat-pill'));
 
+const chatWs = make('DIV', 'chat-workspace');
 const inputbar = make('DIV', 'inputbar');
 const prompt = make('TEXTAREA', 'prompt');
 const attachBtn = make('BUTTON', 'attach-btn');
 const stopbtn = make('BUTTON', 'stopbtn');
 const sendbtn = make('BUTTON', 'sendbtn');
 inputbar.append(attachBtn, prompt, stopbtn, sendbtn);
+chatWs.appendChild(inputbar);
 
 const modeSel = make('SELECT', 'mode');
 modeSel.options = [{ value: 'code', textContent: 'Κώδικας' }, { value: 'ask', textContent: 'Ερώτηση' }];
@@ -130,26 +137,32 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/chat_pro.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/session_tabs.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/pro_studio.js'), 'utf8'), ctx);
 
 (async () => {
-  // 1. 2-Row Composer mounts cleanly & relocates engine/auto pills into #composer-dock
+  // 1. 2-Row Composer mounts cleanly & ChatPro.syncStatus never throws insertBefore when #sendbtn is inside #composer-dock
   const dock = document.getElementById('composer-dock');
   assert(dock, '#composer-dock mounted inside #inputbar');
   assert(document.getElementById('pro-mode-btn'), 'mode pill mounted');
   assert(document.getElementById('pro-model-btn'), 'model pill mounted');
   assert(document.getElementById('pro-branch-btn'), '1-click branch button mounted');
-  assert.equal(document.getElementById('ce-topbar-pill').parentNode, dock.children[0], 'engine pill docked in composer');
-  assert.equal(document.getElementById('auto-pill').parentNode, dock.children[0], 'auto pill docked in composer');
+  ctx.ChatPro.syncStatus({ busy: true, preferences: { autonomous: true }, context: {}, tokens: {} });
+  assert.equal(document.getElementById('queue-btn').parentNode, sendbtn.parentNode, '#queue-btn inserted into sendbtn parent without insertBefore error');
 
-  // 2. Live status sync updates short project name, short model slug, and Workbench tab counts
+  // 2. Live status sync updates short project name, short model slug, docks pills, and updates Workbench tab counts
   ctx.updateBadges({
     project: 'D:\\AKATIKITO FAKELOS ERGON2\\bunker-47',
     provider: 'OpenRouter',
     model: 'deepseek/deepseek-v3.2',
     mode_label: 'Κώδικας',
+    reasoning_effort: 'medium',
     files: [{ path: 'bunker-47/index.html', action: 'δημιουργήθηκε' }],
   });
+  assert.equal(document.getElementById('ce-chat-pill').parentNode, dock.children[0], 'engine pill docked in composer');
+  assert.equal(document.getElementById('auto-pill').parentNode, dock.children[0], 'auto pill docked in composer');
+  assert.equal(document.getElementById('reasoning-effort-pill').parentNode, dock.children[0], 'reasoning pill docked in composer');
   assert.equal(projLabel.textContent, 'bunker-47');
   assert.equal(document.getElementById('pro-model-btn-lbl').textContent, 'deepseek-v3.2');
   assert.equal(document.getElementById('wb-tab-diff').textContent, 'Αλλαγές (1)');
