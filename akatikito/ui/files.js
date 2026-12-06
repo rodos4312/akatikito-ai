@@ -35,50 +35,65 @@ function fmt(text) {
   return h;
 }
 
+function _pickArg(a, k, fb) {
+  const v = a ? a[k] : undefined;
+  return v !== undefined && v !== null && v !== "" ? String(v) : fb;
+}
+
+const _TOOL_TABLE = {
+  list_files: ["rd", "DIR", "path", ".", "<b>$</b>"],
+  read_file: ["rd", "READ", "path", "", "<b>$</b>"],
+  search_project: ["rd", "GREP", "keyword", "", "<b>«$»</b>"],
+  search_in_file: ["rd", "FIND", "path", "", "<b>$</b>"],
+  edit_file: ["wr", "EDIT", "path", "patch", "<b>$</b>"],
+  patch: ["wr", "PATCH", "path", "multi-file patch", "<b>$</b>"],
+  write_file: ["wr", "WRITE", "path", "αρχεία", "<b>$</b>"],
+  execute_code: ["ex", "PY", "code", "", "Εκτέλεση σεναρίου Python kernel"],
+  preview_page: ["pv", "PREVIEW", "path", "", "<b>$</b>"],
+  generate_image: ["wr", "ASSET", "output_path", "image", "<b>$</b>"],
+  skills_hub: ["sk", "SKILLS", "action", "search", "<b>$</b>"],
+  run_command: ["ex", "EXEC", "command", "", "<code>$</code>"],
+  read_document: ["rd", "DOC", "path", "", "<b>$</b>"],
+  create_word_document: ["wr", "DOCX", "path", "", "<b>$</b>"],
+  create_excel_sheet: ["wr", "XLSX", "path", "", "<b>$</b>"],
+  create_pdf_document: ["wr", "PDF", "path", "", "<b>$</b>"],
+  web_search: ["wb", "WEB", "query", "", "Αναζήτηση <b>«$»</b>"],
+  web_fetch: ["wb", "FETCH", "url", "", "<b>$</b>"],
+  browser_fetch: ["pv", "BROWSER", "url", "", "<b>$</b>"],
+  web_news: ["wb", "NEWS", "query", "Κύρια θέματα", "<b>«$»</b>"],
+  youtube_transcript: ["wb", "YT", "url", "", "<b>$</b>"],
+  github_search: ["wb", "GH", "query", "", "Αναζήτηση <b>«$»</b>"],
+  github_read: ["wb", "GH", "path", "", "<b>$</b>"],
+  add_reminder: ["sk", "AGENDA", "title", "", "<b>$</b>"],
+  list_reminders: ["rd", "AGENDA", "", "", "Έλεγχος υπενθυμίσεων"],
+  done_reminder: ["wr", "AGENDA", "", "", "Ολοκλήρωση υπενθύμισης"],
+  update_todos: ["sk", "PLAN", "", "", "Ενημέρωση σχεδίου εργασίας"],
+  run_subtask: ["ex", "WORKER", "task", "", "<b>$</b>"],
+  run_subtasks: ["ex", "WORKERS", "", "", "Παράλληλοι workers"],
+  use_skill: ["sk", "SKILL", "name", "", "<b>/$</b>"],
+  record_diagnosis: ["ex", "DIAG", "cause", "", "<b>$</b>"],
+  complete_task: ["wr", "DONE", "outcome", "completed", "Ολοκλήρωση ($)"],
+  recall_context: ["rd", "CTX", "", "", "Ανάκτηση ιστορικού"],
+  propose_memory: ["sk", "MEM", "topic", "", "Αποθήκευση μνήμης ($)"],
+  propose_skill: ["sk", "SKILL", "name", "", "Πρόταση <b>/$</b>"],
+  patch_skill: ["wr", "SKILL", "name", "", "Βελτίωση <b>/$</b>"],
+  search_past_sessions: ["rd", "HIST", "query", "", "<b>«$»</b>"],
+  system_diagnostics: ["rd", "SYS", "check", "overview", "Διαγνωστικά ($)"],
+  calculate_expression: ["ex", "CALC", "expression", "", "<code>$</code>"],
+  convert_data_file: ["wr", "DATA", "source_path", "", "<b>$</b>"],
+  git_status_diff: ["rd", "GIT", "path", "", "Status & diff <b>$</b>"],
+};
+
 function friendlyToolCall(name, rawArgs) {
   let a = {};
   try { a = typeof rawArgs === "string" ? JSON.parse(rawArgs || "{}") : (rawArgs || {}); } catch (_) {}
-  const map = {
-    list_files: () => `📂 Εξερεύνηση φακέλου <b>${esc(a.path || ".")}</b>`,
-    read_file: () => `📖 Ανάγνωση αρχείου <b>${esc(a.path || "")}</b>${a.outline ? " (δομή)" : ""}`,
-    search_project: () => `🔍 Αναζήτηση στο project για <b>«${esc(a.keyword || "")}»</b>`,
-    search_in_file: () => `🔎 Αναζήτηση στο <b>${esc(a.path || "")}</b> για <b>«${esc(a.keyword || "")}»</b>`,
-    edit_file: () => `✍️ Ενημέρωση κώδικα στο <b>${esc(a.path || (Array.isArray(a.files) ? a.files.length + " αρχεία" : ""))}</b>`,
-    write_file: () => `📝 Δημιουργία αρχείου <b>${esc(a.path || "")}</b>`,
-    run_command: () => `💻 Εκτέλεση εντολής: <code>${esc(String(a.command || "").slice(0, 120))}</code>`,
-    read_document: () => `📄 Ανάγνωση εγγράφου <b>${esc(a.path || "")}</b>`,
-    create_word_document: () => `📝 Δημιουργία εγγράφου Word <b>${esc(a.path || "")}</b>`,
-    create_excel_sheet: () => `📊 Δημιουργία φύλλου Excel <b>${esc(a.path || "")}</b>`,
-    create_pdf_document: () => `📄 Δημιουργία εγγράφου PDF <b>${esc(a.path || "")}</b>`,
-    web_search: () => `🌐 Αναζήτηση στο Internet για <b>«${esc(a.query || "")}»</b>`,
-    web_fetch: () => `🌐 Ανάγνωση ιστοσελίδας <b>${esc(String(a.url || "").slice(0, 80))}</b>`,
-    browser_fetch: () => `🧭 Άνοιγμα σελίδας με Chromium (JavaScript) <b>${esc(String(a.url || "").slice(0, 80))}</b>${a.screenshot_path ? ` + 📸 ${esc(a.screenshot_path)}` : ""}`,
-    web_news: () => `📰 Αναζήτηση Ειδήσεων / RSS για <b>«${esc(a.query || "Κύρια θέματα")}»</b>`,
-    youtube_transcript: () => `🎬 Ανάγνωση υποτίτλων YouTube: <b>${esc(String(a.url || "").slice(0, 80))}</b>`,
-    github_search: () => `🐙 Αναζήτηση στο GitHub για <b>«${esc(a.query || "")}»</b>`,
-    github_read: () => `🐙 Ανάγνωση από GitHub: <b>${esc([a.owner, a.repo, a.path].filter(Boolean).join("/"))}</b>`,
-    add_reminder: () => `⏰ Νέα υπενθύμιση: <b>${esc(a.title || "")}</b> (${esc(a.date || "")})`,
-    list_reminders: () => `📅 Έλεγχος υπενθυμίσεων`,
-    done_reminder: () => `✅ Ολοκλήρωση υπενθύμισης`,
-    update_todos: () => `📋 Ενημέρωση λίστας εργασιών (${Array.isArray(a.todos) ? a.todos.length : 0} βήματα)`,
-    run_subtask: () => `🤖 Ανάθεση υποεργασίας: <b>${esc(String(a.task || "").slice(0, 90))}</b>`,
-    run_subtasks: () => `🤖 Παράλληλοι βοηθοί (${Array.isArray(a.tasks) ? a.tasks.length : 0} υποεργασίες)`,
-    use_skill: () => `📘 Φόρτωση συνταγής <b>/${esc(a.name || "")}</b>`,
-    record_diagnosis: () => `🩺 Καταγραφή διάγνωσης σφάλματος: <b>${esc(String(a.cause || "").slice(0, 100))}</b>`,
-    complete_task: () => `🏁 Ολοκλήρωση εργασίας (${esc(a.outcome || "completed")})`,
-    recall_context: () => `🗂️ Ανάκτηση λεπτομερειών από το ιστορικό`,
-    propose_memory: () => `🧠 Πρόταση αποθήκευσης στη μνήμη (${esc(a.topic || "")})`,
-    propose_skill: () => `✨ Πρόταση συνταγής <b>/${esc(a.name || "")}</b>`,
-    patch_skill: () => `🔧 Χειρουργική βελτίωση συνταγής <b>/${esc(a.name || "")}</b>`,
-    search_past_sessions: () => `🕰️ Αναζήτηση σε παλιές συνομιλίες για <b>«${esc(a.query || "")}»</b>`,
-    system_diagnostics: () => `💻 Έλεγχος διαγνωστικών συστήματος & δίσκου (${esc(a.check || "overview")})`,
-    calculate_expression: () => `🧮 Ακριβής υπολογισμός: <code>${esc(a.expression || "")}</code>${a.vat_rate ? ` (ΦΠΑ ${esc(a.vat_rate)}%)` : ""}`,
-    convert_data_file: () => `🔄 Μετατροπή δεδομένων <b>${esc(a.source_path || "")}</b> σε ${esc(a.target_format || "markdown")}`,
-    git_status_diff: () => `🌿 Έλεγχος αλλαγών Git (status & diff)${a.path ? ` στο <b>${esc(a.path)}</b>` : ""}`,
-  };
-  if (map[name]) return map[name]();
-  if (String(name || "").startsWith("mcp_")) return `🔌 Εξωτερικό εργαλείο MCP: <b>${esc(name)}</b>`;
-  return `🔧 <b>${esc(name)}</b>`;
+  const row = _TOOL_TABLE[name];
+  if (row) {
+    const val = row[2] ? esc(_pickArg(a, row[2], row[3]).slice(0, 120)) : "";
+    return `<span class="tl-badge ${row[0]}">${row[1]}</span> ${row[4].replace("$", val)}`.trim();
+  }
+  const kind = String(name || "").startsWith("mcp_") ? ["wb", "MCP"] : ["ex", "TOOL"];
+  return `<span class="tl-badge ${kind[0]}">${kind[1]}</span> <b>${esc(name)}</b>`;
 }
 
 let livePhase = "", liveStep = "";
@@ -87,19 +102,19 @@ function formatBusyBadge(s) {
   const t = (s && s.tokens) || {}, tot = (t.prompt_tokens || 0) + (t.completion_tokens || 0);
   const hit = Math.min(t.prompt_tokens || 0, t.cache_hit_tokens || 0);
   const cPct = hit > 0 && t.prompt_tokens > 0 ? ' · ' + Math.round(hit * 100 / t.prompt_tokens) + '% cache' : '';
-  const base = s && s.busy ? i18nText('badge_busy', '⚡ εργάζεται…') : i18nText('badge_idle', '💤 αδρανής');
+  const base = s && s.busy ? i18nText('badge_busy', 'Εκτελείται') : i18nText('badge_idle', 'Έτοιμο');
   return base + (s && s.busy && liveStep ? ' · ' + liveStep : '') + (tot > 0 ? ' · ' + fmtTok(tot) + ' tok' + cPct : '');
 }
 function addStep(kind, data) {
   if (kind === "step") {
     liveStep = data.step && data.of ? `βήμα ${data.step}/${data.of}` : (data.step ? `βήμα ${data.step}` : "");
-    livePhase = "🧠 σκέφτομαι…";
+    livePhase = "ανάλυση…";
     return;
   }
-  if (kind === "plan_step") { livePhase = "🧠 σκέφτομαι…"; return; }
-  if (kind === "act_step") { livePhase = `🔧 εκτελώ ${data.count || ""} εργαλεία…`; return; }
-  if (kind === "verify_step") { livePhase = "✅ επαληθεύω…"; return; }
-  if (kind === "report_step") { livePhase = "✍️ συντάσσω απάντηση…"; return; }
+  if (kind === "plan_step") { livePhase = "σχεδιασμός…"; return; }
+  if (kind === "act_step") { livePhase = `εκτέλεση ${data.count || ""} εργαλείων…`; return; }
+  if (kind === "verify_step") { livePhase = "επαλήθευση…"; return; }
+  if (kind === "report_step") { livePhase = "σύνταξη απάντησης…"; return; }
   if (typeof ChatPro !== "undefined" && ChatPro.appendTrailStep && ChatPro.appendTrailStep(chat, kind, data)) return;
   const pin = typeof isChatNearBottom === "function" ? isChatNearBottom() : true;
   const wrap = document.createElement("div");
@@ -748,38 +763,25 @@ async function toggleFileDiff() {
     const r = await api('/api/files/diff', {path: currentFile.path});
     box.replaceChildren();
     if (r.error) { const er = document.createElement('span'); er.className = 'hint'; er.textContent = r.error; box.appendChild(er); return; }
-    const head = document.createElement('div');
-    head.className = 'diff-head';
+    const head = document.createElement('div'); head.className = 'diff-head';
     const stat = document.createElement('span');
     stat.textContent = (r.is_new ? 'Νέο αρχείο · ' : '') + '+' + (r.added || 0) + ' / -' + (r.removed || 0);
     head.appendChild(stat);
     if (r.backup_id) {
-      const rb = document.createElement('button');
-      rb.className = 'btn';
-      rb.style.cssText = 'width:auto;padding:2px 7px;font-size:11px';
-      rb.textContent = '↩️ Επαναφορά πριν την αλλαγή';
-      rb.onclick = () => restoreDiffBackup(r.backup_id);
-      head.appendChild(rb);
+      const rb = document.createElement('button'); rb.className = 'btn'; rb.style.cssText = 'width:auto;padding:2px 7px;font-size:11px';
+      rb.textContent = '↩ Επαναφορά'; rb.onclick = () => restoreDiffBackup(r.backup_id); head.appendChild(rb);
     }
     box.appendChild(head);
     if (!r.has_changes) {
-      const noCh = document.createElement('span');
-      noCh.className = 'hint';
-      noCh.textContent = 'Δεν υπάρχουν διαφορές από το τελευταίο αντίγραφο.';
-      box.appendChild(noCh);
-      return;
+      const noCh = document.createElement('span'); noCh.className = 'hint'; noCh.textContent = 'Δεν υπάρχουν διαφορές από το τελευταίο αντίγραφο.';
+      box.appendChild(noCh); return;
     }
     for (const row of (r.lines || [])) {
-      const el = document.createElement('div');
-      el.className = 'diff-line' + (row.kind ? ' diff-' + row.kind : '');
-      el.textContent = row.text || '';
-      box.appendChild(el);
+      const el = document.createElement('div'); el.className = 'diff-line' + (row.kind ? ' diff-' + row.kind : '');
+      el.textContent = row.text || ''; box.appendChild(el);
     }
     if (r.truncated) {
-      const tr = document.createElement('span');
-      tr.className = 'hint';
-      tr.textContent = '… (περικοπή στις 600 γραμμές)';
-      box.appendChild(tr);
+      const tr = document.createElement('span'); tr.className = 'hint'; tr.textContent = '… (περικοπή στις 600 γραμμές)'; box.appendChild(tr);
     }
   } catch (e) { showNotice('err', e.message || String(e)); }
 }
@@ -788,13 +790,10 @@ async function restoreDiffBackup(backupId) {
   try {
     const r = await api('/api/restore', {backup: backupId});
     if (r.error) { showNotice('err', r.error); return; }
-    showNotice('ok', '↩️ Επαναφέρθηκε το αρχείο: ' + (r.restored || ''));
-    const box = document.getElementById('file-diff-box');
-    if (box) box.style.display = 'none';
-    const txt = document.getElementById('file-text');
-    if (txt) txt.style.display = '';
-    const btn = document.getElementById('file-diff-toggle');
-    if (btn) btn.textContent = '🔍 Diff';
+    showNotice('ok', 'Επαναφέρθηκε το αρχείο: ' + (r.restored || ''));
+    const box = document.getElementById('file-diff-box'); if (box) box.style.display = 'none';
+    const txt = document.getElementById('file-text'); if (txt) txt.style.display = '';
+    const btn = document.getElementById('file-diff-toggle'); if (btn) btn.textContent = 'Diff';
     await refreshFile();
   } catch (e) { showNotice('err', e.message || String(e)); }
 }

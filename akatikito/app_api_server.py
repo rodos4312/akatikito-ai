@@ -542,6 +542,8 @@ UI_ASSETS = {
     '/ui/live_preview.js': ('live_preview.js', 'text/javascript; charset=utf-8'),
     '/ui/studio.js': ('studio.js', 'text/javascript; charset=utf-8'),
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
+    '/ui/pro_studio.css': ('pro_studio.css', 'text/css; charset=utf-8'),
+    '/ui/pro_studio.js': ('pro_studio.js', 'text/javascript; charset=utf-8'),
 }
 
 

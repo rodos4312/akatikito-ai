@@ -67,7 +67,7 @@
     const clean = body.trimEnd();
     const snippets = Array.isArray(root.codeSnippets) ? root.codeSnippets : null;
     const idx = snippets ? snippets.push(clean) - 1 : -1;
-    const btn = idx >= 0 ? `<button onclick="copyCodeBlock(${idx})">📋 Αντιγραφή</button>` : '';
+    const btn = idx >= 0 ? `<button onclick="copyCodeBlock(${idx})">Αντιγραφή</button>` : '';
     return `<div class="code-block"><div class="code-head"><span>${escHtml(lang || 'code')}</span>${btn}</div><pre><code>${highlightCode(clean, lang)}</code></pre></div>`;
   }
 
@@ -202,9 +202,9 @@
     bar.className = 'trail-actions';
     const target = String(data.path || '');
     const defs = [
-      ['📄 ' + target, () => root.openProjectFile?.(target)],
-      ['📂 Windows', () => root.openFileInOs?.(target, false)],
-      ['📁 Φάκελος', () => root.openFileInOs?.(target, true)],
+      [target, () => root.openProjectFile?.(target)],
+      ['Windows', () => root.openFileInOs?.(target, false)],
+      ['Φάκελος', () => root.openFileInOs?.(target, true)],
     ];
     for (const [label, fn] of defs) {
       const btn = document.createElement('button');
@@ -278,16 +278,16 @@
       const approx = Math.max(1, Math.round(txt.length / 4));
       const row = document.createElement('div'); row.className = 'trail-row trail-thinking';
       const det = document.createElement('details'); det.className = 'trail-details';
-      const sum = document.createElement('summary'); sum.textContent = `🧠 Σκέψη μοντέλου (~${approx} tok)`;
+      const sum = document.createElement('summary'); sum.textContent = `Σκέψη μοντέλου (~${approx} tok)`;
       const out = document.createElement('div'); out.className = 'trail-out'; out.textContent = txt;
       det.append(sum, out); row.appendChild(det); trail.rail.appendChild(row);
     } else if (kind === 'tool_call') {
       trail.toolCount++;
-      trail.titleEl.textContent = `Ενέργειες (${trail.toolCount})`;
+      trail.titleEl.textContent = `Εκτέλεση · ${trail.toolCount} ${trail.toolCount === 1 ? 'βήμα' : 'βήματα'}`;
       const label = typeof root.friendlyToolCall === 'function' ? root.friendlyToolCall(data.name, data.arguments) : escHtml(data.name);
       trail.lastToolRow = addTrailRow(trail, 'running', '●', label);
     } else if (kind === 'thinking') {
-      addTrailRow(trail, '', '💭', escHtml(data?.text || ''));
+      addTrailRow(trail, '', '◈', escHtml(data?.text || ''));
     } else if (kind === 'verify') {
       const ok = !!data?.ok;
       if (!ok) trail.hasError = true;
@@ -298,14 +298,14 @@
       }
     } else if (kind === 'repair') {
       const lbl = { investigate: 'Εντοπισμός αιτίας', diagnosis: 'Διάγνωση', passed: 'Επαληθεύτηκε η διόρθωση' }[data?.phase] || 'Διόρθωση';
-      addTrailRow(trail, '', '🛠', `<b>${escHtml(lbl)}</b> — ${escHtml(data?.text || '')}`);
+      addTrailRow(trail, '', '◈', `<b>${escHtml(lbl)}</b> — ${escHtml(data?.text || '')}`);
     } else if (kind === 'compacted') {
       const b = Math.round(Number(data?.before_chars || 0) / 100) / 10;
       const a = Math.round(Number(data?.after_chars || 0) / 100) / 10;
       const pct = Number(data?.saved_pct || 0);
-      addTrailRow(trail, 'ok', '🗜', `<b>Συμπίεση context</b> (${escHtml(data?.reason === 'auto' ? 'αυτόματη' : 'χειροκίνητη')}) · ${b}k → ${a}k chars (-${pct}%)`);
+      addTrailRow(trail, 'ok', '✓', `<b>Συμπίεση context</b> (${escHtml(data?.reason === 'auto' ? 'αυτόματη' : 'χειροκίνητη')}) · ${b}k → ${a}k chars (-${pct}%)`);
     } else if (kind === 'recovery') {
-      addTrailRow(trail, 'ok', '🩺', `<b>Αυτόματη ανάκαμψη</b> — ${escHtml(data?.text || '')}`);
+      addTrailRow(trail, 'ok', '✓', `<b>Αυτόματη ανάκαμψη</b> — ${escHtml(data?.text || '')}`);
     } else {
       const msg = kind === 'stopped' ? 'Σταμάτησα όπως ζήτησες'
         : kind === 'limit' ? (data && data.reason === 'time_budget'
@@ -451,7 +451,7 @@
     if (dockHidden('subtasks', rows, busy)) return;
     const card = document.createElement('div'); card.className = 'pro-dock-card';
     const head = document.createElement('div'); head.className = 'pro-dock-head';
-    head.textContent = `🤖 Υπο-εργασίες (${rows.length})`;
+    head.textContent = `Παράλληλοι workers (${rows.length})`;
     head.appendChild(dockCloseButton('subtasks', rows, () => { subSig = ''; renderSubtasks(rows, busy); }));
     const body = document.createElement('div'); body.className = 'pro-dock-body';
     const rail = document.createElement('div'); rail.className = 'trail-rail';
@@ -463,7 +463,7 @@
       const tokStr = tok > 0 ? ` · ${tok >= 1000 ? (tok / 1000).toFixed(1) + 'k' : tok} tok` : '';
       const liveStr = st === 'running' && r.active_tool ? ` · ${r.active_tool}` : '';
       const secStr = Number(r.elapsed_s) > 0 ? ` · ${Math.round(r.elapsed_s)}s` : '';
-      const rolePrefix = r.role === 'recon' ? '🔍 ' : r.role === 'worker' ? '⚡ ' : '';
+      const rolePrefix = r.role === 'recon' ? '[RECON] ' : r.role === 'worker' ? '[WORKER] ' : '';
       const modelTag = r.model ? `[${r.model}] ` : '';
       const synStr = r.syntax_ok === false ? ' · ⚠ syntax' : '';
       const row = document.createElement('div'); row.className = 'trail-row';

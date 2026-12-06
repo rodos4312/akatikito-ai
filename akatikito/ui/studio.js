@@ -495,7 +495,7 @@
     det.className = 'set-group';
     det.id = 'workspace-ctl-group';
     const sum = document.createElement('summary');
-    sum.textContent = '🎯 Τρόπος Εργασίας & Μοντέλο';
+    sum.textContent = 'Λειτουργία & Ρόλος';
     const body = document.createElement('div');
     body.className = 'set-body';
     const heading = firstCard.querySelector?.('h4');
@@ -566,7 +566,8 @@
     toggleBtn.className = 'proj-hdr-btn';
     const isCollapsed = collapsedProjects[key] === true;
     const icon = document.createElement('span');
-    icon.textContent = isCollapsed ? '▸ 📁' : '▾ 📁';
+    icon.className = 'proj-hdr-chev';
+    icon.textContent = isCollapsed ? '▸' : '▾';
     const name = document.createElement('span');
     name.className = 'proj-hdr-name';
     name.textContent = group.name;
