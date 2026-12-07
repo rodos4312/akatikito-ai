@@ -6,9 +6,11 @@ syntax/test gates, and Independent Reviewer into one clean-room pipeline.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import json
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -36,6 +38,16 @@ DIFF_REVIEW_BUDGET = 4200
 REVIEWER_MAX_STEPS = 4
 CODER_MAX_STEPS = 30
 _WORD_RE = re.compile(r"[A-Za-zΑ-Ωα-ω0-9_./-]{3,}")
+_BG_POOL_LOCK = threading.Lock()
+_BG_POOL: ThreadPoolExecutor | None = None
+
+
+def _get_bg_pool() -> ThreadPoolExecutor:
+    global _BG_POOL
+    with _BG_POOL_LOCK:
+        if _BG_POOL is None:
+            _BG_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="akatikito-bg-ct")
+        return _BG_POOL
 
 
 def _tasks_dir(root: Path) -> Path:
@@ -393,12 +405,14 @@ def _execute_start(
     files: list[str] | None,
     test_command: str,
     max_repairs: int,
+    *,
+    preset_task_id: str = "",
 ) -> dict[str, Any]:
     desc = str(description or "").strip()
     if not desc:
         return {"ok": False, "error": "Δώσε περιγραφή εργασίας (`description`) για το coding_task."}
     root = Path(agent.ws.root).resolve()
-    task_id = f"ct-{int(time.time())}-{uuid.uuid4().hex[:6]}"
+    task_id = preset_task_id or f"ct-{int(time.time())}-{uuid.uuid4().hex[:6]}"
     plan, impact_text = build_impact_and_plan(root, desc, files)
     sandbox, err = create_isolated_sandbox(root, label=task_id)
     if sandbox is None:
@@ -444,22 +458,84 @@ def _execute_start(
     return {"ok": True, **_public_view(record, notice=notice)}
 
 
+def _execute_start_background(
+    agent: Any,
+    description: str,
+    files: list[str] | None,
+    test_command: str,
+    max_repairs: int,
+) -> dict[str, Any]:
+    desc = str(description or "").strip()
+    if not desc:
+        return {"ok": False, "error": "Δώσε περιγραφή εργασίας (`description`) για το coding_task."}
+    root = Path(agent.ws.root).resolve()
+    task_id = f"ct-{int(time.time())}-{uuid.uuid4().hex[:6]}"
+    initial = {
+        "task_id": task_id,
+        "stage": "running_background",
+        "background": True,
+        "description": desc,
+        "changed_files": [],
+        "fingerprint": "",
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    _save_record(root, initial)
+
+    def _worker() -> None:
+        try:
+            res = _execute_start(agent, desc, files, test_command, max_repairs, preset_task_id=task_id)
+            if not res.get("ok"):
+                failed = dict(initial, stage="failed", error=str(res.get("error") or "Αποτυχία background task"))
+                _save_record(root, failed)
+        except (OSError, RuntimeError, ValueError) as exc:
+            _save_record(root, dict(initial, stage="failed", error=str(exc)))
+        if hasattr(agent, "events"):
+            rec_now = _load_record(root, task_id) or initial
+            agent.events.emit("coding_task_done", task_id=task_id, stage=rec_now.get("stage", "done"))
+
+    _get_bg_pool().submit(_worker)
+    return {
+        "ok": True,
+        "task_id": task_id,
+        "stage": "running_background",
+        "background": True,
+        "description": desc,
+        "notice": (
+            f"Το coding_task `{task_id}` ξεκίνησε ασύγχρονα στο παρασκήνιο. "
+            "Μπορείς να συνεχίσεις κανονικά τη συνομιλία και να ελέγξεις την πορεία με coding_task(action='status') "
+            "ή από την καρτέλα Agents του Auxiliary Pane."
+        ),
+    }
+
+
+def list_coding_tasks_snapshot(root: Path, limit: int = 12) -> list[dict[str, Any]]:
+    """Return full summary rows of recent coding tasks for `/api/ag/agents-state`."""
+    tdir = _tasks_dir(root)
+    items: list[dict[str, Any]] = []
+    for p in sorted(tdir.glob("ct-*.json"), reverse=True)[:limit]:
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                items.append({
+                    "task_id": d.get("task_id", ""),
+                    "stage": d.get("stage", ""),
+                    "sandbox_kind": d.get("sandbox_kind", ""),
+                    "description": str(d.get("description") or "")[:140],
+                    "changed_files": list(d.get("changed_files") or []),
+                    "fingerprint": str(d.get("fingerprint") or ""),
+                    "syntax_ok": d.get("syntax_ok"),
+                    "test_ok": d.get("test_ok"),
+                    "review_approved": bool((d.get("review") or {}).get("approved")),
+                    "error": str(d.get("error") or ""),
+                })
+        except (OSError, ValueError):
+            continue
+    return items
+
+
 def _execute_status(root: Path, task_id: str) -> dict[str, Any]:
     if not str(task_id or "").strip():
-        tdir = _tasks_dir(root)
-        items = []
-        for p in sorted(tdir.glob("ct-*.json"), reverse=True)[:15]:
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-                items.append({
-                    "task_id": d.get("task_id"),
-                    "stage": d.get("stage"),
-                    "changed_files": d.get("changed_files", []),
-                    "fingerprint": str(d.get("fingerprint") or "")[:16],
-                })
-            except (OSError, ValueError):
-                continue
-        return {"ok": True, "tasks": items}
+        return {"ok": True, "tasks": list_coding_tasks_snapshot(root, limit=15)}
     rec = _load_record(root, task_id)
     if rec is None:
         return {"ok": False, "error": f"Δεν βρέθηκε coding_task με id '{task_id}'."}
@@ -532,12 +608,17 @@ def run_coding_task(
     fingerprint: str = "",
     test_command: str = "",
     max_repairs: int = DEFAULT_MAX_REPAIRS,
+    background: bool = False,
 ) -> str:
     """Entry point for the `coding_task` special tool."""
     act = str(action or "").strip().casefold()
     root = Path(agent.ws.root).resolve()
     if act == "start":
-        res = _execute_start(agent, description, files, test_command, max_repairs)
+        res = (
+            _execute_start_background(agent, description, files, test_command, max_repairs)
+            if background
+            else _execute_start(agent, description, files, test_command, max_repairs)
+        )
     elif act == "status":
         res = _execute_status(root, task_id)
     elif act == "apply":
@@ -593,6 +674,10 @@ CODING_TASK_SPECS: list[dict[str, Any]] = [
                     "max_repairs": {
                         "type": "integer",
                         "description": "Max automatic Coder<->Reviewer repair passes (0-3, default 2)",
+                    },
+                    "background": {
+                        "type": "boolean",
+                        "description": "Run asynchronously in the background and return task_id immediately without blocking chat",
                     },
                 },
                 "required": ["action"],

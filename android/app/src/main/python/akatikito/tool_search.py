@@ -76,8 +76,8 @@ _DEFERRED_TOPIC_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("web_search", "web_fetch"),
     ),
     (
-        ("server", "localhost", "dev ", "background", "παρασκήν", "παρασκην", "paraskin", "watch", "npm start", "npm run"),
-        ("start_background_process", "read_background_process", "stop_background_process"),
+        ("server", "localhost", "dev ", "background", "παρασκήν", "παρασκην", "paraskin", "watch", "npm start", "npm run", "stdin", "interactive"),
+        ("start_background_process", "read_background_process", "stop_background_process", "send_background_input"),
     ),
     (
         ("git", "diff", "αλλαγές μου", "αλλαγες μου", "allages mou"),

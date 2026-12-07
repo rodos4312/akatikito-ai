@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .antigravity_api import ANTIGRAVITY_POST_ROUTES
 from .api_security import MAX_BODY, request_allowed
 
 if TYPE_CHECKING:
@@ -498,6 +499,7 @@ POST_ROUTES = {
     "/api/diagnostics/preview": lambda s, _d: s.diagnostics_preview(),
     "/api/open-external": lambda s, d: s.open_external_page(d),
     "/api/goal": lambda s, d: __import__("akatikito.openai_api_bridge", fromlist=["handle_post_goal"]).handle_post_goal(s, d),
+    **ANTIGRAVITY_POST_ROUTES,
 }
 
 

@@ -126,3 +126,58 @@ def build_preview_error_html(rel_path: str, code: int) -> bytes:
         f"<body><div class='card'><strong>HTTP {code}</strong><p>{msg}</p><code>{safe_path}</code></div></body></html>"
     )
     return doc.encode("utf-8")
+
+
+_INSPECTOR_SNIPPET = """<script data-ag-inspector="1">
+(function(){
+  var box=document.createElement('div');
+  box.style.cssText=[
+    'position:fixed','pointer-events:none','z-index:2147483646',
+    'border:2px solid #4f8cff','background:rgba(79,140,255,0.12)',
+    'border-radius:4px','display:none','transition:all .05s ease'
+  ].join(';');
+  var tip=document.createElement('div');
+  tip.style.cssText=[
+    'position:fixed','pointer-events:none','z-index:2147483647',
+    'background:#0f172a','color:#f8fafc','font:600 11px Consolas,monospace',
+    'padding:2px 6px','border-radius:4px','border:1px solid #4f8cff','display:none'
+  ].join(';');
+  document.documentElement.appendChild(box);
+  document.documentElement.appendChild(tip);
+  function cssSel(el){
+    if(!el||!el.tagName)return 'body';
+    var t=el.tagName.toLowerCase();
+    if(el.id)return t+'#'+el.id;
+    var cls=Array.from(el.classList||[]).slice(0,2).join('.');
+    return cls?(t+'.'+cls):t;
+  }
+  document.addEventListener('mousemove',function(e){
+    var el=e.target;if(!el||el===box||el===tip)return;
+    var r=el.getBoundingClientRect();
+    box.style.display='block';
+    box.style.left=r.left+'px';box.style.top=r.top+'px';
+    box.style.width=r.width+'px';box.style.height=r.height+'px';
+    tip.style.display='block';
+    tip.style.left=Math.max(4,r.left)+'px';
+    tip.style.top=Math.max(4,r.top-22)+'px';
+    tip.textContent=cssSel(el);
+  },true);
+  document.addEventListener('click',function(e){
+    e.preventDefault();e.stopPropagation();
+    var el=e.target,sel=cssSel(el);
+    var raw=String(el.innerText||el.textContent||'').replace(/\\s+/g,' ').trim();
+    var payload={type:'akatikito_preview_pick',selector:sel,tag:(el.tagName||'').toLowerCase(),text:raw.slice(0,64)};
+    window.parent.postMessage(payload,'*');
+  },true);
+})();
+</script>"""
+
+
+def inject_preview_inspector(body: bytes, ctype: str) -> bytes:
+    """Inject visual hover/click DOM picker ONLY when `?ag_inspect=1` is requested on HTML previews."""
+    if not ctype.lower().startswith("text/html"):
+        return body
+    text = body.decode("utf-8", errors="replace")
+    idx = text.lower().rfind("</body>")
+    patched = (text[:idx] + _INSPECTOR_SNIPPET + text[idx:]) if idx >= 0 else (text + _INSPECTOR_SNIPPET)
+    return patched.encode("utf-8")
