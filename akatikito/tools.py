@@ -11,7 +11,13 @@ from .workspace import Workspace
 from .task_state import COMPLETION_SPEC
 from .reading import SOURCE_INDEX, READ_LINES
 from .file_policy import LOOSE_ROOT_DENIAL as _LOOSE_ROOT_DENIAL, loose_in_projects_root as _loose_in_projects_root, protect_live_source as _protect_live_source
-from .edit_hints import bracket_hint as _bracket_hint, fold_top_level_edits, noop_message as _noop_message, validate_schema_arguments
+from .edit_hints import (
+    bracket_hint as _bracket_hint,
+    fold_top_level_edits,
+    noop_message as _noop_message,
+    normalize_write_args,
+    validate_schema_arguments,
+)
 from .editing import (EditError, EditResult, parse_edits, apply_edits, check_syntax, commit,
                       commit_batch, write_files_batch)
 from .config import Config
@@ -168,6 +174,9 @@ def _compact_diff(label: str, original: str, updated: str, max_lines: int = 80) 
 def write_file(ws: Workspace, path: str | None = None, content: str | None = None,
                overwrite: bool = False, files: list[dict] | None = None) -> str:
     """Ένα νέο αρχείο, ή πολλά μαζί με `files` (όλα ή κανένα) — λιγότεροι γύροι, ίδιοι έλεγχοι."""
+    norm = {"path": path, "content": content, "files": files}
+    normalize_write_args(norm)
+    path, content, files = norm.get("path"), norm.get("content"), norm.get("files")
     if files is not None and any(value is not None for value in (path, content)):
         return "ΣΦΑΛΜΑ: δώσε «path»+«content» ή «files», όχι και τα δύο."
     if files is not None:
@@ -241,6 +250,9 @@ def edit_file(ws: Workspace, path: str | None = None, diff_text: str | None = No
     """Validate the complete edit against the original file before committing anything."""
     from .v4a_patch import apply_v4a_patch, clear_edit_failure, is_v4a_patch, note_edit_failure
 
+    norm = {"path": path, "diff_text": diff_text, "edits": edits, "files": files}
+    fold_top_level_edits(norm)
+    path, diff_text, edits, files = norm.get("path"), norm.get("diff_text"), norm.get("edits"), norm.get("files")
     if files is None and is_v4a_patch(diff_text):
         return apply_v4a_patch(ws, str(diff_text))
     arg_err = _check_edit_top_args(files, path, diff_text, edits)
