@@ -176,6 +176,20 @@ def build_impact_and_plan(
     return plan, _format_impact_lines(len(entries), risk, focus, sym_lookup, fwd_map, rev_map)
 
 
+def _pick_coder_route(parent: Any) -> tuple[str, str, str]:
+    route = resolve_worker_route(parent, "code", workload="complex")
+    cfg = parent.config
+    if (
+        "api.deepseek.com" in (route[1] or "").casefold()
+        and route[0].strip().casefold() == "deepseek-reasoner"
+        and not str(getattr(cfg, "smart_model", "") or "").strip()
+        and not str(getattr(cfg, "fast_model", "") or "").strip()
+    ):
+        # DeepSeek dual-model pattern: fast V3 Coder + R1 Independent Reviewer on same endpoint.
+        return ("deepseek-chat", route[1], route[2])
+    return route
+
+
 def _pick_reviewer_route(parent: Any, coder_route: tuple[str, str, str]) -> tuple[str, str, str]:
     rev_route = resolve_worker_route(parent, "ask", workload="review")
     if rev_route[0] != coder_route[0]:
@@ -183,6 +197,8 @@ def _pick_reviewer_route(parent: Any, coder_route: tuple[str, str, str]) -> tupl
     alt_fast = resolve_worker_route(parent, "ask", workload="routine")
     if alt_fast[0] and alt_fast[0] != coder_route[0]:
         return alt_fast
+    if "api.deepseek.com" in (coder_route[1] or "").casefold() and coder_route[0].strip().casefold() == "deepseek-chat":
+        return ("deepseek-reasoner", coder_route[1], coder_route[2])
     return rev_route
 
 
@@ -418,7 +434,7 @@ def _execute_start(
     if sandbox is None:
         return {"ok": False, "error": err or "Αποτυχία δημιουργίας απομονωμένου sandbox."}
 
-    coder_route = resolve_worker_route(agent, "code", workload="complex")
+    coder_route = _pick_coder_route(agent)
     eff_test_cmd = str(test_command or getattr(agent.config, "verify_command", "") or "").strip()
     repairs_cap = max(0, min(MAX_REPAIRS_CAP, int(max_repairs)))
     attempts_log, final_syntax_ok, final_test_ok, final_review, stop_reason = _run_repair_attempts(

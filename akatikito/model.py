@@ -88,10 +88,9 @@ class OpenAIModel:
 
     @property
     def preserves_tool_reasoning(self) -> bool:
-        from .model_adapters import detect_protocol
+        from .reasoning_policy import supports_interleaved_reasoning
 
-        # GLM and Anthropic native thinking require exact interleaved reasoning with tool results.
-        return "glm" in self.config.model.lower() or detect_protocol(self.config) == "anthropic"
+        return supports_interleaved_reasoning(self.config)
 
     def _load_model_limits(self) -> tuple[int, int]:
         from .model_limits import resolve_cached_limits
@@ -128,12 +127,9 @@ class OpenAIModel:
         return self._load_model_limits()[1]
 
     def _request_messages(self, messages):
-        projected = copy.deepcopy(messages)
-        for message in projected:
-            if message.get("role") != "assistant" or not self.preserves_tool_reasoning:
-                for key in ("reasoning_content", "reasoning", "reasoning_details", "thinking_signature"):
-                    message.pop(key, None)
-        return projected
+        from .reasoning_policy import shape_wire_messages
+
+        return shape_wire_messages(self.config, messages)
 
     def _pool_scope(self) -> str:
         return f"{self.config.base_url or ''}|{self.config.model or ''}"
@@ -245,16 +241,10 @@ class OpenAIModel:
         if cache_key and "openai.com" in (self.config.base_url or ""):
             kwargs["extra_body"] = {"prompt_cache_key": cache_key}
 
-        if self.preserves_tool_reasoning:
-            body = kwargs.setdefault("extra_body", {})
-            body["thinking"] = {"type":"enabled", "clear_thinking":False}
-            if "nano-gpt.com" in (self.config.base_url or ""):
-                body["reasoning_content_compat"] = True
-
-        effort = str(getattr(self.config, "reasoning_effort", "") or "").strip().casefold()
-        if effort in ("low", "medium", "high"):
-            kwargs["reasoning_effort"] = effort
+        from .reasoning_policy import apply_reasoning_kwargs
         from .request_metrics import record as _record_request_size
+
+        apply_reasoning_kwargs(self.config, kwargs)
         _record_request_size(kwargs.get("messages") or [], kwargs.get("tools"))
         return kwargs
 
@@ -370,6 +360,8 @@ class OpenAIModel:
                 last_exc = exc
                 if self._rotate_pool_key(exc, rotated):
                     continue
+                if self._recover_rejected_field(exc, False, attempt, max_attempts, kwargs):
+                    continue
                 attempt += 1
                 last_verdict = classify(
                     extract_status(exc), exc, attempt, max_attempts=max_attempts,
@@ -445,6 +437,13 @@ class OpenAIModel:
                 on_reasoning(assembled.last_reasoning)
             if text and on_delta:
                 on_delta(text)
+
+    def _recover_rejected_field(self, exc: Exception, received: bool, attempt: int, attempts: int, kwargs: dict) -> bool:
+        from .model_retry import extract_status
+        from .reasoning_policy import recover_rejected_reasoning_kwargs
+
+        detail = _provider_detail(exc) + " " + str(exc)
+        return recover_rejected_reasoning_kwargs(self.config, detail, extract_status(exc), received, attempt, attempts, kwargs)
 
     @staticmethod
     def _strip_rejected_stream_option(exc: Exception, received: bool, attempt: int, attempts: int, kwargs: dict) -> bool:
@@ -526,6 +525,8 @@ class OpenAIModel:
                 if not received and self._rotate_pool_key(exc, rotated):
                     continue
                 if self._strip_rejected_stream_option(exc, received, attempt, attempts, kwargs):
+                    continue
+                if self._recover_rejected_field(exc, received, attempt, attempts, kwargs):
                     continue
                 try:
                     fb_res = self._handle_stream_failure(
@@ -612,7 +613,7 @@ PROVIDERS: dict[str, str] = {
 # Όπου δεν είμαστε σίγουροι για ονόματα, το αφήνουμε κενό: το «Φόρτωση μοντέλων»
 # φέρνει την αληθινή λίστα από τον πάροχο.
 PROVIDER_MODELS: dict[str, list[str]] = {
-    "DeepSeek": ["deepseek-chat", "deepseek-reasoner"],
+    "DeepSeek": ["deepseek-chat", "deepseek-reasoner", "deepseek-flash"],
     "Google Gemini": ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"],
     "Anthropic (Claude)": ["claude-sonnet-4-20250514", "claude-3-7-sonnet-20250219", "claude-3-5-haiku-20241022"],
     "OpenAI": ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
