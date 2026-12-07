@@ -133,7 +133,8 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             agent.cache_id, usage, self.settings.model_prices.get(price_key()),
             model=agent.config.model, project=agent.ws.root.name,
         )
-        agent.config.supports_vision = endpoint_identity(agent.config.base_url)+'|'+agent.config.model in self.settings.vision_models
+        from .vision_detect import resolve_supports_vision
+        agent.config.supports_vision = resolve_supports_vision(agent.config.base_url, agent.config.model, self.settings.vision_models)
         def cmd_guard(command, risk):
             ok, reason = self.check_profile_access(tool_name='run_command', project_path=agent.ws.root)
             if not ok: raise PermissionError(reason)
@@ -243,10 +244,12 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             if val:
                 self.settings.model = val
                 if self.agent is not None:
+                    from .vision_detect import resolve_supports_vision
                     self.agent.config.model = val
                     self.agent._default_model_name = val
                     if hasattr(self.agent.model, 'model'):
                         self.agent.model.model = val
+                    self.agent.config.supports_vision = resolve_supports_vision(self.agent.config.base_url, val, self.settings.vision_models)
         from . import code_engine_orchestrator as _ce; return _ce.apply_code_engine_settings(self, data)
 
     def _apply_budget_and_prices_prefs(self, data: dict) -> str | None:
@@ -276,11 +279,13 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
             return None
         if not self.agent or type(data['supports_vision']) is not bool:
             return 'Συνδέσου και όρισε boolean υποστήριξη εικόνων.'
-        name = endpoint_identity(self.agent.config.base_url) + '|' + self.agent.config.model
-        self.settings.vision_models = [x for x in self.settings.vision_models if x != name] + (
-            [name] if data['supports_vision'] else []
-        )
-        self.agent.config.supports_vision = data['supports_vision']
+        from .vision_detect import update_vision_override
+        desired = data['supports_vision']
+        if desired != bool(self.agent.config.supports_vision) or desired:
+            self.settings.vision_models = update_vision_override(
+                self.settings.vision_models, self.agent.config.base_url, self.agent.config.model, desired
+            )
+        self.agent.config.supports_vision = desired
         return None
 
     def _apply_ui_and_advanced_prefs(self, data: dict) -> str | None:
@@ -622,8 +627,9 @@ class AppState(OpsStateMixin, FilesStateMixin, SessionsUpgradeStateMixin, Memory
         if self.agent is None:
             return {"error": "Δεν έχεις συνδεθεί."}
         try:
+            from .vision_detect import resolve_supports_vision
             self.agent.change_model(name)
-            self.agent.config.supports_vision=endpoint_identity(self.agent.config.base_url)+'|'+name in self.settings.vision_models
+            self.agent.config.supports_vision = resolve_supports_vision(self.agent.config.base_url, name, self.settings.vision_models)
             self.settings.model = name
             self.settings.models[self.settings.provider] = name
             self.settings.save()
