@@ -159,15 +159,16 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/pro_studio
 vm.runInContext(AG_SRC, ctx);
 
 (async () => {
-  // 1. Sidebar left vertical rail preserved untouched; Focus pill, @ Context button, and 4th Agents tab mounted
+  // 1. Sidebar left vertical rail & native #task-panel preserved without duplicate cards
   assert.equal(document.getElementById('ag-new-chat-btn'), null, 'Sidebar vertical icon rail and single New Chat button preserved untouched');
+  assert.equal(document.getElementById('ag-steps-card'), null, 'No duplicate Live Steps card alongside native #task-panel');
+  assert.equal(document.getElementById('ag-focus-pill'), null, 'No duplicate Focus pill alongside #busy-badge');
   assert.equal(sidebar.children.length, 0, 'No extra children injected into #sidebar grid');
-  assert(document.getElementById('ag-focus-pill'), 'Live Focus pill mounted in topbar');
   assert(document.getElementById('ag-at-btn'), '@ Context button mounted in composer dock');
   assert(document.getElementById('wb-tab-agents'), '4th Agents tab mounted in Auxiliary Pane');
   assert(document.getElementById('ag-inspect-btn'), 'Visual Preview Inspector button mounted in PageDock');
 
-  // 2. Live Steps Checklist & Tool Group Accordion
+  // 2. Tool Group Accordion
   for (let i = 0; i < 3; i++) {
     const tNode = make('DIV', '');
     tNode.classList.add('tool-msg');
@@ -178,8 +179,6 @@ vm.runInContext(AG_SRC, ctx);
     activity: 'Running parallel wave…',
     todos: [{ content: 'Read RepoMap', status: 'done' }, { content: 'Apply patch', status: 'in_progress' }],
   });
-  assert(document.getElementById('ag-focus-pill').classList.contains('active'), 'Focus pill activates when busy');
-  assert.equal(document.getElementById('ag-steps-count').textContent, '1/2', 'Live Steps card tracks 1/2 completed');
   assert(chat.children[0].classList.contains('ag-tool-group'), '3 consecutive tool messages grouped into collapsible accordion');
 
   // 3. @ Context Mention chip insertion

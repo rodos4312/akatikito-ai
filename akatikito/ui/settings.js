@@ -518,7 +518,7 @@ function updateSlashMenu(textarea) {
   if (!menu || !textarea) return;
   const val = String(textarea.value || '');
   if (!val.startsWith('/') || val.includes(' ') || val.includes('\n')) {
-    if (typeof ChatPro !== 'undefined' && ChatPro.updateAtMenu && ChatPro.updateAtMenu(textarea, menu)) return;
+    if (typeof AntigravityStudio === 'undefined' && typeof ChatPro !== 'undefined' && ChatPro.updateAtMenu && ChatPro.updateAtMenu(textarea, menu)) return;
     menu.style.display = 'none'; return;
   }
   if (typeof ChatUX !== 'undefined' && ChatUX.renderSlashMenu) {

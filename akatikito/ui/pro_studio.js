@@ -296,10 +296,16 @@
   }
 
   function activateWorkbenchView(tab, dock) {
+    if (dock && tab !== 'preview') {
+      dock.hidden = true;
+      dock.style.display = 'none';
+      dock.style.flex = '';
+    }
     if (tab === 'diff') renderDiffWorkbench();
-    else if (tab === 'preview') openWbPreviewPane();
-    else if (tab === 'agents') root.AntigravityStudio?.refreshAgents?.();
-    else if (dock) dock.style.flex = '';
+    else if (tab === 'preview') {
+      if (dock) dock.style.display = '';
+      openWbPreviewPane();
+    } else if (tab === 'agents') root.AntigravityStudio?.refreshAgents?.();
   }
 
   function applyWorkbenchTab(tab) {

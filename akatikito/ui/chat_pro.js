@@ -745,7 +745,8 @@
 
   function syncMessageQueue(s) {
     const { btn } = ensureQueueElements();
-    if (btn) btn.style.display = s.busy ? 'inline-flex' : 'none';
+    const hasModernQueue = Boolean(typeof document !== 'undefined' && document.getElementById('queuebtn'));
+    if (btn) btn.style.display = (s.busy && !hasModernQueue) ? 'inline-flex' : 'none';
     const ctxKey = `${s.project || ''}|${s.session_id || ''}`;
     if (queueContext && ctxKey !== queueContext && queuedMsgs.length) {
       queuedMsgs = []; queuePaused = false; renderQueueDock();

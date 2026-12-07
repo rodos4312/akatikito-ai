@@ -5,89 +5,20 @@
    Visual Preview Inspector & 4-Tab Auxiliary Pane (Files · Changes · Preview · Agents)
    ========================================================================== */
 
-/* ---------- 1. Topbar Live Focus Pill ---------- */
-#topbar #files-toggle {
+/* ---------- 1. Prevent Duplicate Topbar / Panel Controls ---------- */
+#topbar #files-toggle,
+.files-heading #icon-bar [data-icon="files"],
+.files-heading #icon-bar [data-icon="page"],
+.files-heading #icon-bar [data-icon="diff"] {
   display: none !important;
 }
-#ag-focus-pill {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(79, 140, 255, 0.35);
-  background: rgba(79, 140, 255, 0.08);
-  color: var(--text);
-  font-size: 11.5px;
-  max-width: 320px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#ag-focus-pill.active {
-  display: inline-flex;
-}
-#ag-focus-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex-shrink: 0;
-  animation: pulse 1.1s infinite;
+
+#composer-dock #queue-btn {
+  width: auto !important;
+  padding: 0 9px !important;
 }
 
-/* ---------- 3. Live Steps Card & Collapsed Tool Group Accordion ---------- */
-#ag-steps-card {
-  margin: 8px auto 0;
-  width: min(860px, calc(100% - 32px));
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-#ag-steps-head {
-  width: 100%;
-  background: transparent;
-  border: 0;
-  color: var(--text);
-  padding: 8px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-}
-#ag-steps-count {
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--panel2);
-  color: var(--accent);
-  margin-right: 7px;
-}
-#ag-steps-body {
-  border-top: 1px solid var(--border);
-  padding: 8px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-  max-height: 150px;
-  overflow-y: auto;
-}
-.ag-step-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ag-step-done {
-  color: var(--dim);
-  text-decoration: line-through;
-}
+/* ---------- 2. Collapsed Parallel Tool Group Accordion ---------- */
 
 .ag-tool-group {
   margin: 6px 0;

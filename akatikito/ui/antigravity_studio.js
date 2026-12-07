@@ -6,7 +6,6 @@
   let atItems = [];
   let atActiveIdx = 0;
   let inspectActive = false;
-  let stepsCollapsed = false;
 
   function byId(id) {
     return typeof document !== 'undefined' ? document.getElementById(id) : null;
@@ -24,95 +23,7 @@
     return v.startsWith('en') ? enTxt : elTxt;
   }
 
-  // ---------- 1. Topbar Live Focus Pill & Live Steps Card ----------
-  function mountTopbarFocusPill() {
-    const topbar = byId('topbar');
-    if (!topbar || byId('ag-focus-pill')) return;
-    const pill = el('span');
-    pill.id = 'ag-focus-pill';
-    const dot = el('span');
-    dot.id = 'ag-focus-dot';
-    const txt = el('span', '', '');
-    txt.id = 'ag-focus-text';
-    pill.append(dot, txt);
-    const anchor = byId('busy-badge');
-    if (anchor && anchor.parentNode === topbar) topbar.insertBefore(pill, anchor);
-    else topbar.appendChild(pill);
-  }
-
-  function syncFocusPill(statusObj) {
-    const pill = byId('ag-focus-pill');
-    const txt = byId('ag-focus-text');
-    if (!pill || !txt) return;
-    const busy = Boolean(statusObj && statusObj.busy);
-    pill.classList.toggle('active', busy);
-    if (!busy) return;
-    const label = (statusObj && (statusObj.activity || statusObj.step_label)) || tr('Εκτέλεση βημάτων agent…', 'Running agent steps…');
-    txt.textContent = String(label);
-  }
-
-  function ensureStepsCard() {
-    const ws = byId('chat-workspace');
-    if (!ws) return null;
-    let card = byId('ag-steps-card');
-    if (card) return card;
-    card = el('div');
-    card.id = 'ag-steps-card';
-    card.style.display = 'none';
-    const head = el('button');
-    head.type = 'button';
-    head.id = 'ag-steps-head';
-    const left = el('span');
-    const cnt = el('span', '', '0/0');
-    cnt.id = 'ag-steps-count';
-    const title = el('span', '', tr('Πλάνο Εκτέλεσης (Live Steps)', 'Execution Plan (Live Steps)'));
-    left.append(cnt, title);
-    const chev = el('span', 'hint', '▾');
-    chev.id = 'ag-steps-chev';
-    head.append(left, chev);
-    const body = el('div');
-    body.id = 'ag-steps-body';
-    head.onclick = () => {
-      stepsCollapsed = !stepsCollapsed;
-      body.style.display = stepsCollapsed ? 'none' : 'flex';
-      chev.textContent = stepsCollapsed ? '▸' : '▾';
-    };
-    card.append(head, body);
-    const chat = byId('chat');
-    if (chat && chat.parentNode === ws) ws.insertBefore(card, chat);
-    else ws.appendChild(card);
-    return card;
-  }
-
-  function syncStepsCard(statusObj) {
-    const todos = Array.isArray(statusObj && statusObj.todos) ? statusObj.todos : [];
-    const card = ensureStepsCard();
-    if (!card) return;
-    if (!todos.length) {
-      card.style.display = 'none';
-      return;
-    }
-    card.style.display = 'block';
-    const body = byId('ag-steps-body');
-    const cnt = byId('ag-steps-count');
-    if (!body || !cnt) return;
-    body.replaceChildren();
-    let doneCount = 0;
-    for (const item of todos) {
-      const st = String(item.status || '').toLowerCase();
-      const isDone = st === 'done' || st === 'completed' || item.done === true;
-      const isRun = st === 'in_progress' || st === 'active';
-      if (isDone) doneCount += 1;
-      const row = el('div', 'ag-step-row');
-      const icon = el('span', '', isDone ? '✓' : isRun ? '⟳' : '○');
-      const lbl = el('span', isDone ? 'ag-step-done' : '', item.content || item.title || item.text || '');
-      row.append(icon, lbl);
-      body.appendChild(row);
-    }
-    cnt.textContent = doneCount + '/' + todos.length;
-  }
-
-  // ---------- 3. Collapsed Parallel Tool Call Group Accordion ----------
+  // ---------- 1. Collapsed Parallel Tool Call Group Accordion ----------
   function isToolNode(node) {
     if (!node || !node.classList) return false;
     return node.classList.contains('tool-msg') || node.classList.contains('tool-card') || node.classList.contains('pro-tool-row');
@@ -188,6 +99,8 @@
     const pop = byId('ag-at-popover');
     const bar = byId('inputbar');
     if (!pop || !bar) return;
+    const slashMenu = byId('slash-menu');
+    if (slashMenu && slashMenu.style) slashMenu.style.display = 'none';
     atItems = items || [];
     atActiveIdx = 0;
     if (!atItems.length) {
@@ -445,11 +358,9 @@
   function hookStatusUpdates() {
     const prev = root.updateBadges;
     if (typeof prev !== 'function' || prev._agStudioWrapped) return;
-    const wrapped = function (s) {
+    const wrapped = function () {
       const out = prev.apply(this, arguments);
       try {
-        syncFocusPill(s);
-        syncStepsCard(s);
         compactConsecutiveTools();
         ensurePreviewInspectorButton();
       } catch (_e) { /* UI resilience */ }
@@ -460,7 +371,10 @@
   }
 
   function init() {
-    mountTopbarFocusPill();
+    const staleSteps = byId('ag-steps-card');
+    if (staleSteps) staleSteps.remove();
+    const staleFocus = byId('ag-focus-pill');
+    if (staleFocus) staleFocus.remove();
     mountComposerAtSupport();
     mountAgentsWorkbenchTab();
     ensurePreviewInspectorButton();
