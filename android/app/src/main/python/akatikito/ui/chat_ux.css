@@ -601,3 +601,172 @@
 }
 
 
+
+/* ============================================================
+   Ζωντανό chat (demo): ρολόι ανά εργαλείο, λωρίδα ζωής, κίνηση
+   ============================================================ */
+
+.trail-row .trail-elapsed {
+  margin-left: auto;
+  font: 10.5px/1 var(--mono, "Cascadia Mono", Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  flex: none;
+  padding-left: 8px;
+  opacity: .85;
+}
+.trail-row .trail-elapsed.ok { color: var(--green); opacity: .75; }
+.trail-row .trail-elapsed.bad { color: var(--red); opacity: .85; }
+
+.trail-row[data-lc-running] .trail-line { color: var(--text); }
+.trail-row[data-lc-running] .trail-dot {
+  animation: lc-pulse 1.1s ease-in-out infinite;
+}
+
+#live-strip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 16px;
+  min-height: 28px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 11.5px;
+  color: var(--dim);
+}
+#live-strip[hidden] { display: none; }
+#live-strip .ls-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent); flex: none;
+  animation: lc-pulse 1.4s ease-in-out infinite;
+}
+#live-strip[data-state="idle"] .ls-dot { background: var(--green); animation: none; }
+#live-strip .ls-text {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text);
+}
+#live-strip .ls-clock {
+  font: 11px/1 var(--mono, "Cascadia Mono", Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+#live-strip .ls-stop {
+  width: auto; flex: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--red);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#live-strip .ls-stop:hover { border-color: var(--red); }
+
+.typing-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 7px;
+  vertical-align: middle;
+}
+.typing-dots i {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: currentColor;
+  opacity: .35;
+  animation: lc-dot 1.2s ease-in-out infinite;
+}
+.typing-dots i:nth-child(2) { animation-delay: .15s; }
+.typing-dots i:nth-child(3) { animation-delay: .3s; }
+
+#chat > .msg,
+#chat > .stream-preview,
+.trail-row { animation: lc-in .18s ease-out both; }
+
+@keyframes lc-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.82); } }
+@keyframes lc-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes lc-dot { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-2px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #live-strip .ls-dot, .typing-dots i, .trail-row[data-lc-running] .trail-dot { animation: none; }
+  #chat > .msg, #chat > .stream-preview, .trail-row { animation: none; }
+}
+
+/* Συμπτυγμένη λίστα αρχείων μετά την απάντηση (αντί για 9 κάρτες που γεμίζουν την οθόνη) */
+.file-cards-wrap { margin: 8px 0 2px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); overflow: hidden; }
+.file-cards-summary {
+  list-style: none; cursor: pointer; padding: 7px 11px;
+  font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 6px;
+}
+.file-cards-summary::-webkit-details-marker { display: none; }
+.file-cards-summary::before { content: '▸'; color: var(--dim); font-size: 10px; }
+.file-cards-wrap[open] > .file-cards-summary::before { content: '▾'; }
+.file-cards-summary:hover { color: var(--text); background: var(--panel2); }
+.file-cards-wrap[open] > .file-cards-summary { border-bottom: 1px solid var(--border); }
+.file-cards-wrap > .file-cards-row { padding: 8px; max-height: 46vh; overflow: auto; }
+
+/* «Έτοιμο» πλαίσιο με το αρχείο εκκίνησης */
+.ready-card {
+  margin: 10px 0 6px; padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border));
+  background: color-mix(in srgb, var(--green) 8%, var(--panel));
+  border-radius: 10px; display: flex; flex-direction: column; gap: 8px;
+}
+.ready-head { font-size: 13px; line-height: 1.5; color: var(--text); font-weight: 600; }
+.ready-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ready-actions .btn { width: auto; padding: 5px 12px; font-size: 12px; }
+
+/* Κουμπί συνέχειας μετά από όριο χρόνου */
+.trail-row .btn { width: auto; margin-top: 6px; padding: 4px 10px; font-size: 11.5px; }
+
+/* «Σχέδιο πρώτα»: μπάρα έγκρισης κάτω από το σχέδιο */
+.msg.interim { opacity: .92; }
+.plan-gate-bar { margin: 10px 0 16px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 10px;
+  background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
+.plan-gate-hint { color: var(--dim); font-size: .92em; }
+.plan-gate-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-gate-actions .btn { width: auto; padding: 6px 12px; }
+.plan-gate-approve { border-color: var(--green); font-weight: 600; }
+
+/* Μπάρα εικονιδίων (📁 🌐 ± ⋯) — σταθερή, πάνω δεξιά */
+.files-heading #icon-bar { margin-left: auto; }
+.icon-bar { display: inline-flex; align-items: center; gap: 4px; position: relative; }
+#files-panel.collapsed .files-heading { margin-bottom: 0; }
+.icon-bar-btn {
+  width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  font-size: 14px; line-height: 1; cursor: pointer;
+}
+.icon-bar-btn:hover:not(:disabled) { background: var(--panel2); }
+.icon-bar-btn.active { background: var(--panel2); border-color: var(--accent); color: var(--accent); }
+.icon-bar-btn:disabled { opacity: 0.35; cursor: default; }
+.icon-bar-menu {
+  position: absolute; top: 36px; right: 0; z-index: 40; min-width: 150px; display: flex; flex-direction: column;
+  background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.icon-bar-menu[hidden] { display: none; }
+.icon-bar-menu-item {
+  background: transparent; color: var(--text); border: 0; border-radius: 6px; padding: 7px 10px;
+  text-align: left; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.icon-bar-menu-item:hover { background: var(--panel); }
+
+/* Κάτω παράθυρο σελίδας (σύρεται από την πάνω άκρη) */
+#page-dock {
+  display: flex; flex-direction: column; flex: 0 0 auto; min-height: 140px; margin-top: 8px;
+  position: sticky; bottom: 0; z-index: 6; box-shadow: 0 -6px 14px rgba(0,0,0,.25);
+  border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg);
+}
+#page-dock[hidden] { display: none; }
+#page-dock-handle { height: 8px; cursor: ns-resize; background: var(--panel2); flex: 0 0 auto; }
+#page-dock-handle::after {
+  content: ''; display: block; width: 34px; height: 3px; margin: 2px auto 0;
+  border-radius: 2px; background: var(--dim); opacity: 0.5;
+}
+#page-dock-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 11.5px; color: var(--dim); }
+#page-dock-path { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#page-dock-head .btn { width: auto; padding: 2px 7px; font-size: 11px; }
+#page-dock-frame { flex: 1 1 auto; width: 100%; border: 0; background: #fff; }
+#page-dock.full { position: fixed; inset: 0; z-index: 999; height: auto !important; margin: 0; border-radius: 0; }
+#page-dock.full #page-dock-handle { display: none; }
+#page-dock-pick { max-width: 46%; font-size: 11.5px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }

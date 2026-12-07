@@ -2,7 +2,28 @@
     --bg: #0f1117; --panel: #161a23; --panel2: #1c212d; --border: #2a3040;
     --text: #e6e9f0; --dim: #8b93a7; --accent: #4f8cff; --green: #3fb96f;
     --red: #e05555; --yellow: #d9a537; --radius: 10px; --ui-font: 14px;
+
+    /* Κλίμακα αποστάσεων, ακτίνων, σκιών και τυπογραφίας (μία πηγή αλήθειας) */
+    --space-1: 4px; --space-2: 6px; --space-3: 8px; --space-4: 12px; --space-5: 16px; --space-6: 24px;
+    --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-pill: 999px;
+    --shadow-1: 0 2px 6px rgba(0, 0, 0, 0.18);
+    --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.28);
+    --shadow-3: 0 18px 48px rgba(0, 0, 0, 0.35);
+    --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 15px; --fs-xl: 18px;
+    --on-accent: #ffffff;
+    --panel-hover: rgba(127, 140, 170, 0.10);
+    --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+    --ease: cubic-bezier(0.2, 0.7, 0.3, 1); --dur: 140ms;
   }
+  :root body[data-theme="light"] {
+    --shadow-1: 0 2px 6px rgba(15, 25, 45, 0.08);
+    --shadow-2: 0 8px 22px rgba(15, 25, 45, 0.12);
+    --shadow-3: 0 18px 40px rgba(15, 25, 45, 0.18);
+    --panel-hover: rgba(37, 99, 235, 0.07);
+  }
+  .i { flex: 0 0 auto; vertical-align: -2px; }
+  .i-label { display: inline-flex; align-items: center; gap: var(--space-2); }
+  button .i { pointer-events: none; }
   body[data-theme="light"] {
     --bg: #f4f6fb; --panel: #ffffff; --panel2: #eef2f9; --border: #d5dce8;
     --text: #141925; --dim: #556078; --accent: #2563eb; --green: #16803c;

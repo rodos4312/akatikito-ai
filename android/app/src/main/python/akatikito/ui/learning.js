@@ -91,30 +91,6 @@ function updateViewModeBadge(isPro) {
   const btn = document.getElementById('view-mode-toggle');
   if (btn) btn.textContent = isPro ? i18nText('view_pro', '⚙️ Pro') : i18nText('view_simple', '✨ Απλή');
 }
-let approvalSignature = '';
-function renderApprovals(list) {
-  const rows = Array.isArray(list) ? list : [];
-  const signature = JSON.stringify(rows);
-  if (signature === approvalSignature) return;
-  approvalSignature = signature;
-  const panel = document.getElementById('permission-panel'); panel.replaceChildren();
-  for (const row of rows) {
-    const box = document.createElement('div'); box.className = 'step ' + (row.risk==='dangerous' ? 'bad':'');
-    box.style.margin = '10px 16px';
-    const title = document.createElement('strong'); title.textContent = row.risk==='dangerous' ? 'Επικίνδυνη εντολή — χρειάζεται έγκριση' : 'Χρειάζεται η έγκρισή σου';
-    const details = document.createElement('pre'); details.className='out';
-    if (row.details.diff) colorDiff(details, row.details.diff);
-    else details.textContent = row.details.command || JSON.stringify(row.details,null,2);
-    const root = document.createElement('div'); root.className='hint'; root.textContent=row.project;
-    box.append(title,root,details);
-    for (const [text,allow,always,auto] of [['Να τρέξει / Εφαρμογή',true,false,false],['Όχι',false,false,false],['Πάντα αυτή η εντολή',true,true,false],['⚡ Αυτόνομα (συνηθισμένες)',true,false,true]]) {
-      if ((always || auto) && (row.risk==='dangerous' || row.kind!=='command')) continue;
-      const button = document.createElement('button'); button.className='btn'; button.style.width='auto'; button.style.margin='6px 6px 0 0'; button.textContent=text;
-      button.onclick=async()=>{button.disabled=true;await api('/api/approval',{id:row.id,allow,always,...(auto?{autonomous:true}:{})});}; box.appendChild(button);
-    }
-    panel.appendChild(box);
-  }
-}
 async function saveNotesFolder(){const el=document.getElementById('notes-folder');if(!el)return;const r=await api('/api/preferences',{notes_folder:(el.value||'').trim()});if(r.error){showNotice('err',r.error);return;}showNotice('ok','✅ Ο φάκελος σημειώσεων αποθηκεύτηκε.');}
 async function saveBudget(){const body={daily_budget:Number(document.getElementById('daily-budget').value)};const values=['input','cached','output'].map(k=>document.getElementById('price-'+k).value);if(values.every(x=>x!==''))body.prices=Object.fromEntries(['input','cached','output'].map((k,i)=>[k,Number(values[i])]));const r=await api('/api/preferences',body);if(r.error)showNotice('err',r.error);}
 async function savePreferences() {
@@ -135,6 +111,22 @@ async function learningAction(action,id,text,review){
   await loadLearning(learningOffset);
 }
 function _enhanceSkillsView(panel,skills){if(typeof ChatUX!=='undefined'&&ChatUX.renderSkillsMasterDetail)ChatUX.renderSkillsMasterDetail(panel,skills);}
+function _renderReviewLine(el, ce) {
+  const plan = ce && ce.task_plan;
+  if (plan) {
+    const pline = document.createElement('div');
+    pline.className = 'hint';
+    const nf = (plan.files || []).length, ns = (plan.symbols || []).length;
+    pline.textContent = '📋 Πλάνο: ' + nf + ' αρχεία, ' + ns + ' σύμβολα — ' + (plan.confirmed ? 'επιβεβαιωμένο' : 'αυτόματο');
+    el.appendChild(pline);
+  }
+  const rev = ce && ce.last_review;
+  if (!rev) return;
+  const line = document.createElement('div');
+  line.className = 'hint';
+  line.textContent = rev.approved ? '✅ Review: Εγκρίθηκε' : ('⚠️ Review: Δεν εγκρίθηκε — ' + (rev.issues || []).slice(0, 2).join(' · '));
+  el.appendChild(line);
+}
 async function loadLearning(offset=0){
   const result=await api('/api/learning',{offset});
   let panel=document.getElementById('learning-content');panel.replaceChildren();
@@ -559,15 +551,16 @@ function updateBadges(s) {
   document.getElementById('session-cost').textContent=document.getElementById('usage-cost').textContent;
 
   document.getElementById('supports-vision').checked=!!s.preferences?.supports_vision;
-  if(attachmentContext && attachmentContext!==(s.project+'|'+s.session_id)){attachments=[];showAttachments();}
+  if(typeof syncAttachmentsContext==='function')syncAttachmentsContext(s.project,s.session_id);
   const reminderPanel=document.getElementById('reminder-panel');reminderPanel.replaceChildren();
   for(const row of (s.reminders||[])){const item=document.createElement('div');item.className='hint';item.textContent='Υπενθύμιση: '+row.date+' '+row.time+' '+row.title+' ';const done=document.createElement('button');done.textContent='Έγινε';done.disabled=s.busy;done.onclick=()=>api('/api/reminder/done',{id:row.id});item.appendChild(done);reminderPanel.appendChild(item);}
   if (Array.isArray(s.agenda)) renderAgendaList(s.agenda);
   const children=document.getElementById('subtask-panel');children.replaceChildren();for(const row of(s.subtasks||[])){const line=document.createElement('div');line.className='hint';line.textContent='Υποεργασία: '+row.task+' · '+row.status+' · '+(row.tokens?.prompt_tokens||0)+' in / '+(row.tokens?.completion_tokens||0)+' out';children.appendChild(line);}
+  _renderReviewLine(children, s.code_engine);
   const taskPanel=document.getElementById('task-panel');taskPanel.replaceChildren();
   for(const row of (s.todos||[])){const item=document.createElement('div');item.className='hint';item.textContent=({pending:'○',in_progress:'◉',done:'✓'}[row.status]||'○')+' '+row.text;taskPanel.appendChild(item);}
 
-  renderApprovals(s.approvals);
+  renderApprovals(s.approvals, s.approval_breaker === true);
   document.getElementById('autonomous').checked=!!s.preferences?.autonomous;
   document.getElementById('cautious-edits').checked=!!s.preferences?.cautious_edits;
   if (s.preferences?.ui_theme && s.preferences.ui_theme !== currentTheme) applyTheme(s.preferences.ui_theme);
@@ -782,7 +775,7 @@ async function send() {
   let pending = addMsg("user", text);
   el.value = ""; grow(el);
   try {
-    const r = await api("/api/send", {text,attachments});
+    const r = await api("/api/send", {text,attachments: (attachments||[]).filter(a=>a&&a.id&&!a.pending&&!a.error)});
     if (r.error) throw new Error(r.error);
     attachments=[];showAttachments();
     clearStream();

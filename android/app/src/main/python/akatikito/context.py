@@ -6,7 +6,7 @@ import json
 import re
 import threading
 
-ALLOWED = {"role", "content", "tool_calls", "tool_call_id", "name", "reasoning_content", "reasoning_details"}
+ALLOWED = {"role", "content", "tool_calls", "tool_call_id", "name", "reasoning_content", "reasoning_details", "thinking_signature", "thought_signatures"}
 INTERNAL = ("[ΑΥΤΟΜΑΤΟΣ ΕΛΕΓΧΟΣ]", "[ΑΠΟΤΥΧΙΑ ΕΛΕΓΧΟΥ", "[Η ΕΡΓΑΣΙΑ ΣΥΝΕΧΙΖΕΤΑΙ]", "[ΕΚΚΡΕΜΗΣ ΑΠΟΤΥΧΙΑ]", "[Αυτόματη διόρθωση]")
 
 
@@ -342,8 +342,8 @@ class ContextWindow:
             message = clean(original)
             recorded = original.get("_reasoning_identity")
             if recorded and tuple(recorded) != identity:
-                for key in ("reasoning_content","reasoning_details"):
-                    message.pop(key,None)
+                for key in ("reasoning_content", "reasoning_details", "thinking_signature", "thought_signatures"):
+                    message.pop(key, None)
             if (original.get("role")=="user" and original.get("_origin")=="internal" and view and
                     (view[-1].get("role")=="tool" or original.get('_context_key') and view[-1].get('role')=='user')):
                 # Feedback from verification is an observation, not a new human turn.
@@ -372,8 +372,8 @@ class ContextWindow:
             # One explicit fresh segment replaces old transport; never keep partial reasoning.
             compact = self.prepare(messages,repair)
             for message in compact:
-                for key in ("reasoning_content","reasoning_details"):
-                    message.pop(key,None)
+                for key in ("reasoning_content", "reasoning_details", "thinking_signature", "thought_signatures"):
+                    message.pop(key, None)
             compact.append({"role":"user","content":"[ΣΥΝΕΧΕΙΑ ΙΔΙΟΥ ΑΙΤΗΜΑΤΟΣ ΜΕΤΑ ΑΠΟ ΣΥΜΠΤΥΞΗ — δεν είναι νέα εργασία]\n" + str(messages[owner_index].get("content") or "") + "\nΣυνέχισε από τις πραγματικές αλλαγές και τα αποτελέσματα ελέγχων παραπάνω. Μην ξεκινάς την εξερεύνηση από την αρχή."})
             self._continuous_prefix = compact
             self._continuous_cursor = len(messages)

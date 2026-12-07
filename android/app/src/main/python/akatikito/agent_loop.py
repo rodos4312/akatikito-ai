@@ -299,10 +299,10 @@ def _record_model_reply(agent, reply: dict, usage: dict, step: int) -> tuple[lis
     calls = expand_tool_search_batches(reply.get("tool_calls") or [])
     content = (reply.get("content") or "").strip()
     assistant = {"role": "assistant", "content": content}
-    for field in ("reasoning_content", "reasoning_details"):
+    for field in ("reasoning_content", "reasoning_details", "thinking_signature", "thought_signatures"):
         if field in reply:
             assistant[field] = reply[field]
-    if any(k in assistant for k in ("reasoning_content", "reasoning_details")):
+    if any(k in assistant for k in ("reasoning_content", "reasoning_details", "thinking_signature", "thought_signatures")):
         assistant["_reasoning_identity"] = [agent.config.model, agent.config.base_url]
     if calls:
         assistant["tool_calls"] = [

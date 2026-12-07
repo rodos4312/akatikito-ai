@@ -75,6 +75,10 @@
     if (mobBtn) mobBtn.className = isMob ? 'btn primary' : 'btn';
   }
 
+  function currentPreviewPath() {
+    return previewHtmlPath || '';
+  }
+
   function openLivePreview(relPath) {
     if (!relPath || typeof document === 'undefined' || !document.body) return;
     let overlay = byId('live-preview-overlay');
@@ -103,7 +107,7 @@
     const frame = elNode('iframe', {
       id: 'live-preview-frame',
       src: previewUrl(relPath, true),
-      sandbox: 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups',
+      sandbox: 'allow-scripts allow-forms allow-modals allow-popups',
       style: 'border:1px solid var(--border);background:#fff;box-shadow:0 12px 32px rgba(0,0,0,.35)',
     });
     applyIframeSize(frame, deskBtn, mobBtn);
@@ -178,7 +182,7 @@
     }
   }
 
-  root.LivePreviewUI = { syncPreviewPill, openLivePreview, attachInlineImages, extractLocalImages, patchHooks };
+  root.LivePreviewUI = { syncPreviewPill, openLivePreview, current: currentPreviewPath, attachInlineImages, extractLocalImages, patchHooks };
   if (typeof document !== 'undefined' && document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', patchHooks, { once: true });
   } else {

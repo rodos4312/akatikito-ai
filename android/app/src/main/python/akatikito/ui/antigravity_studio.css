@@ -1,0 +1,199 @@
+/* ==========================================================================
+   Akatikito Gemini — Google Antigravity 2.0 UI Layer
+   Preserves the 50px Vertical Left Icon Rail from studio.css untouched!
+   Adds Live Steps, Parallel Tool Accordions, @ Mentions,
+   Visual Preview Inspector & 4-Tab Auxiliary Pane (Files · Changes · Preview · Agents)
+   ========================================================================== */
+
+/* ---------- 1. Prevent Duplicate Topbar / Panel Controls ---------- */
+#topbar #files-toggle,
+.files-heading #icon-bar [data-icon="files"],
+.files-heading #icon-bar [data-icon="page"],
+.files-heading #icon-bar [data-icon="diff"] {
+  display: none !important;
+}
+
+#composer-dock #queue-btn {
+  width: auto !important;
+  padding: 0 9px !important;
+}
+
+/* ---------- 2. Collapsed Parallel Tool Group Accordion ---------- */
+
+.ag-tool-group {
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.ag-tool-group-btn {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  padding: 7px 11px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.ag-tool-group-btn:hover {
+  background: var(--panel2);
+}
+.ag-tool-group-body {
+  border-top: 1px solid var(--border);
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ag-tool-group.collapsed .ag-tool-group-body {
+  display: none;
+}
+
+/* ---------- 4. Composer @ Context Chips & Autocomplete Popover ---------- */
+#ag-context-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+}
+#ag-context-chips:empty {
+  display: none;
+}
+.ag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--accent);
+}
+.ag-chip button {
+  background: transparent;
+  border: 0;
+  color: var(--dim);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+}
+.ag-chip button:hover {
+  color: var(--text);
+}
+
+#ag-at-popover {
+  position: fixed;
+  z-index: 1300;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  width: min(380px, calc(100vw - 32px));
+  max-height: 260px;
+  overflow-y: auto;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.ag-at-item {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 6px 9px;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ag-at-item:hover,
+.ag-at-item.active {
+  background: var(--panel2);
+  border-color: var(--accent);
+}
+.ag-at-tok {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-at-desc {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* ---------- 5. 4th Auxiliary Tab: Agents, Worktrees & Live Terminal ---------- */
+#wb-agents-pane {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+.ag-aux-card {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.ag-aux-card.ready {
+  border-color: var(--accent);
+}
+.ag-aux-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ag-term-pre {
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ag-stdin-row {
+  display: flex;
+  gap: 5px;
+}
+.ag-stdin-row input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 4px 7px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+}
+#ag-inspect-btn.active {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: rgba(79, 140, 255, 0.14) !important;
+}

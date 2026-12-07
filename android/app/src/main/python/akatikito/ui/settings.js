@@ -4,10 +4,11 @@ async function stopAgent() {
   try { await api("/api/stop", {}); } finally { if (b && !busy) { b.disabled = false; b.textContent = "■"; } }
 }
 
-async function newSession() {
-  const s = await api("/api/session/new", {});
+async function _renameSession(s) { const t = prompt("Νέο όνομα συνομιλίας:", s.title || ""); if (!t || !t.trim()) return; const st = await api("/api/session/rename", {id: s.id, project: s.project, title: t.trim()}); if (st.error) showNotice("err", st.error); else await loadSessions(); }
+async function newSession(opts) {
+  const s = await api("/api/session/new", opts && opts.keepProject ? {keep_project: true} : {});
   if (s.error) { showNotice("err", s.error); return; }
-  clearStream(); clearFileView(); chat.innerHTML = "";
+  clearStream(); ChatPro.resetTrail(); clearFileView(); chat.innerHTML = "";
   lastSeq = s.last_seq || lastSeq;
   updateBadges(s);
   await loadSessions();
@@ -52,20 +53,18 @@ async function loadSessions() {
       connected = st.connected;
       lastSeq = st.last_seq || lastSeq;
       if (typeof applyOpenedSession === 'function') { await applyOpenedSession(st); return; }
-      clearStream(); clearFileView(); chat.innerHTML = "";
+      clearStream(); ChatPro.resetTrail(); clearFileView(); chat.innerHTML = "";
       renderTranscript(st.transcript || []);
       updateBadges(st);
       await loadSessions();
     },
-    onPin: async (s) => {
-      const st = await api("/api/session/pin", {id: s.id, project: s.project, pinned: !s.pinned});
-      if (st.error) showNotice("err", st.error); else await loadSessions();
-    },
+    onPin: async (s) => { const st = await api("/api/session/pin", {id: s.id, project: s.project, pinned: !s.pinned}); if (st.error) showNotice("err", st.error); else await loadSessions(); },
+    onRename: _renameSession,
     onDelete: async (s) => {
       if (!confirm("Να διαγραφεί η συνομιλία «" + s.title + "»;")) return;
       const st = await api("/api/session/delete", {id: s.id, project: s.project});
       if (st.error) { showNotice("err", st.error); return; }
-      if (s.id === currentSession && s.project === currentProject) { clearStream(); chat.replaceChildren(); }
+      if (s.id === currentSession && s.project === currentProject) { clearStream(); ChatPro.resetTrail(); chat.replaceChildren(); }
       await loadSessions();
     },
     onNewInProject: async (projPath) => {
@@ -74,10 +73,10 @@ async function loadSessions() {
         if (sw && sw.error) { showNotice("err", sw.error); return; }
         if (sw) updateBadges(sw);
       }
-      await newSession();
+      await newSession({keepProject: true});
     },
   };
-  if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderGroupedSessions === 'function') { StudioUI.renderGroupedSessions(box, visible, ctx); return; }
+  if (typeof StudioUI !== 'undefined' && typeof StudioUI.renderFlatSessions === 'function') { StudioUI.renderFlatSessions(box, visible, ctx); return; }
   for (const s of visible) {
     const row = document.createElement("div"); row.className = "sess";
     const open = document.createElement("button"); open.className = "btn"; open.textContent = s.title; open.onclick = () => ctx.onOpen(s, s.source?.platform || 'desktop');
@@ -154,7 +153,7 @@ function updateUpgrade(s) {
 async function startUpgrade() {
   const s = await api("/api/upgrade/start", {});
   if (s.error) { showNotice("err", s.error); return; }
-  clearStream(); chat.replaceChildren(); lastSeq = s.last_seq || lastSeq; updateBadges(s);
+  clearStream(); ChatPro.resetTrail(); chat.replaceChildren(); lastSeq = s.last_seq || lastSeq; updateBadges(s);
   showNotice("ok", s.notice);
 }
 async function checkUpgrade() {
@@ -168,7 +167,7 @@ async function applyUpgrade() {
 async function cancelUpgrade() {
   const s = await api("/api/upgrade/cancel", {});
   if (s.error) { showNotice("err", s.error); return; }
-  clearStream(); chat.replaceChildren(); renderTranscript(s.transcript || []); updateBadges(s);
+  clearStream(); ChatPro.resetTrail(); chat.replaceChildren(); renderTranscript(s.transcript || []); updateBadges(s);
   showNotice("ok", s.notice);
 }
 
@@ -187,8 +186,8 @@ async function loadProviders() {
   if (r.model) providerModels[sel.value] = r.model;
   document.getElementById("base_url").value = r.base_url || "";
   document.getElementById("project").value = r.project || "";
-  document.getElementById("max_steps").value = r.max_steps || 50;
-  document.getElementById("verify").value = r.verify || "";
+  _setCleanField("ctx_cap", Math.round((r.auto_compact_threshold ?? 0.5) * 100));
+  _setCleanField("verify", r.verify || "");
 
   suggestedModels = (r.suggested || {})[sel.value] || [];
   document.getElementById("provider-hint").textContent = (r.hints || {})[sel.value] || "";
@@ -224,7 +223,7 @@ function onProvider() {
   document.getElementById("model-pick").replaceChildren();
   fillModelPick(providerModels[p] || "");
 }
-let hints = {}, suggested = {}, savedKeys = {};
+let hints = {}, suggested = {}, savedKeys = {}; function _setCleanField(id, v) { const e = document.getElementById(id); if (e && !(window.ctxIsDirty && window.ctxIsDirty(id))) e.value = v; }
 function fillModelPick(preferred = "") {
   const sel = document.getElementById("model-pick");
   const previous = preferred || document.getElementById("model-other").value.trim() || sel.value;
@@ -253,7 +252,7 @@ async function connect(confirmDestination=false) {
     provider: p, base_url: base, model: model,
     api_key: document.getElementById("api_key").value,
     project: document.getElementById("project").value,
-    max_steps: document.getElementById("max_steps").value,
+    auto_compact_threshold: (parseInt((document.getElementById("ctx_cap") || {}).value || 50, 10) || 0) / 100,
     verify: document.getElementById("verify").value,
     confirm_key_destination:confirmDestination === true,
   });
@@ -269,7 +268,7 @@ function acceptConnection(r,p){
   connected = true;
   providerModels[p] = r.model;
   document.getElementById("api_key").value = "";
-  clearStream(); clearFileView(); chat.innerHTML = "";
+  clearStream(); ChatPro.resetTrail(); clearFileView(); chat.innerHTML = "";
   lastSeq = r.last_seq || 0;
   updateBadges(r);
   showTab("sess");
@@ -519,7 +518,7 @@ function updateSlashMenu(textarea) {
   if (!menu || !textarea) return;
   const val = String(textarea.value || '');
   if (!val.startsWith('/') || val.includes(' ') || val.includes('\n')) {
-    if (typeof ChatPro !== 'undefined' && ChatPro.updateAtMenu && ChatPro.updateAtMenu(textarea, menu)) return;
+    if (typeof AntigravityStudio === 'undefined' && typeof ChatPro !== 'undefined' && ChatPro.updateAtMenu && ChatPro.updateAtMenu(textarea, menu)) return;
     menu.style.display = 'none'; return;
   }
   if (typeof ChatUX !== 'undefined' && ChatUX.renderSlashMenu) {
@@ -750,6 +749,7 @@ async function importExternalSkill() {
 // ---------- εκκίνηση ----------
 async function init() {
   const s = await api("/api/status");
+  lastSeq = s.last_seq;  // /api/status το δίνει πάντα· όχι replay παλιών γεγονότων (αρχεία/μηνύματα άλλων συνεδριών) μετά από άνοιγμα
   document.getElementById("ver").textContent = "v" + (s.version || "");
   // modes
   const pr = await api('/api/providers');

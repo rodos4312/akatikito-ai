@@ -81,8 +81,12 @@ async function copyText(text) {
 
 function toggleFiles(open) {
   const panel = document.getElementById('files-panel');
-  panel.hidden = typeof open === 'boolean' ? !open : !panel.hidden;
-  document.getElementById('files-toggle').ariaExpanded = String(!panel.hidden);
+  if (!panel) return;
+  const show = typeof open === 'boolean' ? open : panel.classList.contains('collapsed');
+  panel.classList.toggle('collapsed', !show);
+  for (const child of panel.children) if (!child.classList.contains('files-heading')) child.hidden = !show;
+  const legacy = document.getElementById('files-toggle'); if (legacy) legacy.ariaExpanded = String(show);
+  window.IconBar?.sync?.();
 }
 
 function clearFileView() {
@@ -100,7 +104,8 @@ function renderFileList(files) {
   if (signature === filesSignature) return;
   filesSignature = signature;
   const list = document.getElementById('file-list'); list.replaceChildren();
-  document.getElementById('files-count').textContent = String(rows.length);
+  const countEl = document.getElementById('files-count');
+  if (countEl) countEl.textContent = String(rows.length);
   if (!rows.length) {
     const hint = document.createElement('span'); hint.className = 'hint';
     hint.textContent = i18nText('empty_files', 'Άνοιξε ένα αρχείο. Εδώ εμφανίζονται και οι επιτυχημένες αλλαγές του agent.');
@@ -686,7 +691,7 @@ function streamEvent(kind, data) {
     clearStream();
     const node = document.createElement("div"); node.className = "stream-preview";
     const label = document.createElement("div"); label.className = "hint";
-    label.textContent = "🧠 Σκέφτεται… " + (data.model || "");
+    label.textContent = "Ανάλυση… " + (data.model || "");
     const reasoningBody = document.createElement("div"); reasoningBody.className = "stream-reasoning";
     const body = document.createElement("div"); body.style.whiteSpace = "pre-wrap";
     node.append(label, reasoningBody, body); chat.appendChild(node);
@@ -696,7 +701,7 @@ function streamEvent(kind, data) {
       liveStream.reasoning += data.text || "";
       liveStream.reasoningBody.textContent = liveStream.reasoning;
       liveStream.reasoningBody.scrollTop = liveStream.reasoningBody.scrollHeight;
-      if (!liveStream.text) liveStream.label.textContent = "🧠 Σκέφτεται… " + liveStream.model;
+      if (!liveStream.text) liveStream.label.textContent = "Ανάλυση… " + liveStream.model;
     } else if (kind === "stream_delta") {
       liveStream.text += data.text || "";
       if (liveStream.reasoning && !liveStream.reasoningCollapsed && liveStream.reasoningBody) {
@@ -710,10 +715,10 @@ function streamEvent(kind, data) {
       } else {
         liveStream.body.textContent = liveStream.text;
       }
-      liveStream.label.textContent = "✍️ Γράφει… " + liveStream.model;
+      liveStream.label.textContent = "Σύνταξη… " + liveStream.model;
     } else if (kind === "stream_end") {
       liveStream.status = data.status;
-      if (data.status === "tools") { clearStream(); return; }
+      if (data.status === "tools") { (window.PlanGate ? PlanGate.keepStream : clearStream)(liveStream); return; }
       liveStream.label.textContent = data.status === "error" ? "Η απάντηση διακόπηκε — ατελές κείμενο"
         : data.status === "stopped" ? "Σταμάτησε — ατελές κείμενο" : "Η απάντηση ολοκληρώνεται…";
     }
@@ -733,8 +738,8 @@ function syncStream(state) {
   } else {
     liveStream.body.textContent = liveStream.text;
   }
-  if (liveStream.text) liveStream.label.textContent = "✍️ Γράφει… " + (liveStream.model || "");
-  else if (liveStream.reasoning) liveStream.label.textContent = "🧠 Σκέφτεται… " + (liveStream.model || "");
+  if (liveStream.text) liveStream.label.textContent = "Σύνταξη… " + (liveStream.model || "");
+  else if (liveStream.reasoning) liveStream.label.textContent = "Ανάλυση… " + (liveStream.model || "");
   if (state.status !== "active") streamEvent("stream_end", {stream_id:state.id, status:state.status});
   scrollChatIfPinned(pin);
 }
@@ -763,15 +768,13 @@ function addMsg(role, text, model = "", provider = "", usage = null) {
       div.prepend(label);
     }
     const b = document.createElement("button");
-    b.className = "btn";
-    b.textContent = "📄 Αντιγραφή";
-    b.style.cssText = "width:auto;padding:2px 8px;font-size:11px;margin-top:6px;opacity:.75";
+    b.className = "btn msg-act-btn";
+    b.textContent = "Αντιγραφή";
     b.onclick = () => copyText(text);
     div.appendChild(b);
     const spk = document.createElement("button");
-    spk.className = "btn";
-    spk.textContent = "🔊 Ακρόαση";
-    spk.style.cssText = "width:auto;padding:2px 8px;font-size:11px;margin:6px 0 0 6px;opacity:.75";
+    spk.className = "btn msg-act-btn";
+    spk.textContent = "Ακρόαση";
     spk.onclick = () => speakAnswer(text, spk);
     div.appendChild(spk);
     if (usage && ((usage.prompt_tokens || 0) + (usage.completion_tokens || 0) > 0)) {
@@ -781,9 +784,8 @@ function addMsg(role, text, model = "", provider = "", usage = null) {
       if (typeof usage.cost_usd === 'number') parts.push('$' + usage.cost_usd.toFixed(4));
       else if (typeof usage.cost_eur === 'number') parts.push(usage.cost_eur.toFixed(4).replace('.', ',') + ' €');
       const badge = document.createElement('span');
-      badge.className = 'hint';
-      badge.style.cssText = 'margin-left:8px;font-size:11px;opacity:.8';
-      badge.textContent = '⚡ ' + parts.join(' · ');
+      badge.className = 'hint msg-usage-meta';
+      badge.textContent = parts.join(' · ');
       div.appendChild(badge);
     }
   }

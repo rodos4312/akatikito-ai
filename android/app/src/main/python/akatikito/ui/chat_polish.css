@@ -1,0 +1,104 @@
+/* ---------------------------------------------------------------------------
+   Μηχανή UI, Φάση 3α: χώρος συνομιλίας.
+   Ίδια κλίμακα με το πάνελ: κείμενο 12.5/13.5, κουμπιά 28px, ακτίνες 10/12.
+   Μόνο οπτικές ιδιότητες — καμία αλλαγή σε δομή ή ids.
+   --------------------------------------------------------------------------- */
+
+#chat { gap: 12px; padding-top: 20px; }
+
+/* Μηνύματα */
+.msg { font-size: 14px; line-height: 1.62; }
+.msg.user {
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  font-weight: 500;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+.msg.assistant { padding: 6px 2px 16px; }
+.msg.assistant > .model-label { font-size: 11px; letter-spacing: 0.02em; color: var(--dim); }
+
+/* Κείμενο απάντησης */
+.msg .prose p { margin: 0 0 10px; }
+.msg .prose p:last-child { margin-bottom: 0; }
+.msg .prose ul, .msg .prose ol { margin: 0 0 10px; padding-left: 20px; }
+.msg .prose li { margin: 3px 0; }
+.msg .prose code {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 12.5px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px 5px;
+}
+.msg .prose pre {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  padding: 10px 12px;
+  overflow: auto;
+}
+.msg .prose blockquote {
+  border-left: 2px solid var(--border);
+  margin: 0 0 10px;
+  padding: 2px 0 2px 12px;
+  color: var(--dim);
+}
+.msg .prose table { border-collapse: collapse; font-size: 12.5px; }
+.msg .prose th, .msg .prose td { border: 1px solid var(--border); padding: 5px 9px; text-align: left; }
+.msg .prose th { background: var(--panel2); font-weight: 600; }
+
+/* Βήματα εργαλείων: πιο ήσυχα, ίδια γραμμή βάσης */
+.trail-row { font-size: 12px; line-height: 1.5; padding: 2px 0; border-radius: var(--radius-sm); }
+.trail-row:hover { background: var(--panel-hover); }
+.trail-title, .trail-head { font-size: 12px; }
+.trail-out {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 8px 10px;
+}
+
+/* Κάρτες αρχείων και «Έτοιμο» */
+.file-card {
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.file-card:hover { border-color: var(--accent); background: var(--panel-hover); }
+.file-card-name { font-size: 12.5px; font-weight: 600; }
+.file-card-sub { font-size: 11px; color: var(--dim); }
+.file-card-btns button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.ready-card { border-radius: var(--radius-md); }
+.ready-head { font-size: 13px; font-weight: 600; }
+.ready-actions .btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.file-cards-summary { font-size: 12px; color: var(--dim); }
+
+/* Κουμπιά μέσα στη συνομιλία (Αλλαγές / Αναίρεση κ.λπ.) */
+.msg.assistant > .btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

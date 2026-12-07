@@ -97,7 +97,7 @@ class StreamReply:
         content = ''
         reasoning_chunk = ''
         for choice in value(chunk, 'choices', []) or []:
-            if (value(choice, 'index', 0) or 0) != 0:
+            if value(choice, 'index', 0) != 0:
                 continue
             delta = value(choice, 'delta') or {}
             part = value(delta, 'content')
@@ -117,10 +117,8 @@ class StreamReply:
             details = value(delta, 'reasoning_details', extra.get('reasoning_details'))
             if isinstance(details, list):
                 self._details(details)
-            for pos, part_call in enumerate(value(delta, 'tool_calls', []) or []):
+            for part_call in value(delta, 'tool_calls', []) or []:
                 index = value(part_call, 'index')
-                if index is None:
-                    index = pos
                 if type(index) is not int or index < 0:
                     raise StreamAssemblyError('Λείπει έγκυρο index στην εντολή εργαλείου.')
                 call = self.calls.setdefault(index, {'id': '', 'name': '', 'arguments': ''})
@@ -146,11 +144,6 @@ class StreamReply:
     def _details(self, fragments):
         # Assemble indexed string fragments verbatim; preserve all other opaque fields.
         for raw in fragments:
-            if not isinstance(raw, dict):
-                if hasattr(raw, 'model_dump') and callable(raw.model_dump):
-                    raw = raw.model_dump()
-                elif hasattr(raw, '__dict__'):
-                    raw = dict(vars(raw))
             if not isinstance(raw, dict):
                 raise StreamAssemblyError('Μη έγκυρα reasoning_details.')
             item = copy.deepcopy(raw)

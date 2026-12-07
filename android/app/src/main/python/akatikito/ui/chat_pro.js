@@ -67,7 +67,7 @@
     const clean = body.trimEnd();
     const snippets = Array.isArray(root.codeSnippets) ? root.codeSnippets : null;
     const idx = snippets ? snippets.push(clean) - 1 : -1;
-    const btn = idx >= 0 ? `<button onclick="copyCodeBlock(${idx})">📋 Αντιγραφή</button>` : '';
+    const btn = idx >= 0 ? `<button onclick="copyCodeBlock(${idx})">Αντιγραφή</button>` : '';
     return `<div class="code-block"><div class="code-head"><span>${escHtml(lang || 'code')}</span>${btn}</div><pre><code>${highlightCode(clean, lang)}</code></pre></div>`;
   }
 
@@ -175,16 +175,14 @@
     const elapsedEl = document.createElement('span');
     metaEl.append(stepEl, tokEl, elapsedEl);
     head.append(chev, spinEl, titleEl, metaEl);
-    head.onclick = () => {
-      const collapsed = box.classList.toggle('collapsed');
-      chev.textContent = collapsed ? '▸' : '▾';
-    };
+    head.onclick = () => { chev.textContent = box.classList.toggle('collapsed') ? '▸' : '▾'; };
     const body = document.createElement('div'); body.className = 'trail-body';
+    box.classList.add('collapsed'); chev.textContent = '▸';
     const rail = document.createElement('div'); rail.className = 'trail-rail';
     body.appendChild(rail);
     box.append(head, body);
     const statusEl = chatEl.querySelector?.('.status');
-    if (statusEl && typeof chatEl.insertBefore === 'function') chatEl.insertBefore(box, statusEl);
+    if (statusEl && statusEl.parentNode === chatEl && typeof chatEl.insertBefore === 'function') chatEl.insertBefore(box, statusEl);
     else chatEl.appendChild(box);
     activeTrail = {
       root: box, body, rail, spinEl, titleEl, stepEl, tokEl, elapsedEl, chev,
@@ -199,9 +197,9 @@
     bar.className = 'trail-actions';
     const target = String(data.path || '');
     const defs = [
-      ['📄 ' + target, () => root.openProjectFile?.(target)],
-      ['📂 Windows', () => root.openFileInOs?.(target, false)],
-      ['📁 Φάκελος', () => root.openFileInOs?.(target, true)],
+      [target, () => root.openProjectFile?.(target)],
+      ['Windows', () => root.openFileInOs?.(target, false)],
+      ['Φάκελος', () => root.openFileInOs?.(target, true)],
     ];
     for (const [label, fn] of defs) {
       const btn = document.createElement('button');
@@ -275,16 +273,16 @@
       const approx = Math.max(1, Math.round(txt.length / 4));
       const row = document.createElement('div'); row.className = 'trail-row trail-thinking';
       const det = document.createElement('details'); det.className = 'trail-details';
-      const sum = document.createElement('summary'); sum.textContent = `🧠 Σκέψη μοντέλου (~${approx} tok)`;
+      const sum = document.createElement('summary'); sum.textContent = `Σκέψη μοντέλου (~${approx} tok)`;
       const out = document.createElement('div'); out.className = 'trail-out'; out.textContent = txt;
       det.append(sum, out); row.appendChild(det); trail.rail.appendChild(row);
     } else if (kind === 'tool_call') {
       trail.toolCount++;
-      trail.titleEl.textContent = `Ενέργειες (${trail.toolCount})`;
+      trail.titleEl.textContent = `Εκτέλεση · ${trail.toolCount} ${trail.toolCount === 1 ? 'βήμα' : 'βήματα'}`;
       const label = typeof root.friendlyToolCall === 'function' ? root.friendlyToolCall(data.name, data.arguments) : escHtml(data.name);
       trail.lastToolRow = addTrailRow(trail, 'running', '●', label);
     } else if (kind === 'thinking') {
-      addTrailRow(trail, '', '💭', escHtml(data?.text || ''));
+      addTrailRow(trail, '', '◈', escHtml(data?.text || ''));
     } else if (kind === 'verify') {
       const ok = !!data?.ok;
       if (!ok) trail.hasError = true;
@@ -295,21 +293,43 @@
       }
     } else if (kind === 'repair') {
       const lbl = { investigate: 'Εντοπισμός αιτίας', diagnosis: 'Διάγνωση', passed: 'Επαληθεύτηκε η διόρθωση' }[data?.phase] || 'Διόρθωση';
-      addTrailRow(trail, '', '🛠', `<b>${escHtml(lbl)}</b> — ${escHtml(data?.text || '')}`);
+      addTrailRow(trail, '', '◈', `<b>${escHtml(lbl)}</b> — ${escHtml(data?.text || '')}`);
     } else if (kind === 'compacted') {
       const b = Math.round(Number(data?.before_chars || 0) / 100) / 10;
       const a = Math.round(Number(data?.after_chars || 0) / 100) / 10;
       const pct = Number(data?.saved_pct || 0);
-      addTrailRow(trail, 'ok', '🗜', `<b>Συμπίεση context</b> (${escHtml(data?.reason === 'auto' ? 'αυτόματη' : 'χειροκίνητη')}) · ${b}k → ${a}k chars (-${pct}%)`);
+      addTrailRow(trail, 'ok', '✓', `<b>Συμπίεση context</b> (${escHtml(data?.reason === 'auto' ? 'αυτόματη' : 'χειροκίνητη')}) · ${b}k → ${a}k chars (-${pct}%)`);
     } else if (kind === 'recovery') {
-      addTrailRow(trail, 'ok', '🩺', `<b>Αυτόματη ανάκαμψη</b> — ${escHtml(data?.text || '')}`);
+      addTrailRow(trail, 'ok', '✓', `<b>Αυτόματη ανάκαμψη</b> — ${escHtml(data?.text || '')}`);
     } else {
       const msg = kind === 'stopped' ? 'Σταμάτησα όπως ζήτησες'
-        : kind === 'limit' ? 'Έφτασα το όριο βημάτων'
+        : kind === 'limit' ? (data && data.reason === 'time_budget'
+            ? 'Έφτασα το χρονικό όριο' + (Number(data.elapsed_s) > 0 ? ` (${Math.round(Number(data.elapsed_s) / 60)} λεπτά)` : '')
+            : 'Έφτασα το όριο βημάτων')
         : kind === 'give_up' ? `Ο έλεγχος απέτυχε ${data?.attempts || ''} φορές`
         : escHtml(data?.text || kind);
       trail.hasError = kind !== 'stopped';
-      addTrailRow(trail, kind === 'stopped' ? '' : 'bad', kind === 'stopped' ? '⏹' : '⚠', msg);
+      const row = addTrailRow(trail, kind === 'stopped' ? '' : 'bad', kind === 'stopped' ? '⏹' : '⚠', msg);
+      // Όριο χρόνου: δεν χάθηκε η δουλειά — δίνουμε ένα κλικ για συνέχεια από εκεί που έμεινε.
+      if (kind === 'limit' && data && data.reason === 'time_budget' && row) {
+        const resume = document.createElement('button');
+        resume.type = 'button';
+        resume.className = 'btn';
+        resume.textContent = '▶ Συνέχισε από εκεί που έμεινε';
+        resume.onclick = () => {
+          const prompt = document.getElementById('prompt');
+          if (!prompt) return;
+          prompt.value = 'Συνέχισε την ίδια εργασία από το σημείο που έμεινε. Μην ξαναγράψεις αρχεία που υπάρχουν ήδη· ολοκλήρωσε ό,τι λείπει και τρέξε τον έλεγχο.';
+          root.grow?.(prompt);
+          resume.disabled = true;
+          root.send?.() || document.getElementById('sendbtn')?.click();
+        };
+        row.appendChild(resume);
+      }
+    }
+    if (trail && trail.hasError && trail.root && trail.root.classList) {
+      trail.root.classList.remove('collapsed');
+      if (trail.chev) trail.chev.textContent = '▾';
     }
     if (trail.body && typeof trail.body.scrollHeight === 'number') {
       trail.body.scrollTop = trail.body.scrollHeight;
@@ -363,36 +383,50 @@
     }
   }
 
+  // Οι κάρτες σχεδίου/υπο-εργασιών φεύγουν όταν τελειώσει η δουλειά· το × τις κλείνει μέχρι να αλλάξουν.
+  const dockDismissed = {};
+  function dockHidden(kind, rows, busy) {
+    if (!rows.length || dockDismissed[kind] === JSON.stringify(rows)) return true;
+    const finished = kind === 'todos' ? rows.every((r) => r.status === 'done' || r.status === 'completed')
+      : !rows.some((r) => r.status === 'running');
+    return !busy && finished;
+  }
+  function dockCloseButton(kind, rows, rerender) {
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'pro-dock-close'; x.textContent = '×'; x.title = 'Κλείσιμο';
+    x.onclick = (e) => { e.stopPropagation(); dockDismissed[kind] = JSON.stringify(rows); rerender(); };
+    return x;
+  }
+
   let todoCollapsed = false;
   let todoSig = '';
-  function renderTodos(todos) {
+  function renderTodos(todos, busy) {
     const panel = document.getElementById('task-panel');
     if (!panel) return;
     const rows = Array.isArray(todos) ? todos : [];
-    const sig = JSON.stringify([rows, todoCollapsed]);
+    const sig = JSON.stringify([rows, todoCollapsed, Boolean(busy), dockDismissed.todos || '']);
     if (sig === todoSig && panel.querySelector?.('.pro-dock-card')) return;
     todoSig = sig;
     panel.replaceChildren();
-    if (!rows.length) return;
+    if (dockHidden('todos', rows, busy)) return;
     const done = rows.filter((r) => r.status === 'done' || r.status === 'completed').length;
     const pct = Math.round((done * 100) / rows.length);
     const card = document.createElement('div');
     card.className = 'pro-dock-card' + (todoCollapsed ? ' collapsed' : '');
     const head = document.createElement('div'); head.className = 'pro-dock-head';
     const chev = document.createElement('span'); chev.className = 'trail-chev'; chev.textContent = todoCollapsed ? '▸' : '▾';
-    const ttl = document.createElement('span'); ttl.textContent = `Σχέδιο εργασίας (${done}/${rows.length})`;
+    const ttl = document.createElement('span'); ttl.textContent = `Σχέδιο εργασίας (${done}/${rows.length})${busy ? '' : ' · σταμάτησε'}`;
     const meta = document.createElement('span'); meta.className = 'pro-dock-meta'; meta.textContent = `${pct}%`;
-    head.append(chev, ttl, meta);
-    head.onclick = () => { todoCollapsed = !todoCollapsed; todoSig = ''; renderTodos(rows); };
+    head.append(chev, ttl, meta, dockCloseButton('todos', rows, () => { todoSig = ''; renderTodos(rows, busy); }));
+    head.onclick = () => { todoCollapsed = !todoCollapsed; todoSig = ''; renderTodos(rows, busy); };
     const track = document.createElement('div'); track.className = 'pro-progress-track';
-    const fill = document.createElement('div'); fill.className = 'pro-progress-fill'; fill.style.width = `${pct}%`;
-    track.appendChild(fill);
+    const fill = document.createElement('div'); fill.className = 'pro-progress-fill'; fill.style.width = `${pct}%`; track.appendChild(fill);
     const body = document.createElement('div'); body.className = 'pro-dock-body';
     for (const r of rows) {
       const st = r.status === 'done' || r.status === 'completed' ? 'done' : r.status === 'in_progress' ? 'active' : 'pending';
-      const item = document.createElement('div'); item.className = 'todo-row ' + st;
+      const shown = st === 'active' && !busy ? 'paused' : st; // idle agent: ⏸ «σταμάτησε εδώ», όχι ◉ που μοιάζει ενεργό
+      const item = document.createElement('div'); item.className = 'todo-row ' + shown;
       const ico = document.createElement('span'); ico.className = 'todo-ico';
-      ico.textContent = st === 'done' ? '✓' : st === 'active' ? '◉' : '○';
+      ico.textContent = { done: '✓', active: '◉', paused: '⏸', pending: '○' }[shown];
       const txt = document.createElement('span'); txt.textContent = String(r.text || '');
       item.append(ico, txt); body.appendChild(item);
     }
@@ -401,18 +435,19 @@
   }
 
   let subSig = '';
-  function renderSubtasks(subtasks) {
+  function renderSubtasks(subtasks, busy) {
     const panel = document.getElementById('subtask-panel');
     if (!panel) return;
     const rows = Array.isArray(subtasks) ? subtasks : [];
-    const sig = JSON.stringify(rows);
+    const sig = JSON.stringify([rows, Boolean(busy), dockDismissed.subtasks || '']);
     if (sig === subSig && panel.querySelector?.('.pro-dock-card')) return;
     subSig = sig;
     panel.replaceChildren();
-    if (!rows.length) return;
+    if (dockHidden('subtasks', rows, busy)) return;
     const card = document.createElement('div'); card.className = 'pro-dock-card';
     const head = document.createElement('div'); head.className = 'pro-dock-head';
-    head.textContent = `🤖 Υπο-εργασίες (${rows.length})`;
+    head.textContent = `Παράλληλοι workers (${rows.length})`;
+    head.appendChild(dockCloseButton('subtasks', rows, () => { subSig = ''; renderSubtasks(rows, busy); }));
     const body = document.createElement('div'); body.className = 'pro-dock-body';
     const rail = document.createElement('div'); rail.className = 'trail-rail';
     for (const r of rows) {
@@ -423,13 +458,17 @@
       const tokStr = tok > 0 ? ` · ${tok >= 1000 ? (tok / 1000).toFixed(1) + 'k' : tok} tok` : '';
       const liveStr = st === 'running' && r.active_tool ? ` · ${r.active_tool}` : '';
       const secStr = Number(r.elapsed_s) > 0 ? ` · ${Math.round(r.elapsed_s)}s` : '';
-      const rolePrefix = r.role === 'recon' ? '🔍 ' : r.role === 'worker' ? '⚡ ' : '';
+      const rolePrefix = r.role === 'recon' ? '[RECON] ' : r.role === 'worker' ? '[WORKER] ' : '';
       const modelTag = r.model ? `[${r.model}] ` : '';
       const synStr = r.syntax_ok === false ? ' · ⚠ syntax' : '';
       const row = document.createElement('div'); row.className = 'trail-row';
       const line = document.createElement('div'); line.className = 'trail-line';
       const dot = document.createElement('span'); dot.className = 'trail-dot ' + dotCls; dot.textContent = dotTxt;
-      const txt = document.createElement('span'); txt.textContent = `${rolePrefix}${modelTag}${r.task || ''} (${st}${liveStr}${secStr}${tokStr}${synStr})`;
+      // Μόνο η πρώτη γραμμή της εντολής (π.χ. «Independent Code Review…»)· όλο το κείμενο/diff στο tooltip.
+      const full = String(r.task || ''); const first = full.split(/\r?\n/)[0];
+      const shortTask = first.length > 110 ? first.slice(0, 109) + '…' : first;
+      const txt = document.createElement('span'); txt.textContent = `${rolePrefix}${modelTag}${shortTask} (${st}${liveStr}${secStr}${tokStr}${synStr})`;
+      txt.title = full.slice(0, 2000);
       line.append(dot, txt); row.appendChild(line); rail.appendChild(row);
     }
     body.appendChild(rail); card.append(head, body); panel.appendChild(card);
@@ -447,13 +486,15 @@
       const f = document.createElement('span'); f.className = 'ctx-fill'; f.id = 'ctx-fill';
       const lbl = document.createElement('span'); lbl.id = 'ctx-lbl';
       b.appendChild(f); gauge.append(b, lbl);
-      if (typeof bar.insertBefore === 'function') bar.insertBefore(gauge, busy.nextSibling || null);
+      const refG = busy.parentNode === bar ? (busy.nextSibling || null) : null;
+      if (refG && typeof bar.insertBefore === 'function') bar.insertBefore(gauge, refG);
       else bar.appendChild(gauge);
     }
     let autoBtn = document.getElementById('auto-pill');
     if (!autoBtn) {
       autoBtn = document.createElement('button'); autoBtn.id = 'auto-pill'; autoBtn.type = 'button'; autoBtn.className = 'auto-pill';
-      if (typeof bar.insertBefore === 'function') bar.insertBefore(autoBtn, gauge.nextSibling || null);
+      const refA = gauge.parentNode === bar ? (gauge.nextSibling || null) : null;
+      if (refA && typeof bar.insertBefore === 'function') bar.insertBefore(autoBtn, refA);
       else bar.appendChild(autoBtn);
     }
     return { gauge, autoBtn };
@@ -512,8 +553,8 @@
 
   function syncStatus(s) {
     if (!s || typeof s !== 'object') return;
-    renderTodos(s.todos);
-    renderSubtasks(s.subtasks);
+    renderTodos(s.todos, s.busy);
+    renderSubtasks(s.subtasks, s.busy);
     syncTopbarControls(s);
     syncMessageQueue(s);
   }
@@ -615,18 +656,19 @@
     let dock = document.getElementById('queue-dock');
     if (!dock && ws && bar) {
       dock = document.createElement('div'); dock.id = 'queue-dock';
-      if (typeof ws.insertBefore === 'function') ws.insertBefore(dock, bar);
+      if (bar.parentNode === ws && typeof ws.insertBefore === 'function') ws.insertBefore(dock, bar);
       else ws.appendChild(dock);
     }
     let btn = document.getElementById('queue-btn');
     const sendBtn = document.getElementById('sendbtn');
     if (!btn && bar) {
       btn = document.createElement('button'); btn.id = 'queue-btn'; btn.type = 'button';
-      btn.className = 'btn'; btn.textContent = '⏳ Ουρά';
+      btn.className = 'btn'; btn.textContent = 'Ουρά';
       btn.title = 'Πρόσθεσε το μήνυμα στην ουρά για εκτέλεση μόλις τελειώσει η τρέχουσα εργασία';
       btn.onclick = () => enqueueFromPrompt();
-      if (sendBtn && typeof bar.insertBefore === 'function') bar.insertBefore(btn, sendBtn);
-      else bar.appendChild(btn);
+      const host = (sendBtn && sendBtn.parentNode) || bar;
+      if (sendBtn && sendBtn.parentNode === host && typeof host.insertBefore === 'function') host.insertBefore(btn, sendBtn);
+      else host.appendChild(btn);
     }
     return { dock, btn };
   }
@@ -703,7 +745,8 @@
 
   function syncMessageQueue(s) {
     const { btn } = ensureQueueElements();
-    if (btn) btn.style.display = s.busy ? 'inline-flex' : 'none';
+    const hasModernQueue = Boolean(typeof document !== 'undefined' && document.getElementById('queuebtn'));
+    if (btn) btn.style.display = (s.busy && !hasModernQueue) ? 'inline-flex' : 'none';
     const ctxKey = `${s.project || ''}|${s.session_id || ''}`;
     if (queueContext && ctxKey !== queueContext && queuedMsgs.length) {
       queuedMsgs = []; queuePaused = false; renderQueueDock();
@@ -721,43 +764,7 @@
   }
 
   function attachTurnFileCards(msgEl) {
-    if (!msgEl || !pendingTurnFiles.length) return;
-    const files = pendingTurnFiles.splice(0, pendingTurnFiles.length);
-    const row = document.createElement('div');
-    row.className = 'file-cards-row';
-    for (const item of files) {
-      const card = document.createElement('div');
-      card.className = 'file-card';
-      const badge = document.createElement('span');
-      badge.className = 'attach-badge';
-      badge.textContent = _fileExtBadge(item.path);
-      const info = document.createElement('div');
-      info.className = 'file-card-info';
-      const nm = document.createElement('span');
-      nm.className = 'file-card-name';
-      nm.textContent = item.path;
-      const sub = document.createElement('span');
-      sub.className = 'file-card-sub';
-      sub.textContent = item.action || 'αρχείο';
-      info.append(nm, sub);
-      const btns = document.createElement('div');
-      btns.className = 'file-card-btns';
-      const defs = [
-        ['👁 Προεπισκόπηση', () => root.openProjectFile?.(item.path)],
-        ['↗ Άνοιγμα', () => root.openFileInOs?.(item.path, false)],
-        ['📁 Φάκελος', () => root.openFileInOs?.(item.path, true)],
-      ];
-      for (const [label, fn] of defs) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = label;
-        b.onclick = fn;
-        btns.appendChild(b);
-      }
-      card.append(badge, info, btns);
-      row.appendChild(card);
-    }
-    msgEl.appendChild(row);
+    root.FileCards?.attach(msgEl, { files: pendingTurnFiles.splice(0, pendingTurnFiles.length), extBadge: _fileExtBadge, root });
   }
 
   root.ChatPro = {

@@ -202,6 +202,8 @@ def _parse_anthropic_response(data: dict[str, Any], on_delta, on_reasoning) -> t
     _emit_chunks(text_parts, think_parts, on_delta, on_reasoning)
     raw_u = data.get("usage") or {}
     reply: dict[str, Any] = {"content": "".join(text_parts), "tool_calls": calls, "reasoning": "\n".join(think_parts)}
+    if think_parts:
+        reply["reasoning_content"] = "\n".join(think_parts)
     if sig:
         reply["thinking_signature"] = sig
     usage = {
@@ -250,12 +252,24 @@ def _to_gemini_parts(content: Any) -> list[dict[str, Any]]:
 
 
 def _gemini_assistant_parts(msg: dict[str, Any], call_names: dict[str, str]) -> list[dict[str, Any]]:
-    parts = _to_gemini_parts(msg.get("content"))
-    for tc in msg.get("tool_calls") or []:
+    parts: list[dict[str, Any]] = []
+    sigs = msg.get("thought_signatures") if isinstance(msg.get("thought_signatures"), dict) else {}
+    rc = msg.get("reasoning_content")
+    if isinstance(rc, str) and rc.strip():
+        t_part: dict[str, Any] = {"thought": True, "text": rc}
+        if sigs.get("thought"):
+            t_part["thoughtSignature"] = str(sigs["thought"])
+        parts.append(t_part)
+    parts.extend(_to_gemini_parts(msg.get("content")))
+    for idx, tc in enumerate(msg.get("tool_calls") or []):
         fn = tc.get("function") or {}
         name = str(fn.get("name") or "")
         call_names[str(tc.get("id") or "")] = name
-        parts.append({"functionCall": {"name": name, "args": _parse_args_dict(fn.get("arguments"))}})
+        fc_part: dict[str, Any] = {"functionCall": {"name": name, "args": _parse_args_dict(fn.get("arguments"))}}
+        call_sig = sigs.get(str(idx))
+        if call_sig:
+            fc_part["thoughtSignature"] = str(call_sig)
+        parts.append(fc_part)
     return parts
 
 
@@ -286,22 +300,47 @@ def _to_gemini_contents(messages: list[dict[str, Any]]) -> tuple[str, list[dict[
     return "\n\n".join(sys_parts), contents
 
 
+def _collect_gemini_part(
+    idx: int,
+    part: dict[str, Any],
+    text_parts: list[str],
+    think_parts: list[str],
+    calls: list[dict[str, Any]],
+    sigs: dict[str, str],
+) -> None:
+    psig = str(part.get("thoughtSignature") or "")
+    if part.get("thought") and part.get("text"):
+        think_parts.append(str(part["text"]))
+        if psig:
+            sigs["thought"] = psig
+    elif part.get("text"):
+        text_parts.append(str(part["text"]))
+    elif isinstance(part.get("functionCall"), dict):
+        fc = part["functionCall"]
+        if psig:
+            sigs[str(len(calls))] = psig
+        calls.append({
+            "id": f"gem_{idx}",
+            "name": str(fc.get("name") or ""),
+            "arguments": json.dumps(fc.get("args") or {}, ensure_ascii=False),
+        })
+
+
 def _parse_gemini_response(data: dict[str, Any], on_delta, on_reasoning) -> tuple[dict, dict]:
     cand = (data.get("candidates") or [{}])[0]
     text_parts, think_parts, calls = [], [], []
+    sigs: dict[str, str] = {}
     for idx, part in enumerate((cand.get("content") or {}).get("parts") or []):
-        if not isinstance(part, dict):
-            continue
-        if part.get("thought") and part.get("text"):
-            think_parts.append(str(part["text"]))
-        elif part.get("text"):
-            text_parts.append(str(part["text"]))
-        elif isinstance(part.get("functionCall"), dict):
-            fc = part["functionCall"]
-            calls.append({"id": f"gem_{idx}", "name": str(fc.get("name") or ""), "arguments": json.dumps(fc.get("args") or {}, ensure_ascii=False)})
+        if isinstance(part, dict):
+            _collect_gemini_part(idx, part, text_parts, think_parts, calls, sigs)
     _emit_chunks(text_parts, think_parts, on_delta, on_reasoning)
     meta = data.get("usageMetadata") or {}
-    return {"content": "".join(text_parts), "tool_calls": calls, "reasoning": "\n".join(think_parts)}, {
+    reply: dict[str, Any] = {"content": "".join(text_parts), "tool_calls": calls, "reasoning": "\n".join(think_parts)}
+    if think_parts:
+        reply["reasoning_content"] = "\n".join(think_parts)
+    if sigs:
+        reply["thought_signatures"] = sigs
+    return reply, {
         "prompt_tokens": int(meta.get("promptTokenCount") or 0),
         "completion_tokens": int(meta.get("candidatesTokenCount") or 0),
         "cache_hit_tokens": int(meta.get("cachedContentTokenCount") or 0),

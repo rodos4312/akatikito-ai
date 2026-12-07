@@ -495,7 +495,7 @@
     det.className = 'set-group';
     det.id = 'workspace-ctl-group';
     const sum = document.createElement('summary');
-    sum.textContent = '🎯 Τρόπος Εργασίας & Μοντέλο';
+    sum.textContent = 'Λειτουργία & Ρόλος';
     const body = document.createElement('div');
     body.className = 'set-body';
     const heading = firstCard.querySelector?.('h4');
@@ -542,26 +542,17 @@
     open.textContent = (source === 'desktop' ? '' : `[${source}] `) + (s.title || 'Συνομιλία');
     open.title = s.project ? `${s.title || ''}\n${s.project}` : (s.title || '');
     open.onclick = () => ctx.onOpen(s, source);
-    const pin = document.createElement('button');
-    pin.className = 'btn sess-act';
-    pin.textContent = s.pinned ? '📌' : '📍';
-    pin.title = s.pinned ? 'Ξεκαρφίτσωμα' : 'Καρφίτσωμα στην κορυφή';
-    pin.onclick = () => ctx.onPin(s);
-    const del = document.createElement('button');
-    del.className = 'btn del sess-act';
-    del.textContent = '🗑';
-    if (source !== 'desktop') {
-      del.disabled = true;
-      del.title = 'Νέα συνομιλία με /new στο κανάλι';
-    }
-    del.onclick = () => ctx.onDelete(s);
+    const more = (root.SessionMenu && root.SessionMenu.button)
+      ? root.SessionMenu.button(s, ctx)
+      : null;
     const statusDot = s.running
       ? Object.assign(document.createElement('span'), { className: 'sess-spin', title: 'Εκτελείται στο παρασκήνιο' })
       : s.unread
         ? Object.assign(document.createElement('span'), { className: 'sess-unread', title: 'Νέα απάντηση' })
         : null;
-    if (statusDot) row.append(open, statusDot, pin, del);
-    else row.append(open, pin, del);
+    if (statusDot) row.append(open, statusDot);
+    else row.append(open);
+    if (more) row.append(more);
     return row;
   }
 
@@ -575,7 +566,8 @@
     toggleBtn.className = 'proj-hdr-btn';
     const isCollapsed = collapsedProjects[key] === true;
     const icon = document.createElement('span');
-    icon.textContent = isCollapsed ? '▸ 📁' : '▾ 📁';
+    icon.className = 'proj-hdr-chev';
+    icon.textContent = isCollapsed ? '▸' : '▾';
     const name = document.createElement('span');
     name.className = 'proj-hdr-name';
     name.textContent = group.name;
@@ -615,6 +607,29 @@
     box.appendChild(wrap);
   }
 
+  function renderFlatSessions(box, sessions, ctx) {
+    if (root.SessionTabsUI && typeof root.SessionTabsUI.syncOpenTabs === 'function') {
+      root.SessionTabsUI.syncOpenTabs(ctx.currentSession || '', ctx.currentProject || '', sessions);
+    }
+    box.replaceChildren();
+    const pinned = sessions.filter((s) => s.pinned);
+    const regular = sessions.filter((s) => !s.pinned);
+    if (pinned.length) {
+      const ph = document.createElement('div');
+      ph.className = 'sess-sec-hdr';
+      ph.textContent = 'Καρφιτσωμένα';
+      box.appendChild(ph);
+      for (const s of pinned) box.appendChild(makeSessionRow(s, ctx));
+    }
+    if (regular.length) {
+      const ch = document.createElement('div');
+      ch.className = 'sess-sec-hdr';
+      ch.textContent = 'Συνομιλίες';
+      box.appendChild(ch);
+      for (const s of regular) box.appendChild(makeSessionRow(s, ctx));
+    }
+  }
+
   function renderGroupedSessions(box, sessions, ctx) {
     if (root.SessionTabsUI && typeof root.SessionTabsUI.syncOpenTabs === 'function') {
       root.SessionTabsUI.syncOpenTabs(ctx.currentSession || '', ctx.currentProject || '', sessions);
@@ -646,9 +661,60 @@
     for (const [key, grp] of ordered) renderProjectGroup(box, key, grp, ctx);
   }
 
+  function _applyPanelWidth(el, w) {
+    if (!el || !w) return;
+    el.style.width = `${w}px`;
+    el.style.minWidth = `${w}px`;
+  }
+
+  function _attachPanelResizer(panel, side, storeKey, minW, maxW) {
+    if (!panel || panel.querySelector(`.panel-resizer.${side}`)) return;
+    const saved = Number(root.localStorage?.getItem(storeKey) || 0);
+    if (saved >= minW && saved <= maxW && !panel.classList.contains('collapsed')) {
+      _applyPanelWidth(panel, saved);
+    }
+    const handle = document.createElement('div');
+    handle.className = `panel-resizer ${side}`;
+    handle.title = 'Σύρε για αλλαγή πλάτους (διπλό κλικ για επαναφορά)';
+    handle.addEventListener('dblclick', () => {
+      panel.style.width = '';
+      panel.style.minWidth = '';
+      try { root.localStorage?.removeItem(storeKey); } catch (_) { /* ignore */ }
+    });
+    handle.addEventListener('mousedown', (ev) => {
+      if (panel.classList.contains('collapsed')) return;
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startW = panel.getBoundingClientRect().width;
+      handle.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+      const onMove = (e) => {
+        const dx = side === 'right' ? (e.clientX - startX) : (startX - e.clientX);
+        const w = Math.max(minW, Math.min(maxW, Math.round(startW + dx)));
+        _applyPanelWidth(panel, w);
+        try { root.localStorage?.setItem(storeKey, String(w)); } catch (_) { /* ignore */ }
+      };
+      const onUp = () => {
+        handle.classList.remove('dragging');
+        document.body.style.userSelect = '';
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+    panel.appendChild(handle);
+  }
+
+  function initPanelResizers() {
+    _attachPanelResizer(byId('sidebar'), 'right', 'akatikito_sidebar_w', 220, 520);
+    _attachPanelResizer(byId('files-panel'), 'left', 'akatikito_files_w', 220, 580);
+  }
+
   function boot() {
     initNavIcons();
     organizeSidebarLayout();
+    initPanelResizers();
     selectSettingsPane(activeSettingsPane);
     bindGlobalShortcuts();
   }
@@ -676,6 +742,7 @@
     stopBackgroundService,
     openIssueReport,
     organizeSidebarLayout,
+    renderFlatSessions,
     renderGroupedSessions,
     isSidebarCollapsed: () => sidebarCollapsed,
     activeSettingsPane: () => activeSettingsPane,

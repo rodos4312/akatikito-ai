@@ -598,9 +598,11 @@
   const SLASH_GROUPS = [
     {
       id: 'context',
-      label: '💬 Συζήτηση & Context',
+      label: 'Συζήτηση & Context',
       items: [
         { name: 'compact', desc: 'Συμπίεση ιστορικού (εξοικονόμηση tokens)', instant: 'compact' },
+        { name: 'branch', desc: 'Κλωνοποίηση συνεδρίας σε νέο κλάδο (0 tokens)', instant: 'send' },
+        { name: 'export', desc: 'Αυτόνομη εξαγωγή συνομιλίας σε .html ή .md (0 tokens)', instant: 'send' },
         { name: 'context', desc: 'Αναλυτική κατανομή tokens στο context (0 tokens)', instant: 'send' },
         { name: 'usage', desc: 'Κόστος & χρήση: Σήμερα / 7 / 30 μέρες (0 tokens)', instant: 'send' },
         { name: 'pin', desc: 'Καρφίτσωμα αρχείου στο context (έως 3)', instant: '' },
@@ -610,8 +612,9 @@
     },
     {
       id: 'code',
-      label: '🛠️ Κώδικας & Git',
+      label: 'Κώδικας, Git & Ensemble',
       items: [
+        { name: 'moa', desc: 'Mixture-of-Agents (3 παράλληλοι φακοί ανάλυσης πριν την εκτέλεση)', instant: '' },
         { name: 'diff', desc: 'Αλλαγμένα αρχεία Git — status & diff (0 tokens)', instant: 'send' },
         { name: 'test', desc: 'Γρήγορη εκτέλεση tests του project (0 tokens)', instant: 'send' },
         { name: 'review', desc: 'Αυτόματο code review στις αλλαγές πριν το commit', instant: 'send' },
@@ -619,7 +622,7 @@
     },
     {
       id: 'skills',
-      label: '📘 Συνταγές (Skills)',
+      label: 'Συνταγές (Skills)',
       items: [
         { name: 'learn', desc: 'Αποθήκευση τρέχουσας διαδικασίας ως Skill', instant: '' },
       ],

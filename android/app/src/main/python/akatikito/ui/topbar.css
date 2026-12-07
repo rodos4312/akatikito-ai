@@ -1,0 +1,82 @@
+/* ---------------------------------------------------------------------------
+   Μηχανή UI, Φάση 3γ: πάνω μπάρα και καρτέλες.
+   Ύψη 26/36px, badges 22px, ενεργή καρτέλα με γραμμή accent.
+   --------------------------------------------------------------------------- */
+
+#topbar {
+  height: 44px;
+  padding: 0 var(--space-4);
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+#topbar .badge {
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  background: var(--panel2);
+  color: var(--dim);
+  border: 1px solid var(--border);
+}
+#topbar .badge.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+
+#topbar .btn, #topbar #ui-lang {
+  height: 26px;
+  width: auto;
+  padding: 0 9px;
+  font-size: 11.5px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+#topbar #ui-lang { padding: 0 6px; }
+
+.font-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel2);
+}
+.font-ctl .btn {
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  color: var(--dim);
+}
+.font-ctl .btn:hover { background: var(--panel-hover); color: var(--text); }
+.font-ctl #font-size-val { font-size: 11px; color: var(--dim); min-width: 34px; text-align: center; }
+
+/* Καρτέλες: καθαρή ενεργή κατάσταση */
+.tabs { gap: 1px; padding: var(--space-2); }
+.tabs button {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  position: relative;
+}
+.tabs button.active {
+  background: var(--panel-hover);
+  border-color: transparent;
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+body[data-theme="light"] .tabs button.active {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: transparent;
+  color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
