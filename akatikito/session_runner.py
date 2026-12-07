@@ -486,6 +486,11 @@ def send_chat_message(state: Any, text: str, attachments=None, submission_id: st
         if not text:
             return {"error": "Κενό μήνυμα."}
         from .attachments import Attachments
+        from .vision_detect import resolve_supports_vision
+        if not state.agent.config.supports_vision:
+            state.agent.config.supports_vision = resolve_supports_vision(
+                state.agent.config.base_url, state.agent.config.model, state.settings.vision_models
+            )
         try:
             attachment_blocks, attachment_names = Attachments(state.agent.ws).content(
                 attachments or [], state.agent.config.supports_vision

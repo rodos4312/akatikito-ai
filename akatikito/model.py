@@ -665,20 +665,26 @@ def _fetch_detailed(base_url: str, api_key: str, timeout: float) -> list[dict]:
 
 def _fetch_provider_models(base_url: str, api_key: str, timeout: float, nano: bool) -> list[dict]:
     from .model_limits import extract_item_limits
+    from .vision_detect import extract_item_vision
 
     if nano:
         raw = _fetch_detailed(base_url, api_key, timeout)
-        return [
-            {
+        out_nano: list[dict] = []
+        for item in raw:
+            if not item.get("id"):
+                continue
+            row = {
                 "id": str(item.get("id") or ""),
                 "included": bool((item.get("subscription") or {}).get("included")),
                 "available": item.get("available") is not False,
                 "context_length": extract_item_limits(item)[0],
                 "max_output_tokens": extract_item_limits(item)[1],
             }
-            for item in raw
-            if item.get("id")
-        ]
+            vis = extract_item_vision(item)
+            if vis is not None:
+                row["supports_vision"] = vis
+            out_nano.append(row)
+        return out_nano
     from openai import OpenAI
 
     client = OpenAI(base_url=base_url, api_key=api_key or "not-needed", timeout=timeout)
@@ -694,6 +700,9 @@ def _fetch_provider_models(base_url: str, api_key: str, timeout: float, nano: bo
             row["context_length"] = ctx_len
         if max_out:
             row["max_output_tokens"] = max_out
+        vis = extract_item_vision(item)
+        if vis is not None:
+            row["supports_vision"] = vis
         models.append(row)
     return models
 
@@ -726,12 +735,12 @@ def list_models(
         isinstance(entry, dict)
         and time.time() - float(entry.get("at") or 0) < _MODELS_TTL_SECONDS
         and bool(entry.get("detailed")) == nano
-        and entry.get("schema") == 3
+        and entry.get("schema") == 4
     )
     if force or not fresh:
         models = _fetch_provider_models(base_url, api_key, timeout, nano)
         if isinstance(cache, dict):
-            cache[key] = {"at": time.time(), "models": models, "detailed": nano, "schema": 3}
+            cache[key] = {"at": time.time(), "models": models, "detailed": nano, "schema": 4}
             cache_path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
         entry = cache[key]
 

@@ -75,7 +75,7 @@ def _endpoint_key(settings_obj: Any, base_url: str, fallback_key: str) -> str:
 
 
 def _match_candidate_endpoints(cfg: Any, settings_obj: Any, vision_ids: set[str]) -> tuple[str, str, str] | None:
-    from .api_security import endpoint_identity
+    from .vision_detect import resolve_supports_vision
 
     slots = (
         (cfg.smart_base_url or cfg.base_url, cfg.smart_model, cfg.smart_api_key, cfg.smart_base_url),
@@ -85,8 +85,7 @@ def _match_candidate_endpoints(cfg: Any, settings_obj: Any, vision_ids: set[str]
     for url, mod, explicit_key, slot_url in slots:
         if not mod or not url:
             continue
-        ident = f"{endpoint_identity(url)}|{mod}"
-        if vision_ids and ident not in vision_ids:
+        if not resolve_supports_vision(url, mod, vision_ids):
             continue
         raw_key = explicit_key or ("" if slot_url and slot_url != cfg.base_url else cfg.api_key)
         key = _endpoint_key(settings_obj, url, raw_key)
@@ -101,7 +100,7 @@ def _match_saved_vision_model(settings_obj: Any, vision_ids: set[str]) -> tuple[
 
     all_eps = list(PROVIDERS.values()) + list(getattr(settings_obj, "custom_endpoints", {}).values())
     for entry in vision_ids:
-        if "|" not in entry:
+        if "|" not in entry or str(entry).startswith("!"):
             continue
         ident_prefix, mod = entry.split("|", 1)
         for url in all_eps:
@@ -120,7 +119,9 @@ def _resolve_vision_endpoint(agent: Any) -> tuple[str, str, str] | None:
     settings_obj = getattr(getattr(agent, "ws", None), "advanced_settings", None)
     vision_ids = set(getattr(settings_obj, "vision_models", []) or [])
 
-    if getattr(cfg, "supports_vision", False) and getattr(cfg, "model", ""):
+    from .vision_detect import resolve_supports_vision
+
+    if (getattr(cfg, "supports_vision", False) or resolve_supports_vision(cfg.base_url, getattr(cfg, "model", ""), vision_ids)) and getattr(cfg, "model", ""):
         key = _endpoint_key(settings_obj, cfg.base_url, getattr(cfg, "api_key", ""))
         if key:
             return cfg.base_url, cfg.model, key
