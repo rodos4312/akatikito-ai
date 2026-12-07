@@ -194,7 +194,7 @@ for _name in ('architect','code','debug','assistant'):
     MODES[_name]['tools'] += ['use_skill','run_subtasks','git_status_diff','file_operation_history','propose_memory','propose_skill','patch_skill','tool_search']
 
 for _name in ('code','debug'):
-    MODES[_name]['tools'] += ['add_reminder','done_reminder','start_background_process','read_background_process','stop_background_process']
+    MODES[_name]['tools'] += ['add_reminder','done_reminder','start_background_process','read_background_process','stop_background_process','send_background_input']
 for _name in ('code','debug','assistant'):
     MODES[_name]['tools'] += ['create_word_document','create_excel_sheet','create_pdf_document','plan_file_operations','apply_file_operations','plan_file_undo','undo_file_operations','clarify_user']
 for _name in ('code', 'debug', 'assistant'):

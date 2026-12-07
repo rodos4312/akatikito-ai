@@ -13,6 +13,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -56,9 +57,12 @@ def check_version_consistency(root: Path = ROOT) -> list[str]:
 
 def check_agents_md_size(root: Path = ROOT, max_lines: int = AGENTS_MAX_LINES) -> list[str]:
     errors: list[str] = []
-    for path in sorted(root.rglob("AGENTS.md")):
-        if set(path.relative_to(root).parts) & SKIP_DIRS:
-            continue
+    found: list[Path] = []
+    for cur, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        if "AGENTS.md" in files:
+            found.append(Path(cur) / "AGENTS.md")
+    for path in sorted(found):
         lines = len(path.read_text(encoding="utf-8-sig", errors="replace").splitlines())
         if lines > max_lines:
             rel = path.relative_to(root).as_posix()

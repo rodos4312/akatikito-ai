@@ -23,6 +23,7 @@ CHILD_FORBIDDEN_TOOLS = frozenset({
     "start_background_process",
     "read_background_process",
     "stop_background_process",
+    "send_background_input",
 })
 
 FILES_ONLY_TOOLS = frozenset({

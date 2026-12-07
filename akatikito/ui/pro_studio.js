@@ -295,23 +295,31 @@
     }
   }
 
+  function activateWorkbenchView(tab, dock) {
+    if (tab === 'diff') renderDiffWorkbench();
+    else if (tab === 'preview') openWbPreviewPane();
+    else if (tab === 'agents') root.AntigravityStudio?.refreshAgents?.();
+    else if (dock) dock.style.flex = '';
+  }
+
   function applyWorkbenchTab(tab) {
     const panel = byId('files-panel');
     if (!panel) return;
     activeWbTab = tab;
-    for (const k of ['files', 'diff', 'preview']) {
+    for (const k of ['files', 'diff', 'preview', 'agents']) {
       byId('wb-tab-' + k)?.classList?.toggle('active', k === tab);
     }
     const diffPane = byId('wb-diff-pane');
+    const agentsPane = byId('wb-agents-pane');
     const dock = byId('page-dock');
+    const keepSet = new Set([diffPane, agentsPane, dock]);
     for (const child of Array.from(panel.children || [])) {
-      if (isWbCoreNode(child) || child === diffPane || child === dock) continue;
+      if (isWbCoreNode(child) || keepSet.has(child)) continue;
       toggleSingleWbChild(child, tab === 'files');
     }
     if (diffPane) diffPane.style.display = tab === 'diff' ? 'flex' : 'none';
-    if (tab === 'diff') renderDiffWorkbench();
-    else if (tab === 'preview') openWbPreviewPane();
-    else if (dock) dock.style.flex = '';
+    if (agentsPane) agentsPane.style.display = tab === 'agents' ? 'flex' : 'none';
+    activateWorkbenchView(tab, dock);
   }
 
   async function loadSingleFileDiff(relPath, outBox) {

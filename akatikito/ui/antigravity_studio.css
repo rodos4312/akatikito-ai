@@ -1,0 +1,331 @@
+/* ==========================================================================
+   Akatikito Gemini — Google Antigravity 2.0 UI Layer
+   Unified Sidebar Rail, Live Steps, Parallel Tool Accordions, @ Mentions,
+   Visual Preview Inspector & 4-Tab Auxiliary Pane (Files · Changes · Preview · Agents)
+   ========================================================================== */
+
+/* ---------- 1. Antigravity 2.0 Left Sidebar Architecture ---------- */
+#sidebar {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 10px !important;
+}
+
+/* Move the 8-tab grid to a sleek 2-column Antigravity Surface Switcher Footer */
+#sidebar > #logo-row {
+  order: 1;
+  padding-bottom: 4px;
+}
+#sidebar > #ag-sidebar-cta {
+  order: 2;
+}
+#sidebar > #view-sess {
+  order: 3;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+#sidebar > .tabs {
+  order: 4;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+#sidebar > .tabs > button {
+  font-size: 11.5px !important;
+  padding: 5px 7px !important;
+  border-radius: 7px !important;
+  text-align: left !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#sidebar > #ag-sidebar-foot {
+  order: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 0;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* Hide legacy Mode/Persona/Model dropdown card in sidebar (Composer popovers own them) */
+#view-sess > .menu-card:first-child {
+  display: none !important;
+}
+#ag-new-chat-btn {
+  width: 100%;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* ---------- 2. Topbar Live Focus Pill ---------- */
+#ag-focus-pill {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(79, 140, 255, 0.35);
+  background: rgba(79, 140, 255, 0.08);
+  color: var(--text);
+  font-size: 11.5px;
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ag-focus-pill.active {
+  display: inline-flex;
+}
+#ag-focus-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: pulse 1.1s infinite;
+}
+
+/* ---------- 3. Live Steps Card & Collapsed Tool Group Accordion ---------- */
+#ag-steps-card {
+  margin: 8px auto 0;
+  width: min(860px, calc(100% - 32px));
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+#ag-steps-head {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+#ag-steps-count {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--panel2);
+  color: var(--accent);
+  margin-right: 7px;
+}
+#ag-steps-body {
+  border-top: 1px solid var(--border);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.ag-step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ag-step-done {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.ag-tool-group {
+  margin: 6px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.ag-tool-group-btn {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  padding: 7px 11px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.ag-tool-group-btn:hover {
+  background: var(--panel2);
+}
+.ag-tool-group-body {
+  border-top: 1px solid var(--border);
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ag-tool-group.collapsed .ag-tool-group-body {
+  display: none;
+}
+
+/* ---------- 4. Composer @ Context Chips & Autocomplete Popover ---------- */
+#ag-context-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+}
+#ag-context-chips:empty {
+  display: none;
+}
+.ag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--accent);
+}
+.ag-chip button {
+  background: transparent;
+  border: 0;
+  color: var(--dim);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+}
+.ag-chip button:hover {
+  color: var(--text);
+}
+
+#ag-at-popover {
+  position: fixed;
+  z-index: 1300;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  width: min(380px, calc(100vw - 32px));
+  max-height: 260px;
+  overflow-y: auto;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.ag-at-item {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 6px 9px;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ag-at-item:hover,
+.ag-at-item.active {
+  background: var(--panel2);
+  border-color: var(--accent);
+}
+.ag-at-tok {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-at-desc {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* ---------- 5. 4th Auxiliary Tab: Agents, Worktrees & Live Terminal ---------- */
+#wb-agents-pane {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+.ag-aux-card {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.ag-aux-card.ready {
+  border-color: var(--accent);
+}
+.ag-aux-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ag-term-pre {
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ag-stdin-row {
+  display: flex;
+  gap: 5px;
+}
+.ag-stdin-row input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 4px 7px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+}
+#ag-inspect-btn.active {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: rgba(79, 140, 255, 0.14) !important;
+}

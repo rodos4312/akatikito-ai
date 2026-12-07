@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .antigravity_api import ANTIGRAVITY_POST_ROUTES
 from .api_security import MAX_BODY, request_allowed
 
 if TYPE_CHECKING:
@@ -479,9 +480,7 @@ POST_ROUTES = {
     "/api/files/undo-plan": lambda s, d: s.files_organize("undo_plan", d),
     "/api/files/undo": lambda s, d: s.files_organize("undo", d),
     "/api/files/history": lambda s, d: s.files_organize("history", d),
-    "/api/files/open": lambda s, d: s.open_file(
-        d.get("path", ""), d.get("offset", 0), d.get("version", ""), d.get("project"), d.get("session_id")
-    ),
+    "/api/files/open": lambda s, d: s.open_file(d.get("path", ""), d.get("offset", 0), d.get("version", ""), d.get("project"), d.get("session_id")),
     "/api/files/diff": lambda s, d: s.file_diff(d.get("path", ""), d.get("backup_id", "")),
     "/api/upgrade/start": lambda s, _d: s.start_upgrade(),
     "/api/upgrade/check": lambda s, _d: s.check_upgrade(),
@@ -498,6 +497,7 @@ POST_ROUTES = {
     "/api/diagnostics/preview": lambda s, _d: s.diagnostics_preview(),
     "/api/open-external": lambda s, d: s.open_external_page(d),
     "/api/goal": lambda s, d: __import__("akatikito.openai_api_bridge", fromlist=["handle_post_goal"]).handle_post_goal(s, d),
+    **ANTIGRAVITY_POST_ROUTES,
 }
 
 
@@ -544,6 +544,8 @@ UI_ASSETS = {
     '/ui/memory.js': ('memory.js', 'text/javascript; charset=utf-8'),
     '/ui/pro_studio.css': ('pro_studio.css', 'text/css; charset=utf-8'),
     '/ui/pro_studio.js': ('pro_studio.js', 'text/javascript; charset=utf-8'),
+    '/ui/antigravity_studio.css': ('antigravity_studio.css', 'text/css; charset=utf-8'),
+    '/ui/antigravity_studio.js': ('antigravity_studio.js', 'text/javascript; charset=utf-8'),
 }
 
 
@@ -617,8 +619,8 @@ def make_handler(state: AppState) -> type:
                 self._send({'error':'Χρειάζεται έγκυρο JSON object.'},400)
                 return None
 
-        def _serve_preview(self, rel_path: str) -> None:
-            from .preview_server import build_preview_error_html, resolve_state_preview
+        def _serve_preview(self, rel_path: str, *, inspect: bool = False) -> None:
+            from .preview_server import build_preview_error_html, inject_preview_inspector, resolve_state_preview
 
             body, ctype, code = resolve_state_preview(state, rel_path)
             if body is None:
@@ -632,6 +634,8 @@ def make_handler(state: AppState) -> type:
                 self.end_headers()
                 self.wfile.write(err_html)
                 return
+            if inspect:
+                body = inject_preview_inspector(body, ctype)
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -643,16 +647,13 @@ def make_handler(state: AppState) -> type:
             self.wfile.write(body)
 
         def do_GET(self) -> None:
-            path = self.path.split("?")[0]
+            path, _, query = self.path.partition("?")
             _ui_assets = UI_ASSETS
             if path.startswith("/preview/"):
                 from .preview_server import preview_request_allowed
-
                 if not preview_request_allowed(self.headers, self.server.server_address[1]):
-                    self._reject({"error": "Η τοπική πρόσβαση απορρίφθηκε."}, 403)
-                    return
-                self._serve_preview(path[len("/preview/"):])
-                return
+                    self._reject({"error": "Η τοπική πρόσβαση απορρίφθηκε."}, 403); return
+                self._serve_preview(path[len("/preview/"):], inspect=("ag_inspect=1" in query)); return
             if not self._authorized(
                 api=path not in ('/', '/onboarding.js', *_ui_assets),
                 allow_bearer=path.startswith("/v1/"),

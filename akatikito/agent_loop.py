@@ -116,13 +116,12 @@ def _append_turn_messages(
 def _turn_outbound_metadata(agent, effective: str, text: str, internal: bool) -> tuple[str, str]:
     if internal:
         return "", ""
-    from .context_references import expand_at_references
+    from .context_references import build_turn_context_refs
     from .task_plan import format_task_plan_line, init_turn_task_plan
 
     plan = init_turn_task_plan(agent, effective)
     plan_line = format_task_plan_line(plan) if plan is not None else ""
-    context_refs = expand_at_references(agent.ws, text) if "@" in str(text or "") else ""
-    return plan_line, context_refs
+    return plan_line, build_turn_context_refs(agent.ws, text, getattr(agent, "_task_writes", ()))
 
 
 def _begin_turn(agent, text: str, internal: bool) -> tuple[str, bool]:

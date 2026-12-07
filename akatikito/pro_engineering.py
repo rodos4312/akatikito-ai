@@ -136,6 +136,9 @@ def inspect_touched_files(ws: Workspace, rel_paths: tuple[str, ...] | list[str])
         elif ext in (".html", ".htm"):
             findings.extend(_check_html(ws.root, target, rel, text))
 
+    from .project_rules_hooks import run_post_write_hooks
+
+    findings.extend(run_post_write_hooks(ws, rel_paths))
     if not findings:
         return ""
     bullets = "\n".join(f"  - {item}" for item in findings[:8])

@@ -20,8 +20,8 @@ class ToolRegistryTest(unittest.TestCase):
 
     def test_counts_are_stable(self):
         summary = reg.summary(self.registry)
-        self.assertEqual(summary["tools"], 87)
-        self.assertEqual(summary["handlers"], 78)
+        self.assertEqual(summary["tools"], 88)
+        self.assertEqual(summary["handlers"], 79)
         self.assertEqual(summary["special"], 9)
         self.assertEqual(summary["tools"], summary["handlers"] + summary["special"])
 

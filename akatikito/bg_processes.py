@@ -87,6 +87,9 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
 
 
 def _kill_managed_entry(entry: _ManagedProcess) -> None:
+    if entry.proc.stdin is not None:
+        with suppress(OSError, ValueError):
+            entry.proc.stdin.close()
     job = getattr(entry, "job", None)
     if job is not None:
         with suppress(Exception):
@@ -169,7 +172,7 @@ class BackgroundProcessRegistry:
             "env": build_command_env(),
             "stdout": subprocess.PIPE,
             "stderr": subprocess.STDOUT,
-            "stdin": subprocess.DEVNULL,
+            "stdin": subprocess.PIPE,
         }
         if os.name == "nt":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -322,6 +325,51 @@ def stop_background_process(ws: Workspace, proc_id: str) -> str:
     return f"ΕΓΙΝΕ: σταμάτησε η {entry.proc_id} (status={entry.status_str()}).{suffix}"
 
 
+def send_background_input(ws: Workspace, proc_id: str, text: str, append_newline: bool = True) -> str:
+    """Write interactive stdin input to a running managed background process."""
+    entry = get_registry(ws).get(proc_id)
+    if entry is None:
+        return f"ΣΦΑΛΜΑ: δεν βρέθηκε background διεργασία '{proc_id}'."
+    if entry.proc.poll() is not None:
+        return f"ΣΦΑΛΜΑ: η διεργασία '{proc_id}' έχει ήδη τερματίσει ({entry.status_str()})."
+    stream = entry.proc.stdin
+    if stream is None:
+        return f"ΣΦΑΛΜΑ: η διεργασία '{proc_id}' δεν έχει ανοιχτό stdin pipe."
+    payload = str(text or "")
+    if append_newline and not payload.endswith("\n"):
+        payload += "\n"
+    try:
+        stream.write(payload.encode("utf-8", errors="replace"))
+        stream.flush()
+    except (OSError, ValueError) as exc:
+        return f"ΣΦΑΛΜΑ: αποτυχία εγγραφής στο stdin της '{proc_id}': {exc}"
+    time.sleep(0.12)
+    out = entry.tail(2500) or "(καμία έξοδος ακόμα)"
+    return f"ΕΓΙΝΕ: στάλθηκε είσοδος στην {entry.proc_id} · status={entry.status_str()}\n{out}"
+
+
+def list_processes_snapshot(ws: Workspace, tail_chars: int = 1800) -> list[dict[str, Any]]:
+    """Return structured live snapshots of managed background processes for UI & @terminal."""
+    reg = getattr(ws, "_bg_processes", None)
+    if reg is None:
+        return []
+    with reg._lock:
+        entries = list(reg._items.values())
+    rows: list[dict[str, Any]] = []
+    for item in reversed(entries[-10:]):
+        rows.append({
+            "proc_id": item.proc_id,
+            "label": item.label,
+            "command": item.command,
+            "status": item.status_str(),
+            "running": item.proc.poll() is None,
+            "has_stdin": item.proc.stdin is not None and item.proc.poll() is None,
+            "uptime_s": round(time.monotonic() - item.started_at, 1),
+            "tail": item.tail(tail_chars),
+        })
+    return rows
+
+
 def process_manage(
     ws: Workspace,
     action: str = "list",
@@ -330,8 +378,9 @@ def process_manage(
     label: str = "",
     cwd: str = "",
     tail_chars: int = 4000,
+    text: str = "",
 ) -> str:
-    """Unified background process helper (list/start/poll/kill) wrapping the registry safely."""
+    """Unified background process helper (list/start/poll/write/kill) wrapping the registry safely."""
     act = str(action or "list").strip().lower()
     if act == "list":
         reg = get_registry(ws)
@@ -347,9 +396,11 @@ def process_manage(
         return start_background_process(ws, command=command, label=label, cwd=cwd)
     if act in ("poll", "read", "status"):
         return read_background_process(ws, proc_id=proc_id, tail_chars=tail_chars)
+    if act in ("write", "stdin", "input"):
+        return send_background_input(ws, proc_id=proc_id, text=text)
     if act in ("kill", "stop"):
         return stop_background_process(ws, proc_id=proc_id)
-    return "ΣΦΑΛΜΑ: άγνωστο action (επιτρεπτά: list, start, poll, kill)."
+    return "ΣΦΑΛΜΑ: άγνωστο action (επιτρεπτά: list, start, poll, write, kill)."
 
 
 BG_PROCESS_SPECS = [
@@ -400,10 +451,27 @@ BG_PROCESS_SPECS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "send_background_input",
+            "description": "Send interactive stdin line/input to a running background process and return latest output.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "proc_id": {"type": "string"},
+                    "text": {"type": "string", "description": "Input text to send to process stdin"},
+                    "append_newline": {"type": "boolean", "description": "Append newline (default true)"},
+                },
+                "required": ["proc_id", "text"],
+            },
+        },
+    },
 ]
 
 BG_PROCESS_HANDLERS = {
     "start_background_process": start_background_process,
     "read_background_process": read_background_process,
     "stop_background_process": stop_background_process,
+    "send_background_input": send_background_input,
 }
