@@ -159,8 +159,9 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../akatikito/ui/pro_studio
 vm.runInContext(AG_SRC, ctx);
 
 (async () => {
-  // 1. Sidebar CTA, Focus pill, @ Context button, and 4th Agents tab mounted
-  assert(document.getElementById('ag-new-chat-btn'), 'Antigravity New Chat CTA mounted in sidebar');
+  // 1. Sidebar left vertical rail preserved untouched; Focus pill, @ Context button, and 4th Agents tab mounted
+  assert.equal(document.getElementById('ag-new-chat-btn'), null, 'Sidebar vertical icon rail and single New Chat button preserved untouched');
+  assert.equal(sidebar.children.length, 0, 'No extra children injected into #sidebar grid');
   assert(document.getElementById('ag-focus-pill'), 'Live Focus pill mounted in topbar');
   assert(document.getElementById('ag-at-btn'), '@ Context button mounted in composer dock');
   assert(document.getElementById('wb-tab-agents'), '4th Agents tab mounted in Auxiliary Pane');

@@ -24,33 +24,7 @@
     return v.startsWith('en') ? enTxt : elTxt;
   }
 
-  // ---------- 1. Antigravity Left Sidebar CTA & Health Footer ----------
-  function mountAntigravitySidebar() {
-    const sb = byId('sidebar');
-    if (!sb || byId('ag-sidebar-cta')) return;
-    const cta = el('div');
-    cta.id = 'ag-sidebar-cta';
-    const btn = el('button', 'btn primary', tr('＋ Νέα Συνομιλία', '＋ New Conversation'));
-    btn.type = 'button';
-    btn.id = 'ag-new-chat-btn';
-    btn.onclick = () => {
-      if (typeof root.showTab === 'function') root.showTab('sess');
-      if (typeof root.newSession === 'function') root.newSession();
-    };
-    cta.appendChild(btn);
-    sb.appendChild(cta);
-
-    const foot = el('div');
-    foot.id = 'ag-sidebar-foot';
-    const docSpan = el('span', '', tr('● Γιατρός: Έτοιμος', '● Doctor: Ready'));
-    docSpan.id = 'ag-doc-status';
-    const verSpan = el('span', '', byId('ver')?.textContent || 'Antigravity UI');
-    verSpan.id = 'ag-ver-foot';
-    foot.append(docSpan, verSpan);
-    sb.appendChild(foot);
-  }
-
-  // ---------- 2. Topbar Live Focus Pill & Live Steps Card ----------
+  // ---------- 1. Topbar Live Focus Pill & Live Steps Card ----------
   function mountTopbarFocusPill() {
     const topbar = byId('topbar');
     if (!topbar || byId('ag-focus-pill')) return;
@@ -486,7 +460,6 @@
   }
 
   function init() {
-    mountAntigravitySidebar();
     mountTopbarFocusPill();
     mountComposerAtSupport();
     mountAgentsWorkbenchTab();
