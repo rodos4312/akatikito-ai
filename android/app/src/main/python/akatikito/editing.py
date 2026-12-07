@@ -33,7 +33,12 @@ def _without_last_newline(text):
     return text[:-2] if text.endswith("\r\n") else text[:-1] if text.endswith(("\n","\r")) else text
 
 
+def _normalize_empty_edits_arg(diff_text, edits):
+    return None if (edits == [] and isinstance(diff_text, str) and diff_text.strip()) else edits
+
+
 def parse_edits(diff_text=None, edits=None):
+    edits = _normalize_empty_edits_arg(diff_text, edits)
     if edits is not None:
         if diff_text:
             raise EditError("Χρησιμοποίησε edits ή diff_text, όχι και τα δύο.")

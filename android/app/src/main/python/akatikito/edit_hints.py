@@ -67,12 +67,77 @@ def bracket_hint(edits) -> str:
     return " Πιθανή αιτία — "+"; ".join(notes[:4])+". Μάλλον έκοψες κλείσιμο όπως «});» από το replace."
 
 
-def fold_top_level_edits(args) -> None:
-    """edit_file με files ΚΑΙ edits/diff_text έξω από αυτά: όπως ο Meu, διορθώνουμε ό,τι είναι μονοσήμαντο.
-    Δοκιμή 2026-12-01: το μοντέλο έγραφε τις ίδιες αλλαγές και μέσα στο files και απ' έξω· 2 χαμένες κλήσεις."""
-    files = args.get("files")
-    if not isinstance(files, list) or not all(isinstance(f, dict) for f in files):
+def _drop_nones(args: dict, keys: tuple[str, ...]) -> None:
+    for key in keys:
+        if key in args and args[key] is None:
+            args.pop(key, None)
+
+
+def _is_blank_str(val) -> bool:
+    return isinstance(val, str) and not val.strip()
+
+
+def _drop_duplicate_outer_write(args: dict, files: list, path: str, content) -> None:
+    if not all(isinstance(f, dict) for f in files):
         return
+    same = [f for f in files if f.get("path") == path]
+    if same and (content is None or content == "" or any(f.get("content") == content for f in same)):
+        args.pop("path", None)
+        args.pop("content", None)
+
+
+def normalize_write_args(args: dict) -> None:
+    """Clean unambiguous empty/duplicate LLM JSON placeholders on `write_file`."""
+    if not isinstance(args, dict):
+        return
+    _drop_nones(args, ("path", "content", "files"))
+    files, path, content = args.get("files"), args.get("path"), args.get("content")
+    if files == []:
+        if not _is_blank_str(path) and isinstance(path, str) and isinstance(content, str):
+            args.pop("files", None)
+        return
+    if not isinstance(files, list) or not files:
+        return
+    if _is_blank_str(path):
+        args.pop("path", None)
+        path = None
+    if path is None and content == "":
+        args.pop("content", None)
+        content = None
+    if isinstance(path, str):
+        _drop_duplicate_outer_write(args, files, path, content)
+
+
+def _drop_single_edit_empties(args: dict) -> None:
+    if args.get("edits") == [] and isinstance(args.get("diff_text"), str) and args["diff_text"].strip():
+        args.pop("edits", None)
+    if args.get("diff_text") == "" and isinstance(args.get("edits"), list) and args["edits"]:
+        args.pop("diff_text", None)
+
+
+def _clean_edit_placeholders(args: dict) -> bool:
+    _drop_nones(args, ("path", "files", "edits", "diff_text"))
+    _drop_single_edit_empties(args)
+    files, path = args.get("files"), args.get("path")
+    if files == []:
+        if isinstance(path, str) and path.strip() and (args.get("edits") or args.get("diff_text")):
+            args.pop("files", None)
+        return False
+    if not isinstance(files, list) or not files or not all(isinstance(f, dict) for f in files):
+        return False
+    if _is_blank_str(path):
+        args.pop("path", None)
+    for empty_key, empty_val in (("diff_text", ""), ("edits", [])):
+        if args.get(empty_key) == empty_val:
+            args.pop(empty_key, None)
+    return True
+
+
+def fold_top_level_edits(args) -> None:
+    """edit_file με files ΚΑΙ edits/diff_text/path έξω από αυτά: διορθώνουμε ό,τι είναι μονοσήμαντο."""
+    if not isinstance(args, dict) or not _clean_edit_placeholders(args):
+        return
+    files = args["files"]
     for key in ("edits", "diff_text"):
         if key not in args:
             continue
@@ -83,6 +148,9 @@ def fold_top_level_edits(args) -> None:
         empty = [f for f in files if "edits" not in f and "diff_text" not in f]
         if len(empty) == 1:
             empty[0][key] = args.pop(key)  # το μοναδικό αρχείο χωρίς αλλαγές τις παίρνει
+    if "path" in args and "edits" not in args and "diff_text" not in args:
+        if any(f.get("path") == args["path"] for f in files):
+            args.pop("path", None)
 
 
 def _validate_object_val(value, schema: dict, path: str) -> str | None:
@@ -154,6 +222,10 @@ def validate_schema_arguments(name: str, args, spec_by_name: dict) -> str | None
         return None
     if not isinstance(args, dict):
         return "Τα ορίσματα εργαλείου πρέπει να είναι JSON object."
+    props = schema.get("properties") or {}
+    coerce_json_strings(args, props)
+    if name == "write_file":
+        normalize_write_args(args)
     if name == "edit_file":
         fold_top_level_edits(args)
         v4a_mode = is_v4a_patch(args.get("diff_text")) and "files" not in args
@@ -161,8 +233,6 @@ def validate_schema_arguments(name: str, args, spec_by_name: dict) -> str | None
             return "Δώσε path ή files, αποκλειστικά ένα από τα δύο."
         if "files" in args and any(key in args for key in ("edits", "diff_text")):
             return "Τα edits/diff_text πρέπει να βρίσκονται μέσα σε κάθε στοιχείο files."
-    props = schema.get("properties") or {}
-    coerce_json_strings(args, props)
     for key in schema.get("required") or []:
         if key not in args:
             return f"Λείπει υποχρεωτικό όρισμα «{key}» για το {name}."

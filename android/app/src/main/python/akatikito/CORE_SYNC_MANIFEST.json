@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "app_version": "2.6.2",
-  "desktop_commit": "13bfe2b",
+  "desktop_commit": "3c9f701",
   "file_count": 278,
-  "core_sha256": "4794daddfdc6ec4b9db5db8fc82e8d089cd404fd3ff3a552453b11f8d6184144"
+  "core_sha256": "f644c85f119b7b9f8b065d6e7e90953b40b976a0e4fde143a1facb35f3ddd4e1"
 }
