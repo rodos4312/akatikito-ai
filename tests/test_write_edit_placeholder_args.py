@@ -109,3 +109,33 @@ def test_edit_file_accepts_empty_and_duplicate_placeholders_from_structured_llms
     )
     assert r3.startswith("ΕΓΙΝΕ"), r3
     assert target.read_text(encoding="utf-8") == "const speed = 4;\n"
+
+
+def test_universal_coercion_across_all_tools():
+    # 1. Optional None / "null" / "" on integer & boolean fields stripped cleanly + quoted ints/bools coerced
+    read_args = {"path": "app.js", "start": "10", "end": None, "outline": "false"}
+    assert tools.validate_arguments("read_file", read_args) is None
+    assert read_args == {"path": "app.js", "start": 10, "outline": False}
+
+    # 2. Optional empty enum "" stripped so tool default applies, and case-insensitive enum normalized
+    rem_empty = {"note": "Use pytest", "scope": ""}
+    assert tools.validate_arguments("remember", rem_empty) is None
+    assert "scope" not in rem_empty
+
+    rem_case = {"note": "Use pytest", "scope": "PROJECT"}
+    assert tools.validate_arguments("remember", rem_case) is None
+    assert rem_case["scope"] == "project"
+
+    # 3. Invalid non-empty enum or non-numeric string on integer MUST still fail
+    assert tools.validate_arguments("remember", {"note": "x", "scope": "invalid_scope"}) is not None
+    assert tools.validate_arguments("list_files", {"max_entries": "not_an_int"}) is not None
+
+    # 4. Bare string wrapped into 1-element list when schema expects array of strings
+    ct_args = {"action": "start", "description": "Fix bug", "files": "akatikito/model.py", "max_repairs": "2"}
+    assert tools.validate_arguments("coding_task", ct_args) is None
+    assert ct_args["files"] == ["akatikito/model.py"]
+    assert ct_args["max_repairs"] == 2
+
+    # 5. Broken JSON string on array-of-objects MUST still fail
+    assert tools.validate_arguments("write_file", {"files": "not json"}) is not None
+
