@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 
 
 SAFER_ROUTE = (
@@ -214,6 +216,75 @@ def coerce_json_strings(args: dict, props: dict) -> None:
                 args[key] = parsed
 
 
+def _coerce_scalar_str(raw: str, target_type: str):
+    s = raw.strip()
+    if target_type == "boolean":
+        low = s.casefold()
+        if low in ("true", "false"):
+            return low == "true"
+        return raw
+    if target_type == "integer":
+        if re.fullmatch(r"[+-]?\d+", s):
+            return int(s)
+        return raw
+    if target_type == "number":
+        try:
+            num = float(s)
+        except ValueError:
+            return raw
+        return num if math.isfinite(num) else raw
+    return raw
+
+
+def _normalize_enum_arg(key: str, prop: dict, args: dict, is_req: bool) -> bool:
+    allowed = prop.get("enum")
+    if not isinstance(allowed, list):
+        return False
+    val = args.get(key)
+    if isinstance(val, str) and not val.strip() and val not in allowed and not is_req:
+        args.pop(key, None)
+        return True
+    if isinstance(val, str) and val not in allowed:
+        folded = val.strip().casefold()
+        match = next((item for item in allowed if isinstance(item, str) and item.casefold() == folded), None)
+        if match is not None:
+            args[key] = match
+    return False
+
+
+def _normalize_one_prop(key: str, prop: dict, args: dict, is_req: bool) -> None:
+    val = args.get(key)
+    t = prop.get("type")
+    if val is None or (isinstance(val, str) and val.strip().casefold() == "null" and t != "string"):
+        if not is_req:
+            args.pop(key, None)
+        return
+    if _normalize_enum_arg(key, prop, args, is_req):
+        return
+    val = args.get(key)
+    if not isinstance(val, str):
+        return
+    if not val.strip() and not is_req and t in ("integer", "number", "boolean", "array", "object"):
+        args.pop(key, None)
+        return
+    if t in ("integer", "number", "boolean"):
+        args[key] = _coerce_scalar_str(val, t)
+    elif t == "array":
+        items_t = (prop.get("items") or {}).get("type") if isinstance(prop.get("items"), dict) else None
+        if items_t == "string" and val.strip() and not val.lstrip().startswith("["):
+            args[key] = [val]
+
+
+def coerce_universal_tool_args(args: dict, props: dict, required: set[str]) -> None:
+    """Clean-room schema-guided coercion for all 88 tools (optional nulls/empty enums, quoted scalars, 1-item string lists)."""
+    for key in list(args.keys()):
+        prop = props.get(key)
+        if isinstance(prop, dict):
+            _normalize_one_prop(key, prop, args, key in required)
+        elif args.get(key) is None and key not in required:
+            args.pop(key, None)
+
+
 def validate_schema_arguments(name: str, args, spec_by_name: dict) -> str | None:
     from .v4a_patch import is_v4a_patch
 
@@ -223,6 +294,7 @@ def validate_schema_arguments(name: str, args, spec_by_name: dict) -> str | None
     if not isinstance(args, dict):
         return "Τα ορίσματα εργαλείου πρέπει να είναι JSON object."
     props = schema.get("properties") or {}
+    req_set = set(schema.get("required") or [])
     coerce_json_strings(args, props)
     if name == "write_file":
         normalize_write_args(args)
@@ -233,6 +305,7 @@ def validate_schema_arguments(name: str, args, spec_by_name: dict) -> str | None
             return "Δώσε path ή files, αποκλειστικά ένα από τα δύο."
         if "files" in args and any(key in args for key in ("edits", "diff_text")):
             return "Τα edits/diff_text πρέπει να βρίσκονται μέσα σε κάθε στοιχείο files."
+    coerce_universal_tool_args(args, props, req_set)
     for key in schema.get("required") or []:
         if key not in args:
             return f"Λείπει υποχρεωτικό όρισμα «{key}» για το {name}."
